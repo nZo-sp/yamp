@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, broadcast, watch};
 use tokio::task::AbortHandle;
 
-use crate::{Error, Progress, Provider, RemoteTrack};
+use crate::{Download, Error, Progress, Provider, RemoteTrack, TrackMeta};
 
 /// Downloads running at the same time.
 pub const MAX_CONCURRENT: usize = 2;
@@ -49,6 +49,8 @@ pub struct DownloadJob {
     pub progress: Progress,
     /// Set when `state == Done`.
     pub path: Option<PathBuf>,
+    /// Metadata the provider resolved (only when `state == Done`, and not always).
+    pub meta: Option<TrackMeta>,
     /// Set when `state == Failed`.
     pub error: Option<String>,
 }
@@ -166,17 +168,28 @@ impl ProviderManager {
         Ok(tracks)
     }
 
-    /// Queues a download of `id`. If the same track is already queued or running, returns
-    /// that job instead. Must be called inside a tokio runtime.
+    /// Queues a download of `id`. If the same track is already queued or running, or done
+    /// and its file still exists, returns that job instead (no event). Must be called
+    /// inside a tokio runtime.
     pub fn download(&self, provider: &str, id: &str) -> Result<DownloadJob, Error> {
         let p = self.inner.usable(provider)?;
         let mut st = self.inner.lock();
         if st.shut_down {
             return Err(Error::Unavailable(provider.to_owned()));
         }
-        if let Some(j) = st.jobs.iter().find(|j| {
-            !j.info.state.is_finished() && j.info.provider == provider && j.info.track.id == id
-        }) {
+        let same = |j: &&Job| j.info.provider == provider && j.info.track.id == id;
+        let active = st
+            .jobs
+            .iter()
+            .find(|j| same(j) && !j.info.state.is_finished());
+        let done = || {
+            st.jobs.iter().rev().find(|j| {
+                same(j)
+                    && j.info.state == JobState::Done
+                    && j.info.path.as_deref().is_some_and(|p| p.is_file())
+            })
+        };
+        if let Some(j) = active.or_else(done) {
             return Ok(j.info.clone());
         }
         let track = st
@@ -193,6 +206,7 @@ impl ProviderManager {
             state: JobState::Queued,
             progress: Progress::default(),
             path: None,
+            meta: None,
             error: None,
         };
         st.next_id += 1;
@@ -260,7 +274,7 @@ impl Inner {
         Some(job.info.clone())
     }
 
-    fn finish(&self, id: JobId, result: Result<PathBuf, Error>) {
+    fn finish(&self, id: JobId, result: Result<Download, Error>) {
         let job = {
             let mut st = self.lock();
             let Some(job) = st.jobs.iter_mut().find(|j| j.info.id == id) else {
@@ -268,9 +282,10 @@ impl Inner {
             };
             job.task = None;
             match result {
-                Ok(path) => {
+                Ok(d) => {
                     job.info.state = JobState::Done;
-                    job.info.path = Some(path);
+                    job.info.path = Some(d.path);
+                    job.info.meta = d.meta;
                 }
                 Err(e) => {
                     job.info.state = JobState::Failed;
@@ -345,7 +360,7 @@ async fn run_job(inner: Arc<Inner>, provider: Arc<dyn Provider>, job: DownloadJo
     // Keep the last reported progress on the finished job.
     let p = rx.borrow().clone();
     inner.update(id, |j| j.progress = p);
-    inner.finish(id, result.map(|d| d.path));
+    inner.finish(id, result);
 }
 
 #[cfg(test)]

@@ -37,7 +37,9 @@ player channel it sends `Resync` (clients then resnapshot). It ends when the pla
 does; it holds no `PlayerHandle`, so it doesn't keep the actor alive.
 A second **download bridge** task (weak reference, ends with the dispatcher) forwards
 manager events: `Updated` → `download_progress`, `Failed` → `download_failed`. On
-`Finished` it spawns a `rescan()` (emits `library_changed`), looks the file up with
+`Finished` it spawns a task that first writes the job's `meta` into the file's tags
+(`write_meta` on a blocking thread, genre untouched; a failure is only logged), then
+runs `rescan()` (emits `library_changed`), looks the file up with
 `song_by_path`, then emits `download_finished {job, song}`. A lag on the manager channel is
 only logged (`downloads.list` has the truth). `new` and every `settings.set` point the
 manager at `Config::downloads_dir()`.

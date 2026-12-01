@@ -602,7 +602,8 @@ async fn bridge(
     }
 }
 
-/// Forwards download events to clients. A finished download first triggers a rescan
+/// Forwards download events to clients. A finished download first gets the provider's
+/// resolved metadata written into its tags (a failure is logged), then triggers a rescan
 /// (which emits `library_changed`), then `download_finished` with the new song. Holds only
 /// a weak reference, so it ends with the dispatcher.
 async fn download_bridge(mut rx: broadcast::Receiver<yamp_provider::Event>, d: Weak<Inner>) {
@@ -626,6 +627,9 @@ async fn download_bridge(mut rx: broadcast::Receiver<yamp_provider::Event>, d: W
             E::Finished(j) => {
                 // Spawned so a long scan doesn't hold up later download events.
                 tokio::spawn(async move {
+                    if let (Some(path), Some(meta)) = (j.path.clone(), j.meta.clone()) {
+                        write_download_meta(path, meta).await;
+                    }
                     if let Err(e) = this.rescan().await {
                         tracing::error!("rescan after download: {e}");
                     }
@@ -650,6 +654,30 @@ async fn download_bridge(mut rx: broadcast::Receiver<yamp_provider::Event>, d: W
                 });
             }
         }
+    }
+}
+
+/// Writes a download's resolved metadata into its file (only the known fields).
+async fn write_download_meta(path: std::path::PathBuf, meta: yamp_provider::TrackMeta) {
+    let edit = MetaEdit {
+        title: Some(meta.title),
+        artist: meta.artist,
+        album: meta.album,
+        year: meta.year,
+        genre: None,
+    };
+    let edit = match edit.normalized() {
+        Ok(e) => e,
+        Err(e) => {
+            tracing::warn!(file = %path.display(), "bad download metadata: {e}");
+            return;
+        }
+    };
+    let shown = path.clone();
+    match tokio::task::spawn_blocking(move || yamp_library::write_meta(&path, &edit)).await {
+        Ok(Ok(_)) => tracing::debug!(file = %shown.display(), "download tags written"),
+        Ok(Err(e)) => tracing::warn!(file = %shown.display(), "cannot write download tags: {e}"),
+        Err(e) => tracing::warn!(file = %shown.display(), "tag writer panicked: {e}"),
     }
 }
 

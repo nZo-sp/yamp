@@ -608,6 +608,63 @@ async fn download_events_and_list() {
     assert_eq!(jobs, vec![done, failed]);
 }
 
+/// Queues `id` on `fake` and returns its `download_finished` job and song.
+async fn download_and_wait(f: &mut Fixture, id: &str) -> (proto::DownloadJob, Option<proto::Song>) {
+    let _: proto::DownloadJob = f
+        .ok("downloads.add", json!({"provider": "fake", "id": id}))
+        .await;
+    loop {
+        match next_download_event(f).await {
+            Event::DownloadFinished { job, song } => return (*job, song),
+            Event::DownloadFailed(j) => panic!("failed: {j:?}"),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn finished_download_gets_the_resolved_tags() {
+    let mut f = fixture(&[]).await;
+    let (_, song) = download_and_wait(&mut f, "tagged").await;
+    let song = song.expect("in the library");
+    assert_eq!(song.path, "downloads/tagged.wav");
+    assert_eq!(
+        (
+            song.title.as_str(),
+            song.artist.as_deref(),
+            song.album.as_deref(),
+            song.year
+        ),
+        (
+            "Fresh Title",
+            Some("Fresh Artist"),
+            Some("Fresh Album"),
+            Some(2001)
+        )
+    );
+}
+
+#[tokio::test]
+async fn unwritable_download_still_lands_in_the_library() {
+    let mut f = fixture(&[]).await;
+    let (job, song) = download_and_wait(&mut f, "tagged-ro").await;
+    assert_eq!(job.state, proto::DownloadState::Done);
+    let song = song.expect("in the library");
+    assert_eq!((song.title.as_str(), song.artist), ("tagged-ro", None));
+}
+
+#[tokio::test]
+async fn adding_a_done_download_again_returns_it() {
+    let mut f = fixture(&[]).await;
+    let (done, _) = download_and_wait(&mut f, "song").await;
+    let again: proto::DownloadJob = f
+        .ok("downloads.add", json!({"provider": "fake", "id": "song"}))
+        .await;
+    assert_eq!(again, done);
+    let jobs: Vec<proto::DownloadJob> = f.ok("downloads.list", Value::Null).await;
+    assert_eq!(jobs.len(), 1);
+}
+
 #[test]
 fn job_paths_are_library_relative() {
     let mut j = yamp_provider::DownloadJob {
@@ -617,6 +674,7 @@ fn job_paths_are_library_relative() {
         state: yamp_provider::JobState::Done,
         progress: Default::default(),
         path: Some(PathBuf::from("/m/dl/a b.m4a")),
+        meta: None,
         error: None,
     };
     let root = std::path::Path::new("/m");

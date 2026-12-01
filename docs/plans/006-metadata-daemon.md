@@ -71,7 +71,7 @@ Design choices made here (spec left them to the plan):
   leading `.`, length cap, keep `[id]`; existing target → keep yt-dlp's name);
   `Provider::download` returns `Download { path, meta }`. Update fake-yt-dlp fixtures and
   tests; run the ignored real-download test.
-- [ ] 8. [M] Daemon download bridge + dedup (M1, M5): on `Finished`, `write_meta` with the
+- [x] 8. [M] Daemon download bridge + dedup (M1, M5): on `Finished`, `write_meta` with the
   resolved meta (warn and continue on failure), then rescan and emit as today;
   `ProviderManager::download` returns an existing `done` job whose file still exists.
   Tests: manager dedup (file present / deleted), dispatcher finished flow with a fake

@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 use super::*;
-use crate::{BoxFuture, Download};
+use crate::{BoxFuture, Download, TrackMeta};
 
 /// Downloads block until the test releases them via `release`.
 #[derive(Default)]
@@ -88,7 +88,10 @@ impl Provider for Fake {
             }
             Ok(Download {
                 path: dest_dir.join(format!("{}.m4a", track.id)),
-                meta: None,
+                meta: Some(TrackMeta {
+                    title: track.title.clone(),
+                    ..TrackMeta::default()
+                }),
             })
         })
     }
@@ -191,6 +194,7 @@ async fn download_uses_search_metadata_and_emits_events() {
     };
     assert_eq!(j.state, JobState::Done);
     assert_eq!(j.path, Some(dir.join("q1.m4a")));
+    assert_eq!(j.meta.as_ref().unwrap().title, "Title 1");
     assert_eq!(j.progress.percent, Some(50.0));
     assert!(dir.is_dir(), "dest dir is created");
     assert_eq!(m.jobs(), vec![j]);
@@ -261,9 +265,43 @@ async fn same_track_while_active_returns_the_existing_job() {
     assert_eq!(m.jobs().len(), 1);
     gate.send(Ok(())).unwrap();
     next_final(&mut rx).await;
-    // Finished: a new request makes a new job.
+    // Finished, but its file doesn't exist: a new request makes a new job.
     let c = m.download("fake", "x").unwrap();
     assert_ne!(c.id, a.id);
+}
+
+#[tokio::test]
+async fn done_job_with_its_file_is_reused() {
+    let fake = Fake::new(true);
+    let (m, _) = manager(&fake);
+    let mut rx = m.subscribe();
+    let id = "dedup-done";
+    let a = m.download("fake", id).unwrap();
+    let Event::Finished(done) = next_final(&mut rx).await else {
+        panic!()
+    };
+    assert_eq!(done.id, a.id);
+    let path = done.path.clone().unwrap();
+    std::fs::write(&path, "audio").unwrap();
+
+    let b = m.download("fake", id).unwrap();
+    assert_eq!(b, done, "the done job, unchanged");
+    settle().await;
+    assert!(rx.try_recv().is_err(), "no event for a reused job");
+    assert_eq!(m.jobs().len(), 1);
+
+    // File deleted: download again.
+    std::fs::remove_file(&path).unwrap();
+    let c = m.download("fake", id).unwrap();
+    assert_ne!(c.id, a.id);
+    assert_eq!(c.state, JobState::Queued);
+    // The newest done job wins once it has a file again.
+    let Event::Finished(done2) = next_final(&mut rx).await else {
+        panic!()
+    };
+    std::fs::write(&path, "audio").unwrap();
+    assert_eq!(m.download("fake", id).unwrap().id, done2.id);
+    std::fs::remove_file(&path).unwrap();
 }
 
 #[tokio::test]
@@ -296,6 +334,7 @@ fn prune_keeps_active_and_newest_finished() {
             state,
             progress: Progress::default(),
             path: None,
+            meta: None,
             error: None,
         },
         task: None,

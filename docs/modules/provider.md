@@ -11,8 +11,8 @@ library.
   `Event`, `ProviderInfo`; tests (fake provider) in `manager_tests.rs`.
 
 ## Provider trait
-`name()`, `available()`, `search(query, limit)`, `download(track, dest_dir, &watch::Sender<Progress>) -> Download { path, meta: Option<TrackMeta> }`.
-The manager currently keeps only `path` (the job's result).
+`name()`, `available()`, `search(query, limit)`, `download(track, dest_dir, &watch::Sender<Progress>) -> Download { path, meta: Option<TrackMeta> }`;
+the manager stores both on the job.
 Methods return `BoxFuture` so the trait stays dyn-compatible (`Arc<dyn Provider>`).
 Dropping a `download` future must clean up (kill the child process).
 
@@ -21,12 +21,13 @@ Dropping a `download` future must clean up (kill the child process).
 `download(name, id) -> DownloadJob` (needs a runtime), `jobs()` (oldest first),
 `subscribe()`, `set_dest_dir`, `shutdown()`.
 - Jobs: `Queued → Running → Done | Failed`. At most 2 run at once (fair semaphore, FIFO).
-- `download` of a track that is already queued/running returns that job.
+- `download` of a track that is already queued/running returns that job; so does one with
+  a `Done` job whose file still exists (newest first, no event). Deleted file → new job.
 - Track metadata comes from a cache of the last 500 search results; an unknown id gets
   `RemoteTrack::from_id` (title = id).
 - `dest_dir` is read when the job is queued and created when it starts.
 - Events: `Updated(job)` (queued, started, progress throttled to 1 per 250 ms),
-  `Finished(job)` (with `path`), `Failed(job)` (with `error`). Each carries the full job.
+  `Finished(job)` (with `path` and the provider's `meta`, if any), `Failed(job)` (with `error`). Each carries the full job.
 - Keeps at most 100 finished jobs (oldest dropped). In memory only.
 - `shutdown()` aborts all tasks (dropping download futures), marks unfinished jobs failed
   ("cancelled") without events, and refuses new downloads.

@@ -153,7 +153,7 @@ pub enum Method {
     #[serde(rename = "downloads.list")]
     Downloads {},
     /// `POST /downloads`: queue a download (returns the existing job if this track is
-    /// already queued or running).
+    /// already queued or running, or done and its file still exists).
     #[serde(rename = "downloads.add")]
     DownloadAdd { provider: String, id: String },
     /// `GET /daemon`: name, version and pid of the daemon (used to detect it).

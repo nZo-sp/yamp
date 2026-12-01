@@ -503,7 +503,8 @@ pub static ROUTES: &[Route] = &[
         path: "/downloads",
         method: "downloads.add",
         summary: "Queue a download (2 run at once). The file lands in the downloads folder and is \
-                  added to the library; watch `download_*` events or poll `GET /downloads`.",
+                  added to the library; watch `download_*` events or poll `GET /downloads`. \
+                  A track already queued, running, or done (file still present) returns that job.",
         params: &[
             p("provider", In::Body, Ty::Str, true, "Provider name."),
             p("id", In::Body, Ty::Str, true, "Track id from a search."),

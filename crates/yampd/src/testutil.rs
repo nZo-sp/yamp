@@ -64,8 +64,19 @@ pub async fn daemon(songs: &[&str]) -> TestDaemon {
     TestDaemon { dir, d }
 }
 
+/// The metadata `fake` resolves for `tagged*` ids.
+pub fn fake_meta() -> yamp_provider::TrackMeta {
+    yamp_provider::TrackMeta {
+        title: "Fresh Title".into(),
+        artist: Some("Fresh Artist".into()),
+        album: Some("Fresh Album".into()),
+        year: Some(2001),
+    }
+}
+
 /// Provider `fake`: search returns `limit` tracks `<query>0..` (query `fail` fails);
-/// download writes `<id>.wav` into the destination folder (id `fail` fails).
+/// download writes `<id>.wav` into the destination folder (id `fail` fails). Ids starting
+/// with `tagged` come with [`fake_meta`]; `tagged-ro` also makes the file read-only.
 pub struct FakeProvider;
 
 impl Provider for FakeProvider {
@@ -105,10 +116,13 @@ impl Provider for FakeProvider {
             });
             let name = format!("{}.wav", track.id);
             wav(dest_dir, &name);
-            Ok(yamp_provider::Download {
-                path: dest_dir.join(name),
-                meta: None,
-            })
+            let path = dest_dir.join(name);
+            if track.id == "tagged-ro" {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+            }
+            let meta = track.id.starts_with("tagged").then(fake_meta);
+            Ok(yamp_provider::Download { path, meta })
         })
     }
 }
