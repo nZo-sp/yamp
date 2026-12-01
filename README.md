@@ -62,6 +62,20 @@ Tag expressions: `,` = AND, `|` = OR (binds tighter): `rock|metal,live` = (rock 
 
 Realtime clients connect to `ws://127.0.0.1:7373/ws` (see the index for the protocol).
 
+## TUI
+```sh
+cargo run --release -p yamp-tui        # or: cargo install --path crates/yamp-tui && yamp
+yamp --addr 127.0.0.1:7373             # default address
+```
+The TUI only connects to a running `yampd` (it never starts one) and reconnects by itself
+if the daemon restarts. Quitting it (`q`) leaves the music playing.
+
+Views (`Tab` / `Shift-Tab`): **Now playing** (song, progress, queue), **Library** (search,
+tag filter, enqueue), **Song** (tags and lyrics; `e` opens the lyrics in `$VISUAL` /
+`$EDITOR`), **Download** (provider search, downloads with live progress). Press `?` for
+the full keymap. The most used keys work everywhere: `space` play/pause, `n`/`p`
+next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `/` library search.
+
 ## Downloads (yt-dlp)
 Requirements:
 - **`yt-dlp`** on `PATH`, needed for search and downloads. Without it the daemon still

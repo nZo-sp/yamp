@@ -101,6 +101,8 @@ pub struct App {
     pub library: Library,
     pub song: SongView,
     pub downloads: Downloads,
+    /// The `?` overlay is shown; the next key closes it.
+    pub help: bool,
     /// Set by `e` in the song view; the run loop hands the terminal to the editor.
     edit_lyrics: bool,
     /// Number of successful connects; data fetched under an older count is refetched.
@@ -118,6 +120,7 @@ impl App {
             library: Library::default(),
             song: SongView::default(),
             downloads: Downloads::default(),
+            help: false,
             edit_lyrics: false,
             connects: 0,
             quit: false,
@@ -173,6 +176,10 @@ impl App {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.quit = true;
             return false;
+        }
+        if self.help {
+            self.help = false;
+            return true;
         }
         let action = match self.view {
             View::NowPlaying => match key.code {
@@ -301,6 +308,7 @@ impl App {
     fn global_key(&mut self, key: KeyEvent) -> bool {
         match key.code {
             KeyCode::Char('q') => self.quit = true,
+            KeyCode::Char('?') => self.help = true,
             KeyCode::Char(' ') => self.command(Method::Toggle {}),
             KeyCode::Char('n') => self.command(Method::Next {}),
             KeyCode::Char('p') => self.command(Method::Prev {}),

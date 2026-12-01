@@ -20,7 +20,8 @@ never starts it.
   `song.rs`: `SongView` (detail, tag selection, add-tag prompt, lyrics format choice);
   `download.rs`: `Downloads` (provider picker, search results, job list; `on_key(key,
   &Store)` → `Action`);
-  `input.rs`: `Prompt<K>`, the one-line text input.
+  `input.rs`: `Prompt<K>`, the one-line text input;
+  `help.rs`: `KEYMAP` and the `?` overlay (two columns when they fit, else one).
 
 ## Data flow
 - `Client::spawn(url)` starts one task that owns the WebSocket. `Client::request(method,
@@ -62,7 +63,8 @@ prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
 ±5 s, `L` loop, `s` stop, `C` clear queue, `/` library search (from any view),
-`Tab`/`Shift-Tab` switch view, `q`/`Ctrl-C` quit (the daemon keeps running).
+`Tab`/`Shift-Tab` switch view, `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
+quit (the daemon keeps running).
 
 Library: `↑↓`/`jk`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue now, `a` end,
 `A` next, `/` search, `t` tag expression, `x` clear both, `P` play tags (replaces the
@@ -79,6 +81,8 @@ Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in 
 bar, which also shows daemon `error` events. The next command clears it.
 
 ## Invariants / gotchas
+- The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` and this doc.
+  Change them together.
 - Volume and seek update `Store` optimistically before the request, so repeated keys add
   up; the daemon's event then confirms or corrects the value.
 - `ratatui::init()` installs a panic hook that restores the terminal; keep all terminal

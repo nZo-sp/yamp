@@ -1,6 +1,7 @@
 //! Rendering. Views only read the [`App`]; all changes go through the app's handlers.
 
 pub mod download;
+mod help;
 mod input;
 pub mod library;
 mod now_playing;
@@ -52,6 +53,9 @@ pub fn draw(f: &mut Frame, app: &App) {
         }
     }
     draw_status_bar(f, bar, app);
+    if app.help {
+        help::draw(f, main);
+    }
 }
 
 fn draw_header(f: &mut Frame, area: Rect, app: &App) {
