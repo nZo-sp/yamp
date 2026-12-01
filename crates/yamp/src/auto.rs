@@ -1,5 +1,5 @@
 //! Auto mode (spec 002 S3, S6, S8, S9): find a running daemon or start one in the
-//! background.
+//! background. Also `--stop` (spec 007 T2).
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -14,33 +14,75 @@ use yamp_proto::{DAEMON_NAME, DaemonInfo};
 pub const PROBE_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long a freshly started daemon has to answer.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a daemon asked to stop has to go away.
+const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL_EVERY: Duration = Duration::from_millis(100);
 /// Log lines shown when the daemon fails to start.
 const LOG_TAIL: usize = 15;
 
 /// Asks `addr` for `GET /daemon`. `Some` only if a yamp daemon answered.
 pub fn probe(addr: SocketAddr, timeout: Duration) -> Option<DaemonInfo> {
+    let (status, body) = http(addr, "GET", "/daemon", timeout)?;
+    if status != "200" {
+        return None;
+    }
+    let info: DaemonInfo = serde_json::from_str(&body).ok()?;
+    (info.name == DAEMON_NAME).then_some(info)
+}
+
+/// One raw HTTP/1.0 request with an empty body; returns (status code, body).
+fn http(addr: SocketAddr, verb: &str, path: &str, timeout: Duration) -> Option<(String, String)> {
     let mut s = TcpStream::connect_timeout(&addr, timeout).ok()?;
     s.set_read_timeout(Some(timeout)).ok()?;
     s.set_write_timeout(Some(timeout)).ok()?;
     // HTTP/1.0: no chunked body, the server closes when done. The daemon only accepts
     // loopback Host names, whatever address it listens on.
-    s.write_all(b"GET /daemon HTTP/1.0\r\nHost: localhost\r\n\r\n")
-        .ok()?;
+    let req = format!("{verb} {path} HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n");
+    s.write_all(req.as_bytes()).ok()?;
     let mut buf = Vec::new();
     s.take(64 * 1024).read_to_end(&mut buf).ok()?;
     parse_reply(&buf)
 }
 
-fn parse_reply(buf: &[u8]) -> Option<DaemonInfo> {
+fn parse_reply(buf: &[u8]) -> Option<(String, String)> {
     let text = std::str::from_utf8(buf).ok()?;
     let (head, body) = text.split_once("\r\n\r\n")?;
     let status = head.lines().next()?.split_whitespace().nth(1)?;
-    if status != "200" {
-        return None;
+    Some((status.to_string(), body.to_string()))
+}
+
+/// What [`stop`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Stopped {
+    /// No yamp daemon answered.
+    NotRunning,
+    /// The daemon with this pid was asked to stop and no longer answers.
+    Stopped(u32),
+}
+
+/// Stops the daemon at `addr` (spec 007 T2): `POST /daemon/shutdown`, then waits until it
+/// no longer answers.
+pub fn stop(addr: SocketAddr) -> Result<Stopped> {
+    let Some(info) = probe(addr, PROBE_TIMEOUT) else {
+        return Ok(Stopped::NotRunning);
+    };
+    match http(addr, "POST", "/daemon/shutdown", PROBE_TIMEOUT) {
+        Some((status, _)) if status == "200" => {}
+        Some((status, body)) => bail!("the daemon refused to stop ({status}): {body}"),
+        None => bail!("no reply from the daemon at {addr} to the shutdown request"),
     }
-    let info: DaemonInfo = serde_json::from_str(body).ok()?;
-    (info.name == DAEMON_NAME).then_some(info)
+    let deadline = Instant::now() + STOP_TIMEOUT;
+    while probe(addr, PROBE_TIMEOUT).is_some() {
+        if Instant::now() >= deadline {
+            bail!(
+                "the daemon (pid {}) still answers at {addr} after {}s",
+                info.pid,
+                STOP_TIMEOUT.as_secs()
+            );
+        }
+        std::thread::sleep(POLL_EVERY);
+    }
+    Ok(Stopped::Stopped(info.pid))
 }
 
 /// A daemon ready to talk to.
@@ -165,6 +207,55 @@ mod tests {
             .local_addr()
             .unwrap();
         assert!(probe(free, T).is_none());
+    }
+
+    /// A fake daemon: answers `GET /daemon` until it gets `POST /daemon/shutdown`
+    /// (answered with `shutdown_reply`), then stops listening.
+    fn fake_daemon(shutdown_reply: &'static str) -> SocketAddr {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let mut s = s.unwrap();
+                let mut buf = [0u8; 1024];
+                let n = s.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                if req.starts_with("POST /daemon/shutdown ") {
+                    let _ = s.write_all(shutdown_reply.as_bytes());
+                    if shutdown_reply.contains(" 200 ") {
+                        return; // listener dropped: no longer answers
+                    }
+                } else {
+                    let _ = s.write_all(
+                        b"HTTP/1.1 200 OK\r\n\r\n{\"name\":\"yamp\",\"version\":\"1\",\"pid\":9}",
+                    );
+                }
+            }
+        });
+        addr
+    }
+
+    #[test]
+    fn stop_shuts_down_and_waits() {
+        let addr = fake_daemon("HTTP/1.1 200 OK\r\n\r\n{}");
+        assert_eq!(stop(addr).unwrap(), Stopped::Stopped(9));
+        assert!(probe(addr, T).is_none());
+    }
+
+    #[test]
+    fn stop_without_a_daemon_is_ok() {
+        let free = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        assert_eq!(stop(free).unwrap(), Stopped::NotRunning);
+    }
+
+    #[test]
+    fn stop_reports_a_refusal() {
+        let addr = fake_daemon("HTTP/1.1 403 Forbidden\r\n\r\n{\"error\":\"no\"}");
+        let err = stop(addr).unwrap_err().to_string();
+        assert!(err.contains("403"), "{err}");
     }
 
     #[test]
