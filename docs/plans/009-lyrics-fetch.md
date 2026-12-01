@@ -22,7 +22,7 @@ All of spec 005 (L1–L11).
 - Docs: `docs/modules/{provider,library,proto,yampd,api,tui}.md`, `README.md`, `AGENTS.md`.
 
 ## Tasks
-- [ ] 1. [M] `yamp-provider` LRCLIB client: `reqwest` dep, `Lrclib::new(base_url)`,
+- [x] 1. [M] `yamp-provider` LRCLIB client: `reqwest` dep, `Lrclib::new(base_url)`,
   `lookup(&LyricsQuery) -> Result<LyricsResult>` (get → 404 → search, best-hit rules,
   instrumental, error classes: network/5xx/429 = `Failed`). Unit tests for best-hit choice
   on JSON fixtures; tests against a local axum stub server for get/404→search/5xx; an

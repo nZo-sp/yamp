@@ -6,6 +6,7 @@ wire-format knowledge: a finished job reports its file path and the daemon adds 
 library.
 
 ## Main files
+- `crates/yamp-provider/src/lyrics/`: LRCLIB lyrics client (see *Lyrics*).
 - `crates/yamp-provider/src/lib.rs`: `Provider` trait, `RemoteTrack`, `TrackMeta`, `Progress`, `Error`, `BoxFuture`.
 - `crates/yamp-provider/src/manager.rs`: `ProviderManager`, `DownloadJob`, `JobState`,
   `Event`, `ProviderInfo`; tests (fake provider) in `manager_tests.rs`.
@@ -92,3 +93,19 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   Manual checks: `cargo test -p yamp-provider real_ -- --ignored --nocapture` (a real
   search, and a real download that is decoded afterwards).
 - YouTube sometimes omits uploader fields in flat results; `uploader` is then `None`.
+
+## Lyrics (`lyrics/`, spec 005)
+`Lrclib::new(base_url)` / `Lrclib::default()` (`https://lrclib.net/api`), cloneable;
+`lookup(&LyricsQuery { title, artist, album, duration_ms }) -> Result<LyricsResult>` with
+`LyricsResult = Found { text, synced } | Instrumental | NotFound`. HTTP via `reqwest`
+(rustls, 10 s timeout, `User-Agent: yamp/<version>`).
+- With artist + duration: `GET /get` (`track_name`, `artist_name`, `duration` in whole
+  seconds, `album_name` if known). A hit with lyrics or `instrumental` wins; 404 or an empty
+  record → `GET /search` (`track_name`, `artist_name` if known).
+- `best_hit`: hits within ±2 s of the song; synced > plain > instrumental, first hit per
+  class. Without an artist (title-only search) a hit must have a matching duration.
+  No artist and no duration → `NotFound` without a request.
+- `Err(Failed("lrclib: …"))` on network errors, timeouts, bad JSON and any non-404 HTTP
+  error (incl. 429); callers must not record those as "checked".
+- Tests: `lrclib_tests.rs` (best-hit table; local axum stub for get/search/errors);
+  `cargo test -p yamp-provider real_lrclib -- --ignored --nocapture` hits the real service.

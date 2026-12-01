@@ -4,6 +4,7 @@
 //! The crate knows nothing about the library or the wire format: a finished job reports the
 //! file path in [`Event::Finished`] and the daemon adds it to the library.
 
+pub mod lyrics;
 mod manager;
 pub mod ytdlp;
 

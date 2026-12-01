@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+reqwest.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "rt", "macros", "process", "time", "io-util"] }
@@ -13,5 +15,7 @@ tracing.workspace = true
 workspace = true
 
 [dev-dependencies]
+axum.workspace = true
+tokio = { workspace = true, features = ["net"] }
 tempfile.workspace = true
 yamp-audio = { path = "../yamp-audio" }
