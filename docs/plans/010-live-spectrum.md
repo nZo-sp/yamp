@@ -1,0 +1,58 @@
+---
+status: active
+spec: docs/specs/006-live-spectrum.md
+depends_on: [docs/plans/archive/008-tui-polish.md]
+---
+# Plan 010: Live spectrum
+
+## Scope
+Everything in spec 006: sink tap + FFT analysis in `yamp-audio`, `spectrum.subscribe` and the
+per-connection `spectrum` event, the real small equalizer, the big visualizer with its rate
+control, and the fallback for older daemons.
+
+## Files / modules touched
+- `Cargo.toml` (workspace dep `realfft`), `crates/yamp-audio/Cargo.toml`
+- `crates/yamp-audio/src/spectrum.rs` (new: `Analyzer`, `Spectrum`, band math),
+  `output/mod.rs` (`Sink` tap), `engine.rs` (`Engine::spectrum()`), `lib.rs`
+- `crates/yamp-player/src/actor.rs` (`PlayerHandle::spectrum()`)
+- `crates/yamp-proto/src/{method,event}.rs`
+- `crates/yampd/src/{dispatch.rs, http/ws.rs, http/routes.rs, http/index.rs}` + tests
+- `crates/yamp-tui/src/{app.rs, state.rs, mouse.rs}`, `views/{now_playing,anim,help}.rs`,
+  new `views/spectrum.rs`
+- Docs: `docs/modules/{audio,player,proto,api,tui}.md`, `README.md`, `AGENTS.md`
+
+## Tasks
+- [ ] 1. [M] `yamp-audio::spectrum`: pure `Analyzer` (rolling 2048-sample mono window,
+  Hann, `realfft`, 64 log bands 40 Hz–16 kHz, dB -70..0 → `u8`, bands above Nyquist 0,
+  `clear()`); sample counter so callers can tell if new audio arrived. Tests: 1 kHz sine
+  peaks in the right band, silence → all 0, band edges, Nyquist cut at low rates.
+- [ ] 2. [M] Sink tap: `Sink::fill` downmixes the pre-gain samples it reads to mono and
+  pushes them into a tap ring (rtrb, 8192; drop on full); a flush also bumps a tap epoch so
+  the analyzer clears its window. `Spectrum` handle (`Arc<Mutex<..>>` over the tap consumer +
+  `Analyzer`; `bands(&mut seen) -> Option<[u8; 64]>` = `None` if no new samples since
+  `seen`). `Engine::spectrum()`, `PlayerHandle::spectrum()`. Tests with `NullOutput`:
+  playing a sine yields frames, pause yields `None`, seek clears.
+- [ ] 3. [S] Proto: `Method::SpectrumSubscribe {fps: u32}` (`spectrum.subscribe`) and
+  `Event::Spectrum {bands: Vec<u8>}`; round-trip tests.
+- [ ] 4. [M] Daemon: dispatcher validates `fps` (0..=30) and returns `invalid_request`
+  "websocket only" (REST path); `ws.rs` intercepts the method before dispatch, keeps the
+  connection's rate and tracks the playback state (snapshot + `status_changed`), runs an
+  `interval` only while subscribed **and** Playing, sends `spectrum` when `bands()` returns
+  `Some`. Route-table test exempts WS-only methods; index lists it in the WS section.
+  ws tests: subscribe → frames while playing, `fps: 0` → none, bad fps → `invalid_params`,
+  other clients get none.
+- [ ] 5. [M] TUI data: `Store` spectrum state (64 smoothed bands, last frame time,
+  `unsupported` per connection); fall per frame scaled by rate; bars → 0 after 300 ms
+  without frames (frame tick). `App.spectrum_fps` (10/20/30, default 10) and the
+  subscription sync (full-layout Now playing visible → rate, else 0; resend on connect and on
+  change; `unknown_method` reply → `unsupported`). Tests for smoothing and the sync rule.
+- [ ] 6. [M] TUI small widget: the 2-row equalizer draws real bands (max per column group,
+  `▁▂▃▄▅▆▇█`), flat when paused, hidden when stopped; fake animation when `unsupported`.
+  Render tests.
+- [ ] 7. [M] TUI big visualizer: `v` toggles it in the full layout (replaces lyrics/queue),
+  full-size bars green → yellow → red, border `◂ N fps ▸`; `r` cycles the rate; mouse
+  clicks on `◂`/`▸` step it (`Hits`); "spectrum not supported by this daemon" when
+  `unsupported`. `KEYMAP` + hints. Render and mouse tests.
+- [ ] 8. [S] Docs: module docs (audio, player, proto, api, tui), README, AGENTS index.
+
+## Review notes
