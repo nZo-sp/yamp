@@ -14,6 +14,7 @@ use yamp_proto::{EnqueuePosition, Method, ProviderInfo, RemoteTrack, Song, SongI
 
 use super::input::{Prompt, PromptKey};
 use super::{Action, fmt_ms};
+use crate::mouse::{self, Hits, ListId};
 
 /// Results per section.
 pub const LIMIT: u32 = 10;
@@ -170,6 +171,21 @@ impl Search {
         }
     }
 
+    /// Moves the cursor to hit `i` of the library (`remote` false) or remote section
+    /// (mouse); false if there is no such hit.
+    pub fn select(&mut self, remote: bool, i: usize) -> bool {
+        let (len, base) = if remote {
+            (self.remote.len(), self.library.len())
+        } else {
+            (self.library.len(), 0)
+        };
+        let ok = i < len;
+        if ok {
+            self.selected = base + i;
+        }
+        ok
+    }
+
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
         if let Some(prompt) = &mut self.prompt {
             return match prompt.on_key(key) {
@@ -250,7 +266,7 @@ impl Search {
         }
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits) {
         let [top, lib_area, remote_area] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Fill(1),
@@ -261,8 +277,8 @@ impl Search {
             Some(p) => p.draw(f, top),
             None => f.render_widget(self.head(), top),
         }
-        self.draw_library(f, lib_area);
-        self.draw_remote(f, remote_area);
+        self.draw_library(f, lib_area, hits);
+        self.draw_remote(f, remote_area, hits);
     }
 
     fn head(&self) -> Line<'static> {
@@ -307,7 +323,7 @@ impl Search {
         }
     }
 
-    fn draw_library(&self, f: &mut Frame, area: Rect) {
+    fn draw_library(&self, f: &mut Frame, area: Rect, hits: &Hits) {
         let active = self.selected < self.library.len();
         let block = self.block(" Library ".into(), active);
         if self.library.is_empty() {
@@ -332,9 +348,12 @@ impl Search {
             .row_highlight_style(Style::new().reversed());
         let mut state = TableState::default().with_selected(active.then_some(self.selected));
         f.render_stateful_widget(table, area, &mut state);
+        let first = state.offset();
+        let list = ListId::SearchLibrary;
+        hits.push(super::block().inner(area), mouse::Hit::List { list, first });
     }
 
-    fn draw_remote(&self, f: &mut Frame, area: Rect) {
+    fn draw_remote(&self, f: &mut Frame, area: Rect, hits: &Hits) {
         let active = self.selected >= self.library.len() && !self.remote.is_empty();
         let title = match self.remote_provider.as_str() {
             "" => " Remote ".to_string(),
@@ -374,6 +393,9 @@ impl Search {
         let selected = active.then(|| self.selected - self.library.len());
         let mut state = TableState::default().with_selected(selected);
         f.render_stateful_widget(table, area, &mut state);
+        let first = state.offset();
+        let list = ListId::SearchRemote;
+        hits.push(super::block().inner(area), mouse::Hit::List { list, first });
     }
 }
 
@@ -541,7 +563,7 @@ mod tests {
         s.set_remote(vec![track("r1"), track("r2")]);
         s.mark("r2".into(), Some(3));
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(40, 12)).unwrap();
-        t.draw(|f| s.draw(f, f.area())).unwrap();
+        t.draw(|f| s.draw(f, f.area(), &Hits::default())).unwrap();
         let buf = t.backend().buffer();
         let rows: Vec<String> = (0..12)
             .map(|y| (0..40).map(|x| buf[(x, y)].symbol()).collect())

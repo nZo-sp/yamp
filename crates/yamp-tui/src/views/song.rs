@@ -11,6 +11,7 @@ use yamp_proto::{EnqueuePosition, LyricsFormat, LyricsSource, Method, SongDetail
 use super::input::{Prompt, PromptKey};
 use super::meta_form::{FormKey, MetaForm};
 use super::{Action, fmt_ms};
+use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
 
 /// Edited lyrics waiting for the plain/lrc choice.
@@ -201,7 +202,21 @@ impl SongView {
         Action::Redraw
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect) {
+    /// Moves the tag cursor to tag `i` (mouse); false if there is no such tag.
+    pub fn select_tag(&mut self, i: usize) -> bool {
+        let ok = self.detail.as_ref().is_some_and(|d| i < d.song.tags.len());
+        if ok {
+            self.selected_tag = i;
+        }
+        ok
+    }
+
+    /// Scrolls the lyrics by `rows` (negative = up), like `J`/`K`.
+    pub fn scroll_lyrics(&mut self, rows: i16) {
+        self.scroll = self.scroll.saturating_add_signed(rows);
+    }
+
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits) {
         let Some(d) = &self.detail else {
             let msg = if self.loading {
                 " loading…"
@@ -267,6 +282,9 @@ impl SongView {
                 .highlight_style(Style::new().reversed());
             let mut state = ListState::default().with_selected(Some(self.selected_tag));
             f.render_stateful_widget(list, tags_area, &mut state);
+            let first = state.offset();
+            let list = ListId::SongTags;
+            hits.push(super::block().inner(tags_area), Hit::List { list, first });
         }
 
         let (lyrics_title, text) = match &d.lyrics {
@@ -297,6 +315,11 @@ impl SongView {
         f.render_widget(
             lyrics.block(super::block().title(lyrics_title)),
             lyrics_area,
+        );
+        let list = ListId::SongLyrics;
+        hits.push(
+            super::block().inner(lyrics_area),
+            Hit::List { list, first: 0 },
         );
 
         if let Some(p) = &self.pending {

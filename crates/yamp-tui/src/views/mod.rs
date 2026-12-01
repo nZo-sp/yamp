@@ -75,11 +75,11 @@ pub fn draw(f: &mut Frame, app: &App) {
             match modal {
                 Modal::Song => {
                     let inner = popup(f, main, " Song (Esc closes) ");
-                    app.song.draw(f, inner);
+                    app.song.draw(f, inner, &app.hits);
                 }
                 Modal::Search => {
                     let inner = popup(f, main, " Search (Esc closes) ");
-                    app.search.draw(f, inner);
+                    app.search.draw(f, inner, &app.hits);
                 }
             }
         }

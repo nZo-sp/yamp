@@ -19,7 +19,7 @@ Spec 009: M1–M5, F1–F4.
 ## Tasks
 - [x] 1. [M] Mouse core: `Hit::Row { list, index }`, popup layers in `Hits`, double-click detection, wheel → `MouseAction::{Select, Activate, Scroll}` (M1, M2, M4, M5) + tests.
 - [x] 2. [M] Main views: queue, Library, Download, Logs record row hits and handle select/activate/scroll (M3) + tests.
-- [ ] 3. [M] Popups: search hits, song tags and lyrics; only the top popup reacts (M3, M4) + tests.
+- [x] 3. [M] Popups: search hits, song tags and lyrics; only the top popup reacts (M3, M4) + tests.
 - [ ] 4. [S] `nucleo-matcher` dependency + `fuzzy.rs` (song line, match, score, indices) (F2, F4) + tests.
 - [ ] 5. [M] Finder popup: song loading (paged, staleness), query, keys, draw with highlights, mouse rows (F1–F3) + tests.
 - [ ] 6. [S] Help, module docs, README, AGENTS index.

@@ -390,6 +390,12 @@ impl App {
         }
         match op {
             ListOp::Select(i) => self.select_row(list, i),
+            // `Enter` in the song popup plays the song, not the tag: select only (M3).
+            ListOp::Activate(i) if list == ListId::SongTags => self.select_row(list, i),
+            ListOp::Scroll(rows) if list == ListId::SongLyrics => {
+                self.song.scroll_lyrics(rows);
+                true
+            }
             ListOp::Activate(i) => {
                 self.select_row(list, i) && {
                     self.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
@@ -413,12 +419,10 @@ impl App {
             ListId::Queue => self.queue_view.select(i, &self.store.queue),
             ListId::Library => self.library.select(i),
             ListId::Downloads => self.downloads.select(i, &self.store),
-            ListId::Logs
-            | ListId::SearchLibrary
-            | ListId::SearchRemote
-            | ListId::SongTags
-            | ListId::SongLyrics
-            | ListId::Finder => false,
+            ListId::SearchLibrary => self.search.select(false, i),
+            ListId::SearchRemote => self.search.select(true, i),
+            ListId::SongTags => self.song.select_tag(i),
+            ListId::Logs | ListId::SongLyrics | ListId::Finder => false,
         }
     }
 
@@ -1880,6 +1884,58 @@ mod tests {
             duration_ms: None,
             url: None,
         }
+    }
+
+    #[tokio::test]
+    async fn mouse_in_popups() {
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
+        app.modals.push(Modal::Search);
+        app.search.prompt = None;
+        app.search.query = "x".into();
+        app.search.library = vec![song(1), song(2)];
+        app.search.remote = vec![remote("r-one"), remote("r-two")];
+        let r = rows(&render(&app, 100, 30));
+        let (y, l) = row_with(&r, "r-two").unwrap();
+        app.on_term(click(col(l, "r-two"), y as u16));
+        assert_eq!(app.search.selected, 3);
+        let (y, l) = row_with(&r, "song 2").unwrap();
+        app.on_term(click(col(l, "song 2"), y as u16));
+        assert_eq!(app.search.selected, 1);
+        app.on_term(click(col(l, "song 2"), y as u16));
+        assert!(
+            app.logs.texts().iter().any(|t| t.starts_with("queue: add")),
+            "double-click = Enter"
+        );
+
+        // The song popup on top: only its areas react.
+        let mut d = detail(1);
+        d.song.tags = vec!["a".into(), "b".into(), "c".into()];
+        d.lyrics = Some(yamp_proto::Lyrics {
+            text: (1..=40).map(|i| format!("line {i}\n")).collect(),
+            format: yamp_proto::LyricsFormat::Plain,
+            source: yamp_proto::LyricsSource::User,
+            needs_sync: false,
+        });
+        app.song.set_detail(d);
+        app.modals.push(Modal::Song);
+        let logged = app.logs.texts().len();
+        let r = rows(&render(&app, 100, 30));
+        let (ty, tl) = row_with(&r, " c ").unwrap();
+        let tx = col(tl, " c ") + 1;
+        app.on_term(click(tx, ty as u16));
+        assert_eq!(app.song.selected_tag, 2);
+        // Double-click on a tag doesn't play the song.
+        app.on_term(click(tx, ty as u16));
+        assert_eq!(app.logs.texts().len(), logged);
+        app.on_term(wheel(false, tx, ty as u16));
+        assert_eq!(app.song.selected_tag, 0);
+        let (ly, ll) = row_with(&r, "line 1 ").unwrap();
+        app.on_term(wheel(true, col(ll, "line 1 "), ly as u16));
+        assert_eq!(app.song.scroll, 3);
+        // The search hits under it don't react.
+        app.on_term(click(0, (r.len() - 3) as u16));
+        assert_eq!(app.search.selected, 1);
     }
 
     fn page(songs: Vec<yamp_proto::Song>) -> Reply {
