@@ -15,6 +15,27 @@ fn song(id: SongId) -> Song {
     }
 }
 
+fn job(state: DownloadState) -> DownloadJob {
+    DownloadJob {
+        id: 4,
+        provider: "ytdlp".into(),
+        track: RemoteTrack {
+            id: "abc".into(),
+            title: "Song".into(),
+            uploader: None,
+            duration_ms: Some(2000),
+            url: None,
+        },
+        state,
+        progress: DownloadProgress {
+            percent: Some(50.0),
+            ..Default::default()
+        },
+        path: None,
+        error: None,
+    }
+}
+
 fn status() -> Status {
     Status {
         state: PlaybackState::Playing,
@@ -80,6 +101,17 @@ fn all_methods() -> Vec<Method> {
             library_path: Some("/m".into()),
             downloads_subdir: None,
             volume: Some(5),
+        },
+        Method::Providers {},
+        Method::ProviderSearch {
+            name: "ytdlp".into(),
+            q: "song".into(),
+            limit: Some(5),
+        },
+        Method::Downloads {},
+        Method::DownloadAdd {
+            provider: "ytdlp".into(),
+            id: "abc".into(),
         },
     ]
 }
@@ -284,6 +316,32 @@ fn event_wire_format() {
                 "queue": {"current": null, "songs": []}
             }}),
         ),
+        (
+            Event::DownloadProgress(Box::new(job(DownloadState::Running))),
+            json!({"event": "download_progress", "data": {
+                "id": 4, "provider": "ytdlp",
+                "track": {"id": "abc", "title": "Song", "uploader": null, "duration_ms": 2000, "url": null},
+                "state": "running",
+                "progress": {"percent": 50.0, "downloaded_bytes": null, "total_bytes": null,
+                             "speed_bps": null, "eta_secs": null},
+                "path": null, "error": null
+            }}),
+        ),
+        (
+            Event::DownloadFinished {
+                job: Box::new(job(DownloadState::Done)),
+                song: Some(song(9)),
+            },
+            json!({"event": "download_finished", "data": {
+                "job": serde_json::to_value(job(DownloadState::Done)).unwrap(),
+                "song": serde_json::to_value(song(9)).unwrap()
+            }}),
+        ),
+        (
+            Event::DownloadFailed(Box::new(job(DownloadState::Failed))),
+            json!({"event": "download_failed",
+                   "data": serde_json::to_value(job(DownloadState::Failed)).unwrap()}),
+        ),
     ];
     for (ev, wire) in cases {
         assert_eq!(serde_json::to_value(&ev).unwrap(), wire);
@@ -326,4 +384,5 @@ fn http_statuses() {
     assert_eq!(ErrorCode::NotFound.http_status(), 404);
     assert_eq!(ErrorCode::Forbidden.http_status(), 403);
     assert_eq!(ErrorCode::Internal.http_status(), 500);
+    assert_eq!(ErrorCode::ProviderFailed.http_status(), 502);
 }

@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::dto::{PlaybackState, Queue, Snapshot, Song};
+use crate::dto::{DownloadJob, PlaybackState, Queue, Snapshot, Song};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
 pub enum Event {
     /// Full state; sent on connect and to a client that fell behind.
@@ -33,6 +33,16 @@ pub enum Event {
     LibraryChanged {},
     /// A song's tags or lyrics changed.
     SongUpdated(Song),
+    /// A download was queued, started or progressed (at most 4 per second per job).
+    DownloadProgress(Box<DownloadJob>),
+    /// A download is done and the library was rescanned; `song` is the new library song
+    /// (`None` if the scan didn't pick the file up).
+    DownloadFinished {
+        job: Box<DownloadJob>,
+        song: Option<Song>,
+    },
+    /// A download failed; `job.error` says why.
+    DownloadFailed(Box<DownloadJob>),
     /// A song could not be played, or the audio device failed.
     Error {
         message: String,

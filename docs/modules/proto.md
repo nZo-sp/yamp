@@ -9,7 +9,8 @@ yamp crates (the TUI links it without SQLite or audio).
 - `crates/yamp-proto/src/method.rs`: `Method`, `METHOD_NAMES`.
 - `crates/yamp-proto/src/dto.rs`: `Song`, `SongDetail`, `Lyrics(Format)`, `SongPage`,
   `TagCount`, `ScanReport`/`ScanError`, `PlaybackState`, `EnqueuePosition`, `Status`,
-  `Queue`, `Snapshot`, `Settings`; `SongId = i64`.
+  `Queue`, `Snapshot`, `Settings`, `ProviderInfo`, `RemoteTrack`, `DownloadJob`
+  (`DownloadState`, `DownloadProgress`); `SongId = i64`.
 - `crates/yamp-proto/src/event.rs`: `Event`.
 - `crates/yamp-proto/src/envelope.rs`: `Request`, `Response`/`Outcome`, `ServerMessage`.
 - `crates/yamp-proto/src/error.rs`: `ApiError`, `ErrorCode` (`http_status()`), `ErrorBody`.
@@ -22,18 +23,24 @@ yamp crates (the TUI links it without SQLite or audio).
   Unknown param fields are rejected.
 - Names mirror REST: `status`, `player.{play,pause,toggle,stop,next,prev,seek,volume,loop}`,
   `queue.{get,add,clear}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,tags,rescan}`,
-  `settings.{get,set}`. Defaults: `queue.add` position `end`, `set_lyrics` format `plain`.
+  `settings.{get,set}`, `providers.{list,search}`, `downloads.{list,add}`. Defaults: `queue.add` position `end`, `set_lyrics` format `plain`.
 - WS request `{"id", "method", "params"}` (`Request::parse` returns the error `Response`
   on failure, with the id when readable). Response `{"id", "result"}` or
   `{"id", "error": {"code", "message"}}`; `id` is `null` for unreadable requests.
 - Event `{"event": "<snake_case>", "data": {...}}`. `ServerMessage` (untagged) parses either.
 - HTTP error body: `ErrorBody` = `{"error": {"code", "message"}}`; status from
   `ErrorCode::http_status()` (400 invalid_request/params, 403 forbidden, 404
-  unknown_method/not_found, 409 empty_library, 422 no_match, 500 internal, 503 unavailable).
+  unknown_method/not_found, 409 empty_library, 422 no_match, 500 internal, 502
+  provider_failed, 503 unavailable).
 - `Status.loop_on` is `"loop"` on the wire.
 
 ## Invariants / gotchas
 - Adding a method: add the variant **and** its name to `METHOD_NAMES` (same order); the
   `every_method_round_trips_and_is_named` test checks both.
 - `queue.add` "exactly one of songs/tags" is checked by the dispatcher, not by serde.
-- Download events/DTOs come with plan 003.
+- Download events: `download_progress` and `download_failed` carry a `DownloadJob`;
+  `download_finished` carries `{job, song}` (`song` = the new library song or `null`).
+  Payloads are boxed to keep `Event` small. `DownloadProgress.percent` is a float, so
+  `Event` is `PartialEq` but not `Eq`.
+- `DownloadJob.path` is library-relative (`/`-separated) when inside the library, else
+  absolute.

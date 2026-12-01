@@ -94,7 +94,8 @@ async fn every_route_is_reachable() {
         let uri = r
             .path
             .replace("{id}", &id.to_string())
-            .replace("{tag}", "rock");
+            .replace("{tag}", "rock")
+            .replace("{name}", "fake");
         let body = r.example.unwrap_or("");
         let (status, v) = a.send(r.verb.as_str(), &uri, body, &[]).await;
         let routed = status != StatusCode::METHOD_NOT_ALLOWED
@@ -268,6 +269,58 @@ async fn settings_routes() {
         a.err("PUT", "/settings", json!({"port": 1})).await,
         e(400, "invalid_params")
     );
+}
+
+#[tokio::test]
+async fn provider_and_download_routes() {
+    let a = app(&[]).await;
+    let v = a.ok("GET", "/providers", Value::Null).await;
+    assert_eq!(v, json!([{"name": "fake", "available": true}]));
+    let v = a
+        .ok("GET", "/providers/fake/search?q=hit&limit=2", Value::Null)
+        .await;
+    assert_eq!(v[1]["id"], "hit1");
+    assert_eq!(v.as_array().unwrap().len(), 2);
+    assert_eq!(
+        a.err("GET", "/providers/nope/search?q=x", Value::Null)
+            .await,
+        e(404, "not_found")
+    );
+    assert_eq!(
+        a.err("GET", "/providers/fake/search?q=fail", Value::Null)
+            .await,
+        e(502, "provider_failed")
+    );
+    assert_eq!(
+        a.err("GET", "/providers/fake/search", Value::Null).await,
+        e(400, "invalid_params")
+    );
+
+    let job = a
+        .ok(
+            "POST",
+            "/downloads",
+            json!({"provider": "fake", "id": "hit0"}),
+        )
+        .await;
+    assert_eq!(job["track"]["id"], "hit0");
+    assert_eq!(job["state"], "queued");
+    assert_eq!(
+        a.err("POST", "/downloads", json!({"provider": "fake"}))
+            .await,
+        e(400, "invalid_params")
+    );
+    // The fake download finishes almost at once.
+    let mut jobs = Value::Null;
+    for _ in 0..100 {
+        jobs = a.ok("GET", "/downloads", Value::Null).await;
+        if jobs[0]["state"] == "done" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(jobs[0]["state"], "done", "{jobs}");
+    assert_eq!(jobs[0]["path"], "downloads/hit0.wav");
 }
 
 #[tokio::test]

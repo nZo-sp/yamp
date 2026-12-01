@@ -33,13 +33,19 @@ task (spawned by `new`, so it needs a runtime) turns player events into proto ev
 resolving song ids to `Song` DTOs on the library thread, in order. If the bridge lags on the
 player channel it sends `Resync` (clients then resnapshot). It ends when the player actor
 does; it holds no `PlayerHandle`, so it doesn't keep the actor alive.
-A second **download bridge** task (weak reference, ends with the dispatcher) runs a
-background `rescan()` for every finished download, so the file lands in the library and
-`library_changed` is emitted. `new` and every `settings.set` point the manager at
-`Config::downloads_dir()`.
+A second **download bridge** task (weak reference, ends with the dispatcher) forwards
+manager events: `Updated` → `download_progress`, `Failed` → `download_failed`. On
+`Finished` it spawns a `rescan()` (emits `library_changed`), looks the file up with
+`song_by_path`, then emits `download_finished {job, song}`. A lag on the manager channel is
+only logged (`downloads.list` has the truth). `new` and every `settings.set` point the
+manager at `Config::downloads_dir()`.
 `dispatch(Method) -> Result<Value, ApiError>`:
 - `player.*` return the new `Status`; `queue.add`/`queue.clear`/`queue.get` return the `Queue`;
   tag/lyrics edits return the song (`set_lyrics` the `SongDetail`) and emit `song_updated`.
+- `providers.list` → `[ProviderInfo]`; `providers.search` (limit default 10) →
+  `[RemoteTrack]`; `downloads.list` → `[DownloadJob]`; `downloads.add` → the `DownloadJob`.
+  Provider errors: unknown → `not_found`, unavailable/shut down → `unavailable`, failed →
+  `provider_failed` (502).
 - `player.seek` reports the clamped target as position (the engine seeks asynchronously).
   A stopped player always reports position 0 for the same reason.
 - `queue.add`: exactly one of `songs`/`tags`; ids must exist (`not_found`) and not be

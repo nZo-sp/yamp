@@ -137,3 +137,57 @@ pub struct Settings {
     /// Read-only: changing it needs a config edit and a restart.
     pub port: u16,
 }
+
+/// A download provider (`providers.list`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderInfo {
+    pub name: String,
+    /// False if the provider can't work (e.g. `yt-dlp` is not installed).
+    pub available: bool,
+}
+
+/// A provider search result (`providers.search`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteTrack {
+    /// Provider-specific id; pass it to `downloads.add`.
+    pub id: String,
+    pub title: String,
+    pub uploader: Option<String>,
+    pub duration_ms: Option<u64>,
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadState {
+    Queued,
+    Running,
+    Done,
+    Failed,
+}
+
+/// Download progress; providers report what they can.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DownloadProgress {
+    /// 0.0..=100.0
+    pub percent: Option<f32>,
+    pub downloaded_bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
+    pub speed_bps: Option<u64>,
+    pub eta_secs: Option<u64>,
+}
+
+/// A download job (`downloads.list`, `downloads.add`, download events).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DownloadJob {
+    pub id: u64,
+    pub provider: String,
+    pub track: RemoteTrack,
+    pub state: DownloadState,
+    pub progress: DownloadProgress,
+    /// When `done`: the file, relative to the library root (`/`-separated), or absolute if
+    /// it is outside the library.
+    pub path: Option<String>,
+    /// When `failed`.
+    pub error: Option<String>,
+}

@@ -16,12 +16,12 @@ pub fn markdown(base: &str) -> String {
         w,
         "# yamp\n\n\
          > yampd is a local music player daemon. Control playback, the queue, song tags and \
-         lyrics over plain HTTP on this machine. No authentication.\n\n\
+         lyrics, and download music (yt-dlp), over plain HTTP on this machine. No authentication.\n\n\
          Base URL: {base}\n\n\
          - Requests and responses are JSON. Bodies are optional where every field is optional.\n\
          - Errors: HTTP 4xx/5xx with `{{\"error\": {{\"code\": \"...\", \"message\": \"...\"}}}}`. \
          Codes: `invalid_request`, `invalid_params`, `unknown_method`, `not_found`, `no_match`, \
-         `empty_library`, `forbidden`, `unavailable`, `internal`.\n\
+         `empty_library`, `forbidden`, `unavailable`, `provider_failed` (502), `internal`.\n\
          - Tag expressions: `,` = AND, `|` = OR, and OR binds tighter: `rock|metal,live` = \
          (rock OR metal) AND live. Tags are trimmed and lowercased.\n\
          - Player commands return the new status; queue commands return the queue.\n\
@@ -60,7 +60,8 @@ pub fn markdown(base: &str) -> String {
          (full status and queue), then every event as `{{\"event\": \"<name>\", \"data\": {{...}}}}`: \
          `snapshot`, `status_changed`, `track_changed`, `position` (every 500 ms while playing), \
          `queue_changed`, `volume_changed`, `loop_changed`, `library_changed`, `song_updated`, \
-         `error`. A client that falls behind gets a new `snapshot`.\n\n\
+         `download_progress` (a job), `download_finished` (`{{job, song}}`, after the library \
+         rescan), `download_failed` (a job), `error`. A client that falls behind gets a new `snapshot`.\n\n\
          Requests: `{{\"id\": 1, \"method\": \"player.play\", \"params\": {{...}}}}` → \
          `{{\"id\": 1, \"result\": ...}}` or `{{\"id\": 1, \"error\": {{...}}}}`. Responses may \
          arrive out of order. Params are the same fields as the HTTP path, query and body \
@@ -183,7 +184,11 @@ fn schema(ty: Ty) -> Value {
 }
 
 fn curl(base: &str, r: &Route) -> String {
-    let path = r.path.replace("{id}", "1").replace("{tag}", "rock");
+    let path = r
+        .path
+        .replace("{id}", "1")
+        .replace("{tag}", "rock")
+        .replace("{name}", "ytdlp");
     let mut cmd = String::from("curl -s");
     if r.verb.as_str() != "GET" {
         let _ = write!(cmd, " -X {}", r.verb.as_str());
@@ -224,6 +229,7 @@ fn title(section: &'static str) -> &'static str {
         "queue" => "Queue",
         "library" => "Library",
         "settings" => "Settings",
+        "providers" | "downloads" => "Downloads",
         other => other,
     }
 }
@@ -256,7 +262,14 @@ mod tests {
     fn every_route_is_in_both_documents() {
         let md = markdown(BASE);
         let api = openapi(BASE);
-        for t in ["Player", "Queue", "Library", "Settings", "WebSocket"] {
+        for t in [
+            "Player",
+            "Queue",
+            "Library",
+            "Settings",
+            "Downloads",
+            "WebSocket",
+        ] {
             assert_eq!(md.matches(&format!("\n## {t}\n")).count(), 1, "## {t}");
         }
         for r in ROUTES {
@@ -315,6 +328,14 @@ mod tests {
         assert_eq!(
             curl(BASE, songs),
             "curl -s 'http://127.0.0.1:7373/library/songs?q=love&tags=rock&limit=10&offset=10'"
+        );
+        let search = ROUTES
+            .iter()
+            .find(|r| r.method == "providers.search")
+            .unwrap();
+        assert_eq!(
+            curl(BASE, search),
+            "curl -s 'http://127.0.0.1:7373/providers/ytdlp/search?q=love&limit=10'"
         );
     }
 }

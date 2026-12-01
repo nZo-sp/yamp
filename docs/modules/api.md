@@ -60,3 +60,6 @@ port, case-insensitive); a missing Host is rejected. An `Origin` header, if pres
   fail if a method has no route or an example uses an undeclared field. Routes
   sharing a path are merged into one axum `MethodRouter`.
 - Path params use axum `{name}` syntax and are percent-decoded.
+- Index sections come from the first path segment (`title()`); `/providers` and
+  `/downloads` share the "Downloads" section. Curl samples substitute `{id}` = 1,
+  `{tag}` = rock, `{name}` = ytdlp.

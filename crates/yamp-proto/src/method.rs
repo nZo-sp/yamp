@@ -110,6 +110,24 @@ pub enum Method {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         volume: Option<u8>,
     },
+    /// `GET /providers`
+    #[serde(rename = "providers.list")]
+    Providers {},
+    /// `GET /providers/{name}/search`
+    #[serde(rename = "providers.search")]
+    ProviderSearch {
+        name: String,
+        q: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+    },
+    /// `GET /downloads`: every job, oldest first.
+    #[serde(rename = "downloads.list")]
+    Downloads {},
+    /// `POST /downloads`: queue a download (returns the existing job if this track is
+    /// already queued or running).
+    #[serde(rename = "downloads.add")]
+    DownloadAdd { provider: String, id: String },
 }
 
 fn plain() -> LyricsFormat {
@@ -141,6 +159,10 @@ pub const METHOD_NAMES: &[&str] = &[
     "library.rescan",
     "settings.get",
     "settings.set",
+    "providers.list",
+    "providers.search",
+    "downloads.list",
+    "downloads.add",
 ];
 
 impl Method {

@@ -14,6 +14,8 @@ use yamp_provider::ProviderManager;
 
 use crate::settings::{SettingsPatch, SettingsStore};
 
+/// Default result count of `providers.search` (providers clamp it to their own maximum).
+pub const DEFAULT_SEARCH: u32 = 10;
 /// Default and maximum page size of `library.songs`.
 pub const DEFAULT_PAGE: u32 = 100;
 pub const MAX_PAGE: u32 = 1000;
@@ -36,7 +38,7 @@ struct Inner {
 }
 
 /// What subscribers receive.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Push {
     Event(proto::Event),
     /// Events were lost upstream: subscribers should send a fresh snapshot.
@@ -228,7 +230,57 @@ impl Dispatcher {
                 };
                 json(self.update_settings(patch).await?)
             }
+            Method::Providers {} => {
+                let list: Vec<_> = self
+                    .0
+                    .providers
+                    .providers()
+                    .into_iter()
+                    .map(|p| proto::ProviderInfo {
+                        name: p.name,
+                        available: p.available,
+                    })
+                    .collect();
+                json(list)
+            }
+            Method::ProviderSearch { name, q, limit } => {
+                let limit = limit.unwrap_or(DEFAULT_SEARCH).max(1) as usize;
+                let tracks = self
+                    .0
+                    .providers
+                    .search(&name, &q, limit)
+                    .await
+                    .map_err(provider_err)?;
+                json(tracks.into_iter().map(track_dto).collect::<Vec<_>>())
+            }
+            Method::Downloads {} => {
+                let jobs: Vec<_> = self
+                    .0
+                    .providers
+                    .jobs()
+                    .into_iter()
+                    .map(|j| self.job_dto(j))
+                    .collect();
+                json(jobs)
+            }
+            Method::DownloadAdd { provider, id } => {
+                if id.trim().is_empty() {
+                    return Err(ApiError::invalid_params("empty track id"));
+                }
+                let job = self
+                    .0
+                    .providers
+                    .download(&provider, &id)
+                    .map_err(provider_err)?;
+                json(self.job_dto(job))
+            }
         }
+    }
+
+    /// A download job as clients see it (path relative to the library root when inside it).
+    fn job_dto(&self, j: yamp_provider::DownloadJob) -> proto::DownloadJob {
+        let root = self.0.settings.config().library_path;
+        job_dto(j, &root)
     }
 
     // ---- player ----
@@ -455,27 +507,53 @@ async fn bridge(
     }
 }
 
-/// Reacts to download events: a finished download triggers a rescan (which emits
-/// `library_changed`). Holds only a weak reference, so it ends with the dispatcher.
+/// Forwards download events to clients. A finished download first triggers a rescan
+/// (which emits `library_changed`), then `download_finished` with the new song. Holds only
+/// a weak reference, so it ends with the dispatcher.
 async fn download_bridge(mut rx: broadcast::Receiver<yamp_provider::Event>, d: Weak<Inner>) {
+    use yamp_provider::Event as E;
     loop {
         let ev = match rx.recv().await {
             Ok(ev) => ev,
             Err(broadcast::error::RecvError::Lagged(n)) => {
+                // Progress events are superseded by later ones; finish/fail events still
+                // show up in `downloads.list`.
                 tracing::warn!("download bridge lagged by {n} events");
                 continue;
             }
             Err(broadcast::error::RecvError::Closed) => return,
         };
         let Some(inner) = d.upgrade() else { return };
-        if let yamp_provider::Event::Finished(_) = ev {
-            // Spawned so a long scan doesn't hold up later download events.
-            let this = Dispatcher(inner);
-            tokio::spawn(async move {
-                if let Err(e) = this.rescan().await {
-                    tracing::error!("rescan after download: {e}");
-                }
-            });
+        let this = Dispatcher(inner);
+        match ev {
+            E::Updated(j) => this.emit(proto::Event::DownloadProgress(Box::new(this.job_dto(j)))),
+            E::Failed(j) => this.emit(proto::Event::DownloadFailed(Box::new(this.job_dto(j)))),
+            E::Finished(j) => {
+                // Spawned so a long scan doesn't hold up later download events.
+                tokio::spawn(async move {
+                    if let Err(e) = this.rescan().await {
+                        tracing::error!("rescan after download: {e}");
+                    }
+                    let job = this.job_dto(j);
+                    let song = match job.path.clone() {
+                        Some(rel) => this
+                            .lib(move |lib| match lib.song_by_path(&rel)? {
+                                Some(s) => song_dto(lib, s).map(Some),
+                                None => Ok(None),
+                            })
+                            .await
+                            .unwrap_or_else(|e| {
+                                tracing::error!("song lookup after download: {e:?}");
+                                None
+                            }),
+                        None => None,
+                    };
+                    this.emit(proto::Event::DownloadFinished {
+                        job: Box::new(job),
+                        song,
+                    });
+                });
+            }
         }
     }
 }
@@ -497,6 +575,59 @@ pub fn lib_err(e: yamp_library::Error) -> ApiError {
         E::Db(_) | E::Io(..) | E::SchemaTooNew(..) => ErrorCode::Internal,
     };
     ApiError::new(code, e.to_string())
+}
+
+fn provider_err(e: yamp_provider::Error) -> ApiError {
+    use yamp_provider::Error as E;
+    let code = match &e {
+        E::UnknownProvider(_) => ErrorCode::NotFound,
+        E::Unavailable(_) => ErrorCode::Unavailable,
+        E::Failed(_) => ErrorCode::ProviderFailed,
+    };
+    ApiError::new(code, e.to_string())
+}
+
+fn track_dto(t: yamp_provider::RemoteTrack) -> proto::RemoteTrack {
+    proto::RemoteTrack {
+        id: t.id,
+        title: t.title,
+        uploader: t.uploader,
+        duration_ms: t.duration_ms,
+        url: t.url,
+    }
+}
+
+/// `path` becomes relative to `root` (`/`-separated, like song paths) when inside it.
+pub fn job_dto(j: yamp_provider::DownloadJob, root: &std::path::Path) -> proto::DownloadJob {
+    use yamp_provider::JobState as S;
+    let path = j.path.map(|p| match p.strip_prefix(root) {
+        Ok(rel) => rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+        Err(_) => p.to_string_lossy().into_owned(),
+    });
+    proto::DownloadJob {
+        id: j.id,
+        provider: j.provider,
+        track: track_dto(j.track),
+        state: match j.state {
+            S::Queued => proto::DownloadState::Queued,
+            S::Running => proto::DownloadState::Running,
+            S::Done => proto::DownloadState::Done,
+            S::Failed => proto::DownloadState::Failed,
+        },
+        progress: proto::DownloadProgress {
+            percent: j.progress.percent,
+            downloaded_bytes: j.progress.downloaded_bytes,
+            total_bytes: j.progress.total_bytes,
+            speed_bps: j.progress.speed_bps,
+            eta_secs: j.progress.eta_secs,
+        },
+        path,
+        error: j.error,
+    }
 }
 
 fn player_err(e: PlayerError) -> ApiError {

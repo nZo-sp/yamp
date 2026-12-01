@@ -393,3 +393,135 @@ async fn settings_changes_move_the_download_folder() {
         .await;
     assert_eq!(f.d.providers().dest_dir(), other.join("yt"));
 }
+
+/// The next download event (other events are skipped).
+async fn next_download_event(f: &mut Fixture) -> proto::Event {
+    loop {
+        if let Push::Event(
+            ev @ (Event::DownloadProgress(_)
+            | Event::DownloadFinished { .. }
+            | Event::DownloadFailed(_)),
+        ) = f.next_push().await
+        {
+            return ev;
+        }
+    }
+}
+
+#[tokio::test]
+async fn provider_methods() {
+    let f = fixture(&[]).await;
+    let list: Vec<proto::ProviderInfo> = f.ok("providers.list", Value::Null).await;
+    assert_eq!(
+        list,
+        vec![proto::ProviderInfo {
+            name: "fake".into(),
+            available: true
+        }]
+    );
+    let tracks: Vec<proto::RemoteTrack> = f
+        .ok(
+            "providers.search",
+            json!({"name": "fake", "q": "x", "limit": 3}),
+        )
+        .await;
+    assert_eq!(
+        tracks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        ["x0", "x1", "x2"]
+    );
+    let tracks: Vec<proto::RemoteTrack> = f
+        .ok("providers.search", json!({"name": "fake", "q": "x"}))
+        .await;
+    assert_eq!(tracks.len(), DEFAULT_SEARCH as usize);
+    assert_eq!(
+        f.code("providers.search", json!({"name": "nope", "q": "x"}))
+            .await,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        f.code("providers.search", json!({"name": "fake", "q": "fail"}))
+            .await,
+        ErrorCode::ProviderFailed
+    );
+    assert_eq!(
+        f.code("downloads.add", json!({"provider": "nope", "id": "a"}))
+            .await,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        f.code("downloads.add", json!({"provider": "fake", "id": " "}))
+            .await,
+        ErrorCode::InvalidParams
+    );
+    f.d.providers().shutdown();
+    assert_eq!(
+        f.code("downloads.add", json!({"provider": "fake", "id": "a"}))
+            .await,
+        ErrorCode::Unavailable
+    );
+}
+
+#[tokio::test]
+async fn download_events_and_list() {
+    let mut f = fixture(&["a.wav"]).await;
+    let job: proto::DownloadJob = f
+        .ok("downloads.add", json!({"provider": "fake", "id": "song"}))
+        .await;
+    assert_eq!(job.state, proto::DownloadState::Queued);
+    assert_eq!(job.track.id, "song");
+    let Event::DownloadProgress(first) = next_download_event(&mut f).await else {
+        panic!("expected download_progress first");
+    };
+    assert_eq!(
+        (first.id, first.state),
+        (job.id, proto::DownloadState::Queued)
+    );
+
+    // `library_changed` (from the rescan) comes before `download_finished`.
+    let mut library_changed = false;
+    let (done, song) = loop {
+        match f.next_push().await {
+            Push::Event(Event::LibraryChanged {}) => library_changed = true,
+            Push::Event(Event::DownloadFinished { job, song }) => break (*job, song),
+            Push::Event(Event::DownloadFailed(j)) => panic!("failed: {j:?}"),
+            _ => {}
+        }
+    };
+    assert!(library_changed);
+    assert_eq!(done.state, proto::DownloadState::Done);
+    assert_eq!(done.path.as_deref(), Some("downloads/song.wav"));
+    let song = song.expect("the download is in the library");
+    assert_eq!(song.path, "downloads/song.wav");
+    assert_eq!(song.id, f.id("downloads/song.wav").await);
+
+    let _: proto::DownloadJob = f
+        .ok("downloads.add", json!({"provider": "fake", "id": "fail"}))
+        .await;
+    let failed = loop {
+        if let Event::DownloadFailed(j) = next_download_event(&mut f).await {
+            break *j;
+        }
+    };
+    assert_eq!(failed.state, proto::DownloadState::Failed);
+    assert_eq!(failed.error.as_deref(), Some("fake failure"));
+
+    let jobs: Vec<proto::DownloadJob> = f.ok("downloads.list", Value::Null).await;
+    assert_eq!(jobs, vec![done, failed]);
+}
+
+#[test]
+fn job_paths_are_library_relative() {
+    let mut j = yamp_provider::DownloadJob {
+        id: 1,
+        provider: "p".into(),
+        track: yamp_provider::RemoteTrack::from_id("x"),
+        state: yamp_provider::JobState::Done,
+        progress: Default::default(),
+        path: Some(PathBuf::from("/m/dl/a b.m4a")),
+        error: None,
+    };
+    let root = std::path::Path::new("/m");
+    assert_eq!(job_dto(j.clone(), root).path.as_deref(), Some("dl/a b.m4a"));
+    j.path = Some(PathBuf::from("/elsewhere/a.m4a"));
+    assert_eq!(job_dto(j, root).path.as_deref(), Some("/elsewhere/a.m4a"));
+}

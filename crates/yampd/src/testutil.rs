@@ -64,8 +64,8 @@ pub async fn daemon(songs: &[&str]) -> TestDaemon {
     TestDaemon { dir, d }
 }
 
-/// Provider `fake`: search returns `limit` tracks `<query>0..`; download writes
-/// `<id>.wav` into the destination folder (id `fail` fails).
+/// Provider `fake`: search returns `limit` tracks `<query>0..` (query `fail` fails);
+/// download writes `<id>.wav` into the destination folder (id `fail` fails).
 pub struct FakeProvider;
 
 impl Provider for FakeProvider {
@@ -81,6 +81,9 @@ impl Provider for FakeProvider {
         limit: usize,
     ) -> BoxFuture<'a, Result<Vec<RemoteTrack>, yamp_provider::Error>> {
         Box::pin(async move {
+            if query == "fail" {
+                return Err(yamp_provider::Error::Failed("fake search failure".into()));
+            }
             Ok((0..limit)
                 .map(|i| RemoteTrack::from_id(format!("{query}{i}")))
                 .collect())

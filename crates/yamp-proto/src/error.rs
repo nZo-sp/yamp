@@ -22,6 +22,8 @@ pub enum ErrorCode {
     Forbidden,
     /// A service (player, library) is shut down.
     Unavailable,
+    /// A download provider failed (e.g. yt-dlp exited with an error).
+    ProviderFailed,
     Internal,
 }
 
@@ -35,6 +37,7 @@ impl ErrorCode {
             Self::EmptyLibrary => 409,
             Self::NoMatch => 422,
             Self::Internal => 500,
+            Self::ProviderFailed => 502,
             Self::Unavailable => 503,
         }
     }

@@ -348,4 +348,57 @@ pub static ROUTES: &[Route] = &[
         ],
         example: Some(r#"{"library_path": "/home/me/Music"}"#),
     },
+    Route {
+        verb: Verb::Get,
+        path: "/providers",
+        method: "providers.list",
+        summary: "Download providers and whether each can work (e.g. `yt-dlp` installed).",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Get,
+        path: "/providers/{name}/search",
+        method: "providers.search",
+        summary: "Search a provider. Returns tracks `{id, title, uploader, duration_ms, url}`; \
+                  pass an `id` to `POST /downloads`.",
+        params: &[
+            p(
+                "name",
+                In::Path,
+                Ty::Str,
+                true,
+                "Provider name, e.g. `ytdlp`.",
+            ),
+            p("q", In::Query, Ty::Str, true, "Search text."),
+            p(
+                "limit",
+                In::Query,
+                Ty::Int,
+                false,
+                "Max results (default 10; yt-dlp allows up to 50).",
+            ),
+        ],
+        example: None,
+    },
+    Route {
+        verb: Verb::Get,
+        path: "/downloads",
+        method: "downloads.list",
+        summary: "Download jobs (queued, running and the last 100 finished), oldest first.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/downloads",
+        method: "downloads.add",
+        summary: "Queue a download (2 run at once). The file lands in the downloads folder and is \
+                  added to the library; watch `download_*` events or poll `GET /downloads`.",
+        params: &[
+            p("provider", In::Body, Ty::Str, true, "Provider name."),
+            p("id", In::Body, Ty::Str, true, "Track id from a search."),
+        ],
+        example: Some(r#"{"provider": "ytdlp", "id": "dQw4w9WgXcQ"}"#),
+    },
 ];
