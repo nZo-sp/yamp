@@ -244,6 +244,9 @@ impl Dispatcher {
                 json(list)
             }
             Method::ProviderSearch { name, q, limit } => {
+                if q.trim().is_empty() {
+                    return Err(ApiError::invalid_params("empty search query"));
+                }
                 let limit = limit.unwrap_or(DEFAULT_SEARCH).max(1) as usize;
                 let tracks = self
                     .0

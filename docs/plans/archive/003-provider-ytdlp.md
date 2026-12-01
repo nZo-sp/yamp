@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/001-yamp-v1.md
 depends_on: [docs/plans/archive/002-daemon-api.md]
 ---
@@ -23,3 +23,18 @@ its wiring into the dispatcher, REST, WS events and the agent index.
 - [x] 5. [S] Module docs and the README section on yt-dlp/ffmpeg requirements.
 
 ## Review notes
+- Spec coverage: provider trait, manager (2 concurrent, in-memory jobs), yt-dlp detection,
+  search, D11 downloads, progress, cancellation, REST/WS/index all match spec 001. Review
+  fix: an empty search `q` is rejected as `invalid_params` instead of reaching yt-dlp.
+- Additions beyond the spec: error code `provider_failed` (502); `download_finished`
+  carries `{job, song}` and is sent after the rescan, so clients can queue the song at once.
+- Known limits:
+  - Every finished download rescans the whole library (serialized by the scan lock);
+    slow on very large libraries.
+  - If `library_path` changes while a job runs, the file lands outside the new library:
+    the job's `path` is absolute and `song` is `null`.
+  - A lag on the manager's event channel (unlikely: progress is throttled) drops a
+    `Finished` event, so no rescan runs for it until the next one.
+  - The WS `snapshot` has no download jobs: clients (plan 004) call `downloads.list` on
+    connect and then follow `download_*` events.
+  - Jobs are in memory only; a daemon restart forgets them and cancels running ones.

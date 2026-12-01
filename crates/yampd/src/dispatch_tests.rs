@@ -444,6 +444,11 @@ async fn provider_methods() {
         ErrorCode::ProviderFailed
     );
     assert_eq!(
+        f.code("providers.search", json!({"name": "fake", "q": "  "}))
+            .await,
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
         f.code("downloads.add", json!({"provider": "nope", "id": "a"}))
             .await,
         ErrorCode::NotFound
