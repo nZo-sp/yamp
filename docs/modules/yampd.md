@@ -78,13 +78,20 @@ manager at `Config::downloads_dir()`.
 
 ## Lyrics (spec 005)
 `lookup_lyrics(id, Mode)`: reads song, lyrics and check on the library thread; lyrics with
-source `user` → `Kept` (manual) / skip (auto, task 4 of plan 009); `Auto` also skips songs
+source `user` → `Kept` (manual) / skip (auto); `Auto` also skips songs
 with any lyrics or a check. Then `Lrclib::lookup` (title, artist, album, duration). On an
 answer: stores the check (`found`/`not_found`/`instrumental`); on `Found` stores the lyrics
 (`lrc` if synced, else `plain`; source `lrclib`) unless the user wrote lyrics meanwhile
 (→ `Kept`), and emits `song_updated`. A lookup error stores nothing and maps to
 `provider_failed`. A miss never deletes lyrics fetched earlier.
 `library.fetch_lyrics` = `Mode::Manual` + `song_detail` → `LyricsFetch`.
+**Auto-fetch** (L5): the player bridge calls `AutoFetch::request(id)` for every
+`track_changed` with a song. Ids go through an unbounded channel to one worker task (weak
+reference to the dispatcher; ends when the bridge or the dispatcher is gone); a `pending`
+set (id added on request, removed when the worker is done) keeps an id from being queued
+twice. The worker reads `lyrics.auto_fetch` when it takes the id (off → no request), then
+runs `lookup_lyrics(id, Auto)`; results are logged at `info`, errors at `warn` (nothing
+stored, so the next play retries).
 
 ## Settings
 `settings.get` returns `library_path`, `downloads_subdir`, `volume`, `lyrics_auto_fetch`, and read-only `bind`/`port`.

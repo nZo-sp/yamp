@@ -57,7 +57,11 @@ pub fn scan(lib: &mut Library, root: &Path) -> Result<ScanReport> {
     let mut report = ScanReport::default();
     let (on_disk, unreadable) = walk(root, &mut report.errors);
 
-    let tx = lib.conn.unchecked_transaction()?;
+    // IMMEDIATE: a deferred transaction that reads first fails at once ("database is
+    // locked") when another connection writes before its first write; this one waits
+    // for the busy timeout instead.
+    let tx =
+        rusqlite::Transaction::new_unchecked(&lib.conn, rusqlite::TransactionBehavior::Immediate)?;
     let known: HashMap<String, Song> = lib
         .songs()?
         .into_iter()

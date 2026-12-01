@@ -893,3 +893,113 @@ async fn fetch_lyrics_failure_stores_nothing() {
         ErrorCode::NotFound
     );
 }
+
+// ---- lyrics auto-fetch (L5) ----
+
+impl Fixture {
+    /// Makes `id` the current song (`track_changed`).
+    async fn play_now(&self, id: i64) {
+        let _: Queue = self
+            .ok("queue.add", json!({"songs": [id], "position": "now"}))
+            .await;
+    }
+
+    /// Waits until `id` has a check row. The worker is serial, so every song requested
+    /// before `id` is done too.
+    async fn wait_check(&self, id: i64) -> yamp_library::LyricsCheck {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(c) = self.check(id).await {
+                return c;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "no check for {id}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    async fn wait_hits(&self, n: usize) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while self.lrclib.hits() < n {
+            assert!(tokio::time::Instant::now() < deadline, "no request");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn auto_fetch_runs_once_on_first_play() {
+    let mut f = fixture(&["a.wav", "b.wav", "c.wav"]).await;
+    let (a, b, c) = (
+        f.id("a.wav").await,
+        f.id("b.wav").await,
+        f.id("c.wav").await,
+    );
+    let _: SongDetail = f
+        .ok("library.set_lyrics", json!({"id": b, "text": "mine"}))
+        .await;
+    f.drain();
+    f.lrclib.reply(200, record(None, Some("[00:01.00]la")));
+    f.play_now(a).await;
+    match f.next_event().await {
+        Event::SongUpdated(s) => assert_eq!(s.id, a),
+        ev => panic!("unexpected {ev:?}"),
+    }
+    assert_eq!(f.wait_check(a).await, yamp_library::LyricsCheck::Found);
+    let detail: SongDetail = f.ok("library.song", json!({"id": a})).await;
+    assert_eq!(detail.lyrics.unwrap().source, proto::LyricsSource::Lrclib);
+    let hits = f.lrclib.hits();
+
+    // a again (lyrics + check) and b (user lyrics): no request
+    f.play_now(a).await;
+    f.play_now(b).await;
+    f.lrclib.reply(404, json!({}));
+    f.play_now(c).await;
+    assert_eq!(f.wait_check(c).await, yamp_library::LyricsCheck::NotFound);
+    assert_eq!(
+        f.lrclib.hits(),
+        hits + 1,
+        "only c's search (no artist: search only)"
+    );
+    assert_eq!(f.check(b).await, None);
+    assert!(f.drain().is_empty(), "no song_updated for a miss");
+}
+
+#[tokio::test]
+async fn auto_fetch_error_is_retried_on_next_play() {
+    let mut f = fixture(&["a.wav", "b.wav"]).await;
+    let (a, b) = (f.id("a.wav").await, f.id("b.wav").await);
+    f.lrclib.reply(500, json!({}));
+    f.play_now(a).await;
+    f.wait_hits(1).await;
+    // b's answer proves a's failed lookup is finished
+    f.lrclib.reply(404, json!({}));
+    f.play_now(b).await;
+    f.wait_check(b).await;
+    assert_eq!(f.check(a).await, None, "nothing stored on failure");
+
+    f.drain();
+    f.lrclib.reply(200, record(Some("words"), None));
+    f.play_now(a).await;
+    assert_eq!(f.wait_check(a).await, yamp_library::LyricsCheck::Found);
+    match f.next_event().await {
+        Event::SongUpdated(s) => assert_eq!(s.id, a),
+        ev => panic!("unexpected {ev:?}"),
+    }
+}
+
+#[tokio::test]
+async fn auto_fetch_off_sends_nothing() {
+    let f = fixture(&["a.wav"]).await;
+    let a = f.id("a.wav").await;
+    let s: Settings = f
+        .ok("settings.set", json!({"lyrics_auto_fetch": false}))
+        .await;
+    assert!(!s.lyrics_auto_fetch);
+    f.lrclib.reply(200, record(None, Some("[00:01.00]la")));
+    f.play_now(a).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(f.lrclib.hits(), 0);
+    assert_eq!(f.check(a).await, None);
+    // manual fetch still works
+    assert_eq!(f.fetch(a).await.result, proto::FetchResult::Found);
+}

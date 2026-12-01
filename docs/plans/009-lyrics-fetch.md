@@ -38,7 +38,7 @@ All of spec 005 (L1–L11).
   `library.fetch_lyrics` + `POST /library/songs/{id}/lyrics/fetch` + agent index. Tests with
   a stub LRCLIB server (`testutil::LrclibStub`): found synced/plain, kept user lyrics,
   replace fetched plain, not found, instrumental, 5xx/429 → `provider_failed`, no check stored.
-- [ ] 4. [M] `yampd` auto-fetch: the player bridge hands `track_changed` song ids to the
+- [x] 4. [M] `yampd` auto-fetch: the player bridge hands `track_changed` song ids to the
   service; skip when setting off, lyrics present or check present; single worker, no
   duplicate ids in flight; `song_updated` on found. Tests: triggers once, second play no
   request, error → retried on next play, setting off → no request.
@@ -52,3 +52,5 @@ All of spec 005 (L1–L11).
   manual check with a real daemon and terminal.
 
 ## Review notes
+- Task 4: the scanner now uses an `IMMEDIATE` transaction; with auto-fetch writing
+  during a post-download rescan, the deferred one failed with "database is locked".

@@ -64,7 +64,8 @@ the canonical form. SQL: one `EXISTS (... tag IN (...))` per clause.
 
 ## Scanner
 `scan(lib, root)` walks `root` (follows symlinks) for `AUDIO_EXTENSIONS`
-(`mp3 flac ogg wav m4a aac`, case-insensitive) and reconciles in one transaction:
+(`mp3 flac ogg wav m4a aac`, case-insensitive) and reconciles in one `IMMEDIATE`
+transaction (a deferred one fails at once if another connection writes during the scan):
 1. Known path, not missing, same size + mtime → unchanged (no hashing, no tag read).
    Otherwise → re-read and `update_song` (counted `updated`; also restores a missing song).
 2. Known songs whose path is gone → flagged `missing`; they and older missing songs are move

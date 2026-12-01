@@ -1,11 +1,15 @@
-//! Lyrics lookups (spec 005): `library.fetch_lyrics` (L7). A child module of `dispatch`
-//! so it can use the dispatcher's internals.
+//! Lyrics lookups (spec 005): `library.fetch_lyrics` (L7) and the auto-fetch worker (L5).
+//! A child module of `dispatch` so it can use the dispatcher's internals.
 
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, Weak};
+
+use tokio::sync::mpsc;
 use yamp_library::{LyricsCheck, LyricsFormat, LyricsSource, SongId};
 use yamp_proto::{self as proto, FetchResult};
 use yamp_provider::lyrics::{LyricsQuery, LyricsResult};
 
-use super::{ApiResult, Dispatcher, provider_err, song_dto};
+use super::{ApiResult, Dispatcher, Inner, provider_err, song_dto};
 
 /// Why a lookup runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,8 +17,53 @@ pub(crate) enum Mode {
     /// `library.fetch_lyrics`: ignores an earlier check.
     Manual,
     /// First play (L5): only songs with no lyrics and no check.
-    #[allow(dead_code)] // used by auto-fetch (plan 009 task 4)
     Auto,
+}
+
+/// The sending side of the auto-fetch queue (L5), held by the player bridge. A song id
+/// stays in `pending` from `request` until the worker is done with it, so it is never
+/// queued twice.
+pub(crate) struct AutoFetch {
+    tx: mpsc::UnboundedSender<SongId>,
+    pending: Arc<Mutex<HashSet<SongId>>>,
+}
+
+impl AutoFetch {
+    /// The queue and its worker. The worker runs one lookup at a time; it ends when the
+    /// `AutoFetch` is dropped or the dispatcher is gone.
+    pub(crate) fn new(d: Weak<Inner>) -> (Self, impl Future<Output = ()>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let pending = Arc::new(Mutex::new(HashSet::new()));
+        let worker = auto_fetch_worker(rx, pending.clone(), d);
+        (Self { tx, pending }, worker)
+    }
+
+    /// Queues `id` unless it is already queued or being looked up.
+    pub(crate) fn request(&self, id: SongId) {
+        let mut pending = self.pending.lock().unwrap();
+        if pending.insert(id) && self.tx.send(id).is_err() {
+            pending.remove(&id);
+        }
+    }
+}
+
+async fn auto_fetch_worker(
+    mut rx: mpsc::UnboundedReceiver<SongId>,
+    pending: Arc<Mutex<HashSet<SongId>>>,
+    d: Weak<Inner>,
+) {
+    while let Some(id) = rx.recv().await {
+        let Some(inner) = d.upgrade() else { return };
+        let this = Dispatcher(inner);
+        if this.0.settings.config().lyrics.auto_fetch {
+            match this.lookup_lyrics(id, Mode::Auto).await {
+                Ok(Some(r)) => tracing::info!(song = id.0, "lyrics auto-fetch: {r:?}"),
+                Ok(None) => {}
+                Err(e) => tracing::warn!(song = id.0, "lyrics auto-fetch: {e}"),
+            }
+        }
+        pending.lock().unwrap().remove(&id);
+    }
 }
 
 impl Dispatcher {

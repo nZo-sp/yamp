@@ -73,9 +73,11 @@ impl Dispatcher {
         lyrics: Lrclib,
     ) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
-        tokio::spawn(bridge(player.subscribe(), library.clone(), events.clone()));
         providers.set_dest_dir(settings.config().downloads_dir());
         let downloads = providers.subscribe();
+        let player_events = player.subscribe();
+        let bridge_library = library.clone();
+        let bridge_events = events.clone();
         let this = Self(Arc::new(Inner {
             player,
             library,
@@ -88,6 +90,9 @@ impl Dispatcher {
             pending_enqueue: Default::default(),
         }));
         tokio::spawn(download_bridge(downloads, Arc::downgrade(&this.0)));
+        let (auto, worker) = lyrics::AutoFetch::new(Arc::downgrade(&this.0));
+        tokio::spawn(worker);
+        tokio::spawn(bridge(player_events, bridge_library, bridge_events, auto));
         this
     }
 
@@ -617,12 +622,14 @@ impl Dispatcher {
     }
 }
 
-/// Forwards player events as proto events, resolving song ids through the library. Runs
-/// until the player actor stops.
+/// Forwards player events as proto events, resolving song ids through the library, and
+/// hands the songs of `track_changed` to the lyrics auto-fetch (L5). Runs until the player
+/// actor stops.
 async fn bridge(
     mut rx: broadcast::Receiver<yamp_player::Event>,
     library: LibraryHandle,
     tx: broadcast::Sender<Push>,
+    auto: lyrics::AutoFetch,
 ) {
     use yamp_player::Event as P;
     loop {
@@ -648,6 +655,9 @@ async fn bridge(
                 song,
                 duration_ms,
             } => {
+                if let Some(id) = song {
+                    auto.request(id);
+                }
                 let song = match song {
                     Some(id) => match library.call(move |lib| songs_dto(lib, &[id])).await {
                         Ok(mut v) => v.pop(),
