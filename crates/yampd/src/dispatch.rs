@@ -724,6 +724,9 @@ fn player_err(e: PlayerError) -> ApiError {
         PlayerError::Queue(q @ QueueError::EmptyLibrary) => {
             ApiError::new(ErrorCode::EmptyLibrary, q.to_string())
         }
+        PlayerError::Queue(q @ QueueError::OutOfRange { .. }) => {
+            ApiError::invalid_params(q.to_string())
+        }
         PlayerError::Library(e) => lib_err(e),
         PlayerError::Closed => ApiError::new(ErrorCode::Unavailable, e.to_string()),
     }

@@ -443,7 +443,11 @@ pub(crate) mod tests {
                 offset: 0,
             })
             .unwrap();
-        assert_eq!((page.len(), total), (1, 1), "search sees the effective genre");
+        assert_eq!(
+            (page.len(), total),
+            (1, 1),
+            "search sees the effective genre"
+        );
     }
 
     #[test]

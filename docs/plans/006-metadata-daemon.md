@@ -53,7 +53,7 @@ Design choices made here (spec left them to the plan):
   `{song, file_written, warning}`; `PATCH /library/songs/{id}`; dispatcher writes on a
   blocking thread, falls back to overrides, emits `song_updated`; `Song` DTO `year`/`genre`.
   Tests: dispatcher (writable, read-only file → override), route, proto round trip.
-- [ ] 4. [M] Queue editing logic (M7): `Queue::remove(i)`, `move_entry(from, to)`,
+- [x] 4. [M] Queue editing logic (M7): `Queue::remove(i)`, `move_entry(from, to)`,
   `jump(i)` with `Effect`s (removing the current song loads the next one, or stops at the
   end; moving keeps `current` on the same song; out of range → `QueueError::OutOfRange`);
   actor `Command`s. Tests for each edge case.

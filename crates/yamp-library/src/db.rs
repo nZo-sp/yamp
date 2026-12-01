@@ -12,7 +12,8 @@ use crate::{Error, Result};
 
 /// Schema migrations. Entry `i` moves the DB from `user_version = i` to `i + 1`.
 /// Never edit an entry once released; append a new one.
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE songs (
     id          INTEGER PRIMARY KEY,
     rel_path    TEXT    NOT NULL UNIQUE,
@@ -40,7 +41,8 @@ CREATE TABLE lyrics (
     text    TEXT NOT NULL,
     format  TEXT NOT NULL CHECK (format IN ('plain', 'lrc'))
 );
-"#, r#"
+"#,
+    r#"
 ALTER TABLE songs ADD COLUMN year INTEGER;
 ALTER TABLE songs ADD COLUMN genre TEXT;
 ALTER TABLE songs ADD COLUMN title_override TEXT;
@@ -60,7 +62,8 @@ SELECT id, rel_path, hash, size, mtime,
        NULLIF(COALESCE(year_override, year), 0) AS year,
        NULLIF(COALESCE(genre_override, genre), '') AS genre
 FROM songs;
-"#];
+"#,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SongId(pub i64);
@@ -374,17 +377,41 @@ impl Library {
             }
         };
         let fields: [(&str, Option<(Value, Value)>); 5] = [
-            ("title", edit.title.as_deref().map(|v| (text(v, false), text(v, false)))),
-            ("artist", edit.artist.as_deref().map(|v| (text(v, true), text(v, false)))),
-            ("album", edit.album.as_deref().map(|v| (text(v, true), text(v, false)))),
+            (
+                "title",
+                edit.title
+                    .as_deref()
+                    .map(|v| (text(v, false), text(v, false))),
+            ),
+            (
+                "artist",
+                edit.artist
+                    .as_deref()
+                    .map(|v| (text(v, true), text(v, false))),
+            ),
+            (
+                "album",
+                edit.album
+                    .as_deref()
+                    .map(|v| (text(v, true), text(v, false))),
+            ),
             (
                 "year",
                 edit.year.map(|y| {
-                    let file = if y == 0 { Value::Null } else { Value::Integer(y.into()) };
+                    let file = if y == 0 {
+                        Value::Null
+                    } else {
+                        Value::Integer(y.into())
+                    };
                     (file, Value::Integer(y.into()))
                 }),
             ),
-            ("genre", edit.genre.as_deref().map(|v| (text(v, true), text(v, false)))),
+            (
+                "genre",
+                edit.genre
+                    .as_deref()
+                    .map(|v| (text(v, true), text(v, false))),
+            ),
         ];
         let mut sets = Vec::new();
         let mut args: Vec<Value> = Vec::new();

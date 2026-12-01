@@ -336,7 +336,10 @@ async fn update_song_writes_the_file_or_keeps_an_override() {
         (r.song.title.as_str(), r.song.artist.as_deref()),
         ("New", Some("Band"))
     );
-    assert_eq!((r.song.year, r.song.genre.as_deref()), (Some(1997), Some("Rock")));
+    assert_eq!(
+        (r.song.year, r.song.genre.as_deref()),
+        (Some(1997), Some("Rock"))
+    );
     assert_eq!(r.song.tags, ["rock"]);
     assert_eq!(f.next_event().await, Event::SongUpdated(r.song.clone()));
     // The DB matches the rewritten file: a rescan changes nothing.
@@ -345,7 +348,8 @@ async fn update_song_writes_the_file_or_keeps_an_override() {
 
     // A file that can't be written: the edit is kept as an override.
     std::fs::remove_file(f.dir.path().join("music/b.wav")).unwrap();
-    f.ok::<proto::ScanReport>("library.rescan", Value::Null).await;
+    f.ok::<proto::ScanReport>("library.rescan", Value::Null)
+        .await;
     let r: proto::SongEdit = f
         .ok("library.update_song", json!({"id": b, "artist": "Kept"}))
         .await;

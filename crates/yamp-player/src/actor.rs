@@ -44,6 +44,14 @@ pub enum Command {
     /// `None` toggles.
     SetLoop(Option<bool>),
     Clear,
+    /// Remove the queue entry at this index (see `Queue::remove`).
+    Remove(usize),
+    Move {
+        from: usize,
+        to: usize,
+    },
+    /// Play the queue entry at this index.
+    Jump(usize),
     Enqueue {
         source: Source,
         position: EnqueuePosition,
@@ -305,6 +313,9 @@ impl Actor {
                 Effect::None
             }
             Command::Clear => self.queue.clear(),
+            Command::Remove(i) => self.queue.remove(i)?,
+            Command::Move { from, to } => self.queue.move_entry(from, to)?,
+            Command::Jump(i) => self.queue.jump(i)?,
             Command::SetLibraryRoot(root) => {
                 self.root = root;
                 Effect::None
@@ -770,5 +781,52 @@ mod tests {
             song: None,
             duration_ms: None
         }));
+    }
+
+    #[tokio::test]
+    async fn remove_move_and_jump() {
+        let mut f = fixture(&[("a.wav", 5_000), ("b.wav", 5_000), ("c.wav", 5_000)], &[]).await;
+        let (a, b, c) = (
+            f.id("a.wav").await,
+            f.id("b.wav").await,
+            f.id("c.wav").await,
+        );
+        f.player
+            .send(Command::Enqueue {
+                source: Source::Songs(vec![a, b, c]),
+                position: EnqueuePosition::End,
+            })
+            .await
+            .unwrap();
+        f.drain();
+
+        f.player.send(Command::Jump(2)).await.unwrap();
+        let state = f.player.state().await.unwrap();
+        assert_eq!((state.current, state.song), (Some(2), Some(c)));
+        assert_eq!(loaded_songs(&f.drain()), vec![c]);
+
+        // Moving the playing song doesn't reload it.
+        f.player
+            .send(Command::Move { from: 2, to: 0 })
+            .await
+            .unwrap();
+        let events = f.drain();
+        assert!(loaded_songs(&events).iter().all(|&s| s == c));
+        assert!(events.contains(&Event::QueueChanged {
+            songs: vec![c, a, b],
+            current: Some(0)
+        }));
+
+        // Removing it plays its replacement.
+        f.player.send(Command::Remove(0)).await.unwrap();
+        let state = f.player.state().await.unwrap();
+        assert_eq!((state.songs.clone(), state.song), (vec![a, b], Some(a)));
+        assert_eq!(state.status, Status::Playing);
+
+        let err = f.player.send(Command::Jump(5)).await.unwrap_err();
+        assert!(matches!(
+            err,
+            PlayerError::Queue(QueueError::OutOfRange { .. })
+        ));
     }
 }

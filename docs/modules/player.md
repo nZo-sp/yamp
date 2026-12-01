@@ -19,8 +19,9 @@ Every command mutates the queue and returns an `Effect` for the engine:
 
 Commands: `play(all_playable, rng)`, `play_tags(matches, rng)`, `pause`, `toggle`, `stop`,
 `next`, `prev(position_ms)`, `set_loop(Option<bool>)`, `clear`,
-`enqueue(ids, position)` / `enqueue_shuffled(ids, position, rng)`. Behavior follows the
-queue table in spec 001.
+`enqueue(ids, position)` / `enqueue_shuffled(ids, position, rng)`, `remove(index)`,
+`move_entry(from, to)`, `jump(index)`. Behavior follows the queue table in spec 001.
+Index commands give `QueueError::OutOfRange` (state unchanged) for an index ≥ the length.
 
 Choices where the spec is silent:
 - `next`/`prev` always start playing the new song, even from Paused/Stopped.
@@ -29,6 +30,13 @@ Choices where the spec is silent:
 - `prev` restarts only when the status isn't Stopped and the position is > 3000 ms. At index
   0 with loop off it restarts index 0. With no current song it goes to the last song.
 - `enqueue next|now` with no current song inserts at the front.
+- `remove`: before the current entry → `current` shifts down; after it → nothing else.
+  The current entry while Playing/Paused → its replacement (same index) is loaded and
+  plays; if it was the last entry, like `next` past the end (wrap with loop on, else Stopped
+  with no current song). The only entry → empty queue, Stopped. While Stopped → no load;
+  `current` stays on the same index (or `None` past the end).
+- `move_entry`: `current` follows the same song; `Effect::None`.
+- `jump`: `start_at(index)` (Playing, `Load`), even for the current entry.
 - Empty input: `play_tags` / `enqueue` give `QueueError::NoMatch`, and `play` on an empty
   queue with an empty library gives `EmptyLibrary`. State is unchanged in both cases.
 
@@ -41,7 +49,7 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
   the queue and engine effect is applied; `state().await -> Result<PlayerState, PlayerError>` (snapshot);
   `subscribe()` → `broadcast::Receiver<Event>`. The actor ends when all handles drop.
 - `Command`: `Play | PlayTags(TagExpr) | Pause | Toggle | Stop | Next | Prev | Seek(ms) |
-  SetVolume(u8) | SetLoop(Option<bool>) | Clear | Enqueue { source: Songs(ids) | Tags(expr), position }
+  SetVolume(u8) | SetLoop(Option<bool>) | Clear | Remove(index) | Move { from, to } | Jump(index) | Enqueue { source: Songs(ids) | Tags(expr), position }
   | SetLibraryRoot(path)` (new folder for resolving `rel_path`; the loaded song keeps playing).
 - `Event`: `StatusChanged`, `TrackChanged { index, song, duration_ms }` (also on a reload of
   the same index), `Position { position_ms }`, `QueueChanged { songs, current }`,

@@ -47,6 +47,8 @@ pub enum QueueError {
     EmptyLibrary,
     #[error("no songs match")]
     NoMatch,
+    #[error("queue index {index} is out of range (queue length {len})")]
+    OutOfRange { index: usize, len: usize },
 }
 
 /// Source of randomness for shuffling (injectable for tests).
@@ -269,6 +271,73 @@ impl Queue {
                 self.start_at(after_current)
             }
         })
+    }
+
+    /// Removes the entry at `index`. Removing the current song while playing or paused
+    /// plays the entry that takes its place (past the end: like `next`, wrapping with loop
+    /// on, else stopping). While stopped, the current index just moves along.
+    pub fn remove(&mut self, index: usize) -> Result<Effect, QueueError> {
+        self.check(index)?;
+        self.songs.remove(index);
+        let Some(cur) = self.current else {
+            return Ok(Effect::None);
+        };
+        if index < cur {
+            self.current = Some(cur - 1);
+            return Ok(Effect::None);
+        }
+        if index > cur {
+            return Ok(Effect::None);
+        }
+        if self.songs.is_empty() {
+            self.current = None;
+            return Ok(self.stop());
+        }
+        if self.status == Status::Stopped {
+            self.current = (index < self.songs.len()).then_some(index);
+            return Ok(Effect::None);
+        }
+        // `next` from the entry before the removed one lands on its replacement.
+        self.current = index.checked_sub(1);
+        Ok(self.next())
+    }
+
+    /// Moves the entry at `from` to `to` (both indexes in the current queue). The current
+    /// song stays current; nothing is reloaded.
+    pub fn move_entry(&mut self, from: usize, to: usize) -> Result<Effect, QueueError> {
+        self.check(from)?;
+        self.check(to)?;
+        let id = self.songs.remove(from);
+        self.songs.insert(to, id);
+        if let Some(c) = self.current {
+            self.current = Some(if c == from {
+                to
+            } else if from < c && to >= c {
+                c - 1
+            } else if from > c && to <= c {
+                c + 1
+            } else {
+                c
+            });
+        }
+        Ok(Effect::None)
+    }
+
+    /// Plays the entry at `index`.
+    pub fn jump(&mut self, index: usize) -> Result<Effect, QueueError> {
+        self.check(index)?;
+        Ok(self.start_at(index))
+    }
+
+    fn check(&self, index: usize) -> Result<(), QueueError> {
+        if index < self.songs.len() {
+            Ok(())
+        } else {
+            Err(QueueError::OutOfRange {
+                index,
+                len: self.songs.len(),
+            })
+        }
     }
 
     /// `enqueue` for tag matches: shuffles them first.
@@ -740,5 +809,105 @@ mod tests {
         // Then `play` starts over from the top without touching the library.
         assert_eq!(q.play(no_library, &mut ZeroRng), Ok(Effect::Load));
         assert_eq!(q.current(), Some(0));
+    }
+
+    // --- remove / move / jump ---
+
+    #[test]
+    fn remove_before_after_and_out_of_range() {
+        let mut q = playing(4, 2); // [1 2 3* 4]
+        assert_eq!(q.remove(0), Ok(Effect::None));
+        assert_eq!((raw(&q), q.current()), (vec![2, 3, 4], Some(1)));
+        assert_eq!(q.remove(2), Ok(Effect::None));
+        assert_eq!((raw(&q), q.current()), (vec![2, 3], Some(1)));
+        assert_eq!(
+            q.remove(5),
+            Err(QueueError::OutOfRange { index: 5, len: 2 })
+        );
+        assert_eq!(raw(&q), vec![2, 3]);
+    }
+
+    #[test]
+    fn remove_current_plays_its_replacement() {
+        let mut q = playing(3, 1); // [1 2* 3]
+        assert_eq!(q.remove(1), Ok(Effect::Load));
+        assert_eq!((raw(&q), q.current_song()), (vec![1, 3], Some(SongId(3))));
+        assert_eq!(q.status(), Status::Playing);
+
+        // The last entry: past the end stops, or wraps with loop on.
+        assert_eq!(q.remove(1), Ok(Effect::Stop));
+        assert_eq!(
+            (raw(&q), q.current(), q.status()),
+            (vec![1], None, Status::Stopped)
+        );
+        let mut q = playing(3, 2);
+        q.set_loop(Some(true));
+        assert_eq!(q.remove(2), Ok(Effect::Load));
+        assert_eq!(q.current(), Some(0));
+
+        // The only entry: the queue empties and stops.
+        let mut q = playing(1, 0);
+        assert_eq!(q.remove(0), Ok(Effect::Stop));
+        assert_eq!((q.songs().len(), q.current()), (0, None));
+
+        // Paused counts as active: the replacement is loaded and plays.
+        let mut q = playing(2, 0);
+        q.pause();
+        assert_eq!(q.remove(0), Ok(Effect::Load));
+        assert_eq!(q.current_song(), Some(SongId(2)));
+    }
+
+    #[test]
+    fn remove_current_while_stopped_loads_nothing() {
+        let mut q = playing(3, 1);
+        q.stop();
+        assert_eq!(q.remove(1), Ok(Effect::None));
+        assert_eq!(
+            (q.current_song(), q.status()),
+            (Some(SongId(3)), Status::Stopped)
+        );
+        assert_eq!(q.remove(1), Ok(Effect::None));
+        assert_eq!(q.current(), None, "removed the last entry");
+        // Nothing current: removing anything is plain.
+        assert_eq!(q.remove(0), Ok(Effect::None));
+        assert!(q.songs().is_empty());
+    }
+
+    #[test]
+    fn move_keeps_the_current_song() {
+        let cases = [
+            // (from, to, expected queue, expected current index); start [1 2 3* 4 5]
+            (2, 0, vec![3, 1, 2, 4, 5], 0),
+            (0, 4, vec![2, 3, 4, 5, 1], 1),
+            (4, 0, vec![5, 1, 2, 3, 4], 3),
+            (0, 2, vec![2, 3, 1, 4, 5], 1),
+            (4, 2, vec![1, 2, 5, 3, 4], 3),
+            (3, 4, vec![1, 2, 3, 5, 4], 2),
+            (1, 1, vec![1, 2, 3, 4, 5], 2),
+        ];
+        for (from, to, want, cur) in cases {
+            let mut q = playing(5, 2);
+            assert_eq!(q.move_entry(from, to), Ok(Effect::None));
+            assert_eq!((raw(&q), q.current()), (want, Some(cur)), "{from}->{to}");
+            assert_eq!(q.current_song(), Some(SongId(3)));
+        }
+        let mut q = playing(2, 0);
+        assert!(q.move_entry(0, 2).is_err());
+        assert!(q.move_entry(2, 0).is_err());
+        assert_eq!(raw(&q), vec![1, 2]);
+    }
+
+    #[test]
+    fn jump_plays_the_entry() {
+        let mut q = playing(3, 0);
+        q.stop();
+        assert_eq!(q.jump(2), Ok(Effect::Load));
+        assert_eq!((q.current(), q.status()), (Some(2), Status::Playing));
+        assert_eq!(
+            q.jump(2),
+            Ok(Effect::Load),
+            "jumping to the current song reloads it"
+        );
+        assert!(q.jump(3).is_err());
     }
 }
