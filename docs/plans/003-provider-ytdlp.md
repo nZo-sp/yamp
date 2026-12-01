@@ -1,7 +1,7 @@
 ---
 status: draft
 spec: docs/specs/001-yamp-v1.md
-depends_on: [docs/plans/002-daemon-api.md]
+depends_on: [docs/plans/archive/002-daemon-api.md]
 ---
 # Plan 003: Provider module and yt-dlp provider
 

@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/001-yamp-v1.md
 depends_on: [docs/plans/archive/001-daemon-core.md]
 ---
@@ -29,3 +29,25 @@ plan 003.
 - [x] 7. [S] `contrib/yampd.service` (systemd user unit), README usage section, module docs. Verify: `systemctl --user start yampd` and `curl localhost:7373/` work. (Verified with `systemd-analyze --user verify` on a copy pointing at the built binary, plus a transient `systemd-run --user` unit with an isolated HOME on port 7399: index served, SIGTERM shuts down cleanly. The real unit was not installed into the user's systemd.)
 
 ## Review notes
+Diff reviewed against spec 001 (HTTP surface, WS protocol, events, errors, D7, D8) and this
+plan. Every player/queue/library/settings route and method is implemented and tested (unit,
+`oneshot` per route, real-socket WS and end-to-end). Provider/download routes and the
+`download_*` events/DTOs belong to plan 003.
+
+Deviations (recorded in the tasks / module docs):
+- `yamp-player` keeps its own types; `yampd` converts to proto (proto has no library/audio deps).
+- OpenAPI is generated from `ROUTES` without `utoipa` (agreed with the user).
+- Added `Library::search_songs` and `Command::SetLibraryRoot` (needed by `library.songs` and
+  `settings.set`).
+
+Known limits:
+- The engine applies seek/stop asynchronously; the dispatcher reports the seek target and
+  position 0 when stopped, but a `status` read right after a seek from another client may
+  briefly show the old position.
+- `player.volume` is saved to the config only at shutdown or on the next `settings.set`; a
+  crash loses it.
+- Wrong HTTP verb gives axum's empty `405`, not a JSON error body.
+- OpenAPI result schemas are open (`{}`); only params and bodies are typed.
+- Shutdown waits at most 1 s for open connections (WebSockets are dropped).
+- `bind`/`port` changes need a config edit and a restart.
+
