@@ -108,6 +108,7 @@ doc is deleted.
 |---|---|
 | `docs/specs/001-yamp-v1.md` | Any work on v1: architecture, decisions, API, queue behavior |
 | `docs/specs/002-single-binary.md` | Single `yamp` binary: auto/daemon/TUI modes, detection, quit prompt |
+| `docs/specs/003-metadata-and-tui.md` | Download metadata, song edit API, queue ops; TUI status bar, logs, queue selection, song modal, search modal |
 | `docs/plans/archive/001-daemon-core.md` | Done: workspace, config, library/DB/scanner, audio engine, queue, player actor; review notes list known limits |
 | `docs/plans/archive/002-daemon-api.md` | Done: proto types, dispatcher, HTTP/WS server, agent index, settings; review notes list known limits |
 | `docs/plans/archive/003-provider-ytdlp.md` | Done: provider trait/manager, yt-dlp search/download, REST/WS wiring; review notes list known limits |
