@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/005-lyrics-fetch.md
 depends_on: [docs/plans/archive/006-metadata-daemon.md, docs/plans/archive/008-tui-polish.md]
 ---
@@ -57,3 +57,14 @@ All of spec 005 (L1–L11).
 - Task 7 manual check (temp config, port 7399, two real m4a files): manual fetch → plain
   from lrclib; playing the other song → auto-fetch stored timed lyrics (`info` log); the TUI
   in a 100×35 pty showed the Lyrics panel beside `Queue (1)` with the real lines.
+- Review against spec 005: L1–L11 all implemented. Deviation from L3: reqwest 0.13 names
+  its features `rustls` + `query`; no `json` feature (bodies parsed with `serde_json`).
+  No OpenSSL in the dependency tree.
+- Known limits:
+  - A fetch that finds lyrics after the user wrote some returns `kept` but still stores
+    the `found` check (harmless: the user's lyrics already block auto-fetch).
+  - A manual fetch and an auto-fetch of the same song can run at once; both store the
+    same kind of answer.
+  - The TUI requests `library.song` on every track change to learn the lyrics (one small
+    request); long lyric lines are cut, not wrapped, in the panel.
+  - Lyrics fetched for a wrong version stay until edited or replaced by a manual `F`.
