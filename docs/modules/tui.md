@@ -25,7 +25,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `meta_form.rs`: `MetaForm` (title/artist/album/year/genre fields; submit → the
   `library.update_song` with only the changed, trimmed fields, `""`/year `0` clears;
   empty title and years outside 1-9999 are rejected locally);
-  `download.rs`: `Downloads` (provider picker, search results, job list; `on_key(key,
+  `download.rs`: `Downloads` (the job list: provider, state, progress or path; `on_key(key,
   &Store)` → `Action`);
   `search.rs`: `Search` (the search modal: query field, provider choice, library and
   remote hits, in-library markers; `on_key` → `Action`);
@@ -61,10 +61,10 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   sets or clears its `✓` marker. While the modal is open, a library change or reconnect
   reruns the library part and the lookups (new `lib_generation`), not the remote search;
   `providers.list` is fetched once per connect.
-- Download view: `providers.list` and `downloads.list` are fetched when the view is shown
-  after each connect (the snapshot carries no jobs); `Store::set_downloads` replaces the
-  jobs, events keep them live. Searches use `Tag::Search(generation)`; `downloads.add` is a
-  plain command (the queued job arrives as a `download_progress` event). `Store` keeps the
+- Download view: `downloads.list` is fetched when the view is shown after each connect
+  (the snapshot carries no jobs); `Store::set_downloads` replaces the jobs, events keep
+  them live. `downloads.add` (from the search modal) is a plain command (the queued job
+  arrives as a `download_progress` event). `Store` keeps the
   library song id of each `download_finished` (`downloaded_songs`), so only jobs finished
   while connected can be enqueued. A snapshot clears both (job ids restart with the
   daemon). A `download_failed` event is also shown in the status
@@ -128,9 +128,8 @@ Library: `↑↓`/`jk`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue 
 `A` next, `f` text filter, `t` tag expression, `x` clear both, `P` play tags (replaces the
 queue), `i` song detail, `R` rescan.
 
-Download: `/` search the provider (overrides the global `/`), `o` next provider, `w`
-switch pane (results/downloads), `↑↓`/`jk`, `g`/`G`. Results: `Enter`/`d` download.
-Downloads (newest first): `Enter` enqueue now, `a` end, `A` next, `i` song detail.
+Download (jobs, newest first): `↑↓`/`jk`, `g`/`G`; on a job finished while connected:
+`Enter` enqueue now, `a` end, `A` next, `i` song modal.
 
 Search modal: `/` edit the query, `o` next provider (searches again), `↑↓`/`jk`/`g`/`G`
 over the library hits then the remote hits. Library hit or `✓` remote hit: `Enter` play

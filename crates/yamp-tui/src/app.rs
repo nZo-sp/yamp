@@ -64,8 +64,6 @@ pub enum Tag {
     Providers,
     /// `downloads.list`.
     Jobs,
-    /// Provider search results for this request generation.
-    Search(u64),
     /// `daemon.info` after a connect: is this the daemon we started?
     DaemonInfo,
     /// `daemon.shutdown` from the quit prompt.
@@ -276,8 +274,7 @@ impl App {
                     (Some(Modal::Song), _) => self.fetch_song(),
                     (Some(Modal::Search), _) => self.find(),
                     (None, View::Library) => self.fetch_library(),
-                    (None, View::Download) => self.search(),
-                    (None, View::NowPlaying | View::Logs) => {}
+                    (None, View::NowPlaying | View::Download | View::Logs) => {}
                 }
                 true
             }
@@ -373,9 +370,8 @@ impl App {
         match (self.modals.last(), self.view) {
             (Some(Modal::Song), _) => self.song.has_focus(),
             (Some(Modal::Search), _) => self.search.has_focus(),
-            (None, View::NowPlaying | View::Logs) => false,
+            (None, View::NowPlaying | View::Download | View::Logs) => false,
             (None, View::Library) => self.library.has_focus(),
-            (None, View::Download) => self.downloads.has_focus(),
         }
     }
 
@@ -426,7 +422,6 @@ impl App {
             View::Download if self.downloads.loaded_for != Some(self.connects) => {
                 // The snapshot has no jobs; events keep them current after this.
                 self.downloads.loaded_for = Some(self.connects);
-                self.client.request(Method::Providers {}, Tag::Providers);
                 self.client.request(Method::Downloads {}, Tag::Jobs);
             }
             _ => return dirty,
@@ -442,19 +437,6 @@ impl App {
         song.loaded_for = Some((self.store.library_rev, self.connects));
         self.client
             .request(Method::Song { id }, Tag::SongDetail(song.generation));
-    }
-
-    fn search(&mut self) {
-        match self.downloads.search_method() {
-            Ok(method) => {
-                self.clear_info();
-                let d = &mut self.downloads;
-                d.generation += 1;
-                d.searching = true;
-                self.client.request(method, Tag::Search(d.generation));
-            }
-            Err(e) => self.error(format!("search: {e}")),
-        }
     }
 
     /// Runs the search modal's query against the library and the current provider.
@@ -755,23 +737,13 @@ impl App {
                 }
             }
             Tag::Providers => match reply.and_then(parse::<Vec<yamp_proto::ProviderInfo>>) {
-                Ok(providers) => {
-                    self.search.set_providers(providers.clone());
-                    self.downloads.set_providers(providers);
-                }
+                Ok(providers) => self.search.set_providers(providers),
                 Err(e) => self.error(format!("providers: {}", e.message)),
             },
             Tag::Jobs => match reply.and_then(parse) {
                 Ok(jobs) => self.store.set_downloads(jobs),
                 Err(e) => self.error(format!("downloads: {}", e.message)),
             },
-            Tag::Search(generation) if generation == self.downloads.generation => {
-                self.downloads.searching = false;
-                match reply.and_then(parse) {
-                    Ok(results) => self.downloads.set_results(results),
-                    Err(e) => self.error(format!("search: {}", e.message)),
-                }
-            }
             Tag::DaemonInfo => {
                 if let Ok(info) = reply.and_then(parse::<yamp_proto::DaemonInfo>) {
                     self.owns_daemon = Some(info.pid) == self.owned_pid;
@@ -815,7 +787,6 @@ impl App {
             }
             Tag::LibraryPage(_)
             | Tag::SongDetail(_)
-            | Tag::Search(_)
             | Tag::FindLibrary(_)
             | Tag::FindRemote(_)
             | Tag::InLibrary(..) => {}
@@ -1060,7 +1031,6 @@ mod tests {
             job: Box::new(job),
             song: Some(song(9)),
         });
-        app.on_key(key(KeyCode::Char('w')));
         app.on_key(key(KeyCode::Char('i')));
         assert_eq!((app.modals.len(), app.song.id), (1, Some(9)));
         assert_eq!(app.hint_context(), "Song");

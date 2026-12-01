@@ -111,13 +111,13 @@ pub const KEYMAP: &[Section] = &[
     (
         "Download",
         &[
-            ("/", "search the provider", Some("search")),
-            ("o", "next provider", Some("provider")),
-            ("w", "switch results / downloads", Some("pane")),
             ("↑↓ jk  g G", "move", None),
-            ("⏎  d", "download the result", Some("download")),
-            ("⏎  a  A", "finished: play now / add at end / next", None),
-            ("i", "finished: song details", None),
+            (
+                "⏎  a  A",
+                "finished: play now / add at end / next",
+                Some("play/end/next"),
+            ),
+            ("i", "finished: song details", Some("info")),
         ],
     ),
     (

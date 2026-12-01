@@ -78,7 +78,7 @@ Design choices made here (spec left them to the plan, or settled with the user):
   in as replies arrive; `o` cycles provider; per-hit in-library lookup and marker; library
   hit `Enter`/`a`/`A`/`i`; remote hit `Enter`/`a`/`A`/`d` via `downloads.add enqueue`, `i`
   on a marked hit; `Esc` closes. Tests: stale replies dropped, actions → methods, marker.
-- [ ] 7. [M] Download tab = jobs list (T5): remove the search pane and provider picker
+- [x] 7. [M] Download tab = jobs list (T5): remove the search pane and provider picker
   from `download.rs`; list shows provider, state, progress, path; keys `↑↓`/`jk`/`g`/`G`,
   `Enter`/`a`/`A` enqueue, `i` song modal. Tests: updated `download.rs` tests.
 - [ ] 8. [S] Help, docs, manual check: `KEYMAP` + `docs/modules/tui.md` + README TUI
