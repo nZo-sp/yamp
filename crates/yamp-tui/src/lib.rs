@@ -3,6 +3,7 @@
 mod app;
 mod client;
 mod editor;
+mod fuzzy;
 mod lrc;
 mod mouse;
 mod notice;
