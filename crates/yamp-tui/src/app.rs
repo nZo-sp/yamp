@@ -14,6 +14,7 @@ use crate::editor;
 use crate::state::{Conn, Store};
 use crate::views::download::Downloads;
 use crate::views::library::Library;
+use crate::views::quit::{self, Answer, QuitPrompt};
 use crate::views::song::SongView;
 use crate::views::{self, Action};
 
@@ -30,6 +31,14 @@ fn resume_terminal(terminal: &mut DefaultTerminal) -> std::io::Result<()> {
     )?;
     *terminal = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
     Ok(())
+}
+
+/// Sleeps until `deadline`, or forever without one.
+async fn sleep_until(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(d) => tokio::time::sleep_until(d).await,
+        None => std::future::pending().await,
+    }
 }
 
 /// Decodes a reply's result into its DTO.
@@ -53,10 +62,16 @@ pub enum Tag {
     Jobs,
     /// Provider search results for this request generation.
     Search(u64),
+    /// `daemon.info` after a connect: is this the daemon we started?
+    DaemonInfo,
+    /// `daemon.shutdown` from the quit prompt.
+    Shutdown,
 }
 
 const VOLUME_STEP: u8 = 5;
 const SEEK_STEP_MS: u64 = 5_000;
+/// How long to wait for the `daemon.shutdown` reply before quitting anyway.
+const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The top-level views, in `Tab` order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,8 +123,13 @@ pub struct App {
     /// Number of successful connects; data fetched under an older count is refetched.
     connects: u64,
     /// Pid of the daemon this process started, if any (see the quit prompt).
-    #[expect(dead_code, reason = "read by the quit prompt (plan 005 task 4)")]
     owned_pid: Option<u32>,
+    /// The connected daemon is the one we started (checked with `daemon.info` on every
+    /// connect, since a reconnect may reach another daemon).
+    owns_daemon: bool,
+    pub quit_prompt: QuitPrompt,
+    /// When to give up waiting for the `daemon.shutdown` reply.
+    stop_deadline: Option<tokio::time::Instant>,
     quit: bool,
 }
 
@@ -127,6 +147,9 @@ impl App {
             edit_lyrics: false,
             connects: 0,
             owned_pid,
+            owns_daemon: false,
+            quit_prompt: QuitPrompt::Hidden,
+            stop_deadline: None,
             quit: false,
         }
     }
@@ -152,6 +175,11 @@ impl App {
                     Some(msg) => self.on_client(msg),
                     None => anyhow::bail!("connection task ended"),
                 },
+                () = sleep_until(self.stop_deadline) => {
+                    // The daemon didn't confirm the shutdown in time; quit anyway.
+                    self.quit = true;
+                    false
+                }
             };
             dirty |= self.sync_views();
             if std::mem::take(&mut self.edit_lyrics) {
@@ -177,9 +205,18 @@ impl App {
     }
 
     fn on_key(&mut self, key: KeyEvent) -> bool {
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            self.quit = true;
-            return false;
+        let ctrl_c =
+            key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c');
+        match self.quit_prompt {
+            // A second C-c while asking/stopping quits at once, leaving the daemon.
+            QuitPrompt::Asking | QuitPrompt::Stopping if ctrl_c => {
+                self.quit = true;
+                return false;
+            }
+            QuitPrompt::Asking => return self.answer_quit(quit::answer(key)),
+            QuitPrompt::Stopping => return false,
+            QuitPrompt::Hidden if ctrl_c => return self.request_quit(),
+            QuitPrompt::Hidden => {}
         }
         if self.help {
             self.help = false;
@@ -224,6 +261,32 @@ impl App {
                 false
             }
         }
+    }
+
+    /// `q` / C-c: quit, or ask first if we started the connected daemon.
+    fn request_quit(&mut self) -> bool {
+        if self.owns_daemon && self.store.conn == Conn::Connected {
+            self.quit_prompt = QuitPrompt::Asking;
+            true
+        } else {
+            self.quit = true;
+            false
+        }
+    }
+
+    fn answer_quit(&mut self, answer: Answer) -> bool {
+        match answer {
+            Answer::StopDaemon => {
+                self.client
+                    .request(Method::DaemonShutdown {}, Tag::Shutdown);
+                self.quit_prompt = QuitPrompt::Stopping;
+                self.stop_deadline = Some(tokio::time::Instant::now() + SHUTDOWN_WAIT);
+            }
+            Answer::KeepDaemon => self.quit = true,
+            Answer::Cancel => self.quit_prompt = QuitPrompt::Hidden,
+            Answer::None => return false,
+        }
+        true
     }
 
     /// A text prompt is open: keys must not fall through to the global keymap.
@@ -311,7 +374,7 @@ impl App {
     /// Keys that work in every view (unless a text input has focus).
     fn global_key(&mut self, key: KeyEvent) -> bool {
         match key.code {
-            KeyCode::Char('q') => self.quit = true,
+            KeyCode::Char('q') => return self.request_quit(),
             KeyCode::Char('?') => self.help = true,
             KeyCode::Char(' ') => self.command(Method::Toggle {}),
             KeyCode::Char('n') => self.command(Method::Next {}),
@@ -376,9 +439,21 @@ impl App {
                 self.store.conn = Conn::Connected;
                 self.connects += 1;
                 self.notice = None;
+                self.owns_daemon = false;
+                if self.owned_pid.is_some() {
+                    self.client.request(Method::DaemonInfo {}, Tag::DaemonInfo);
+                }
             }
             ClientMsg::Disconnected { error, retry_in } => {
                 self.store.conn = Conn::Disconnected { error, retry_in };
+                self.owns_daemon = false;
+                match self.quit_prompt {
+                    // The daemon is going away, as asked.
+                    QuitPrompt::Stopping => self.quit = true,
+                    // Nothing left to stop: hide the question.
+                    QuitPrompt::Asking => self.quit_prompt = QuitPrompt::Hidden,
+                    QuitPrompt::Hidden => {}
+                }
             }
             ClientMsg::Event(Event::Error { message }) => self.notice = Some(message),
             ClientMsg::Event(Event::DownloadFailed(job)) => {
@@ -446,7 +521,98 @@ impl App {
                     Err(e) => self.notice = Some(format!("search: {}", e.message)),
                 }
             }
+            Tag::DaemonInfo => {
+                if let Ok(info) = reply.and_then(parse::<yamp_proto::DaemonInfo>) {
+                    self.owns_daemon = Some(info.pid) == self.owned_pid;
+                }
+            }
+            // Quit whether it worked or not; there is nothing else to do.
+            Tag::Shutdown => self.quit = true,
             Tag::LibraryPage(_) | Tag::SongDetail(_) | Tag::Search(_) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    /// An app that believes it is connected to a daemon it started (pid 7). The client
+    /// points nowhere, so every request gets an `unavailable` reply.
+    fn owning_app() -> (App, UnboundedReceiver<ClientMsg<Tag>>) {
+        let (client, rx) = Client::spawn("ws://127.0.0.1:1/ws".into());
+        let mut app = App::new(client, Some(7));
+        app.store.conn = Conn::Connected;
+        app.owns_daemon = true;
+        (app, rx)
+    }
+
+    #[tokio::test]
+    async fn quit_asks_only_for_an_owned_daemon() {
+        let (client, _rx) = Client::spawn("ws://127.0.0.1:1/ws".into());
+        let mut app = App::new(client, None);
+        app.store.conn = Conn::Connected;
+        app.on_key(key(KeyCode::Char('q')));
+        assert!(app.quit);
+
+        let (mut app, _rx) = owning_app();
+        app.on_key(key(KeyCode::Char('q')));
+        assert_eq!((app.quit_prompt, app.quit), (QuitPrompt::Asking, false));
+        // Other keys don't leak to the global keymap while asking.
+        assert!(!app.on_key(key(KeyCode::Tab)));
+        assert_eq!(app.view, View::NowPlaying);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!((app.quit_prompt, app.quit), (QuitPrompt::Hidden, false));
+        app.on_key(key(KeyCode::Char('q')));
+        app.on_key(key(KeyCode::Char('n')));
+        assert!(app.quit);
+    }
+
+    #[tokio::test]
+    async fn stop_sends_shutdown_and_quits_on_reply() {
+        let (mut app, mut rx) = owning_app();
+        app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.quit_prompt, QuitPrompt::Stopping);
+        assert!(app.stop_deadline.is_some());
+        assert!(!app.quit);
+        loop {
+            match rx.recv().await.unwrap() {
+                msg @ ClientMsg::Reply { .. } => {
+                    assert!(matches!(
+                        &msg,
+                        ClientMsg::Reply {
+                            tag: Tag::Shutdown,
+                            ..
+                        }
+                    ));
+                    app.on_client(msg);
+                    break;
+                }
+                _ => continue,
+            }
+        }
+        assert!(app.quit);
+    }
+
+    #[tokio::test]
+    async fn disconnect_while_asking_hides_the_prompt() {
+        let (mut app, _rx) = owning_app();
+        app.on_key(key(KeyCode::Char('q')));
+        app.on_client(ClientMsg::Disconnected {
+            error: "gone".into(),
+            retry_in: std::time::Duration::from_secs(1),
+        });
+        assert_eq!(
+            (app.quit_prompt, app.owns_daemon),
+            (QuitPrompt::Hidden, false)
+        );
+        // Not ours any more (until `daemon.info` says so): quit without asking.
+        app.on_key(key(KeyCode::Char('q')));
+        assert!(app.quit);
     }
 }

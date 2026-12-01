@@ -65,7 +65,20 @@ prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
 ±5 s, `L` loop, `s` stop, `C` clear queue, `/` library search (from any view),
 `Tab`/`Shift-Tab` switch view, `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
-quit (the daemon keeps running).
+quit (see *Quit prompt*).
+
+## Quit prompt
+`views/quit.rs`: `QuitPrompt` (`Hidden`/`Asking`/`Stopping`) and `answer(key)`.
+- `owned_pid` is set only when the `yamp` binary started the daemon. On every connect the
+  app sends `daemon.info` (`Tag::DaemonInfo`); `owns_daemon` = the pid matches. It is reset
+  on connect and disconnect.
+- `q`/`Ctrl-C` with `owns_daemon` and connected → `Asking` (status bar: `Stop the daemon
+  too? [Y/n]`), else quit at once. While asking, the prompt takes every key: `Enter`/`y`
+  → `daemon.shutdown` (`Tag::Shutdown`), `Stopping`; `n` → quit; `Esc` → `Hidden`; a
+  second `Ctrl-C` quits leaving the daemon running.
+- `Stopping` quits on the reply (ok or error), on disconnect, or after 2 s
+  (`stop_deadline`, a `select!` branch in `run`). A disconnect while `Asking` hides the
+  prompt.
 
 Library: `↑↓`/`jk`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue now, `a` end,
 `A` next, `/` search, `t` tag expression, `x` clear both, `P` play tags (replaces the

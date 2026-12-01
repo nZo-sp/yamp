@@ -24,7 +24,10 @@ pub const KEYMAP: &[Section] = &[
             ("/", "search the library"),
             ("Tab  S-Tab", "switch view"),
             ("?", "this help"),
-            ("q  C-c", "quit (the daemon keeps running)"),
+            (
+                "q  C-c",
+                "quit (asks whether to stop a daemon this yamp started)",
+            ),
         ],
     ),
     ("Now playing", &[("i", "current song details")]),

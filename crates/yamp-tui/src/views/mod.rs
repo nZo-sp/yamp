@@ -5,6 +5,7 @@ mod help;
 mod input;
 pub mod library;
 mod now_playing;
+pub mod quit;
 pub mod song;
 
 use ratatui::Frame;
@@ -83,7 +84,10 @@ fn draw_status_bar(f: &mut Frame, area: Rect, app: &App) {
         ),
     };
     let mut spans = vec![conn];
-    if let Some(n) = &app.notice {
+    if let Some(q) = app.quit_prompt.text() {
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(q, Style::new().fg(Color::Yellow).bold()));
+    } else if let Some(n) = &app.notice {
         spans.push(Span::raw("  "));
         spans.push(Span::styled(n.clone(), Style::new().fg(Color::Red)));
     }
