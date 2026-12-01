@@ -61,7 +61,7 @@ Design choices made here (spec left them to the plan):
   `player.jump {index}`; routes `DELETE /queue/{index}`, `POST /queue/move`,
   `POST /player/jump`; `OutOfRange` → `invalid_params`. Tests: dispatcher, routes, e2e
   event check (`queue_changed`, `track_changed`).
-- [ ] 6. [M] Metadata resolution (M1, M2): `ytdlp/meta.rs` `RawMeta` (title, uploader,
+- [x] 6. [M] Metadata resolution (M1, M2): `ytdlp/meta.rs` `RawMeta` (title, uploader,
   channel, artist, track, album, release_year, upload_date) → `TrackMeta`
   (`resolve_meta`): prefer yt-dlp's artist/track/album; else split `Artist - Title`; strip
   the noise list; uploader fallback minus ` - Topic` / `VEVO`; year from release_year or
@@ -84,3 +84,5 @@ Design choices made here (spec left them to the plan):
   rescan, remove/move/jump in the queue.
 
 ## Review notes
+- Task 6: the ~50 titles from the spec session weren't kept, so `meta_tests.rs` uses a
+  table of the spec's noise patterns plus common music-video title shapes.

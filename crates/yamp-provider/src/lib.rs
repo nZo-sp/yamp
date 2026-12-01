@@ -43,6 +43,16 @@ impl RemoteTrack {
     }
 }
 
+/// Metadata a provider resolved for a downloaded track (the daemon writes it into the
+/// file's tags). Text fields are trimmed and never empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrackMeta {
+    pub title: String,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub year: Option<i32>,
+}
+
 /// Download progress; every field is optional because providers report what they can.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Progress {

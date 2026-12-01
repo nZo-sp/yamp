@@ -6,7 +6,7 @@ wire-format knowledge: a finished job reports its file path and the daemon adds 
 library.
 
 ## Main files
-- `crates/yamp-provider/src/lib.rs`: `Provider` trait, `RemoteTrack`, `Progress`, `Error`, `BoxFuture`.
+- `crates/yamp-provider/src/lib.rs`: `Provider` trait, `RemoteTrack`, `TrackMeta`, `Progress`, `Error`, `BoxFuture`.
 - `crates/yamp-provider/src/manager.rs`: `ProviderManager`, `DownloadJob`, `JobState`,
   `Event`, `ProviderInfo`; tests (fake provider) in `manager_tests.rs`.
 
@@ -63,6 +63,17 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
 - Cancellation: yt-dlp runs in its own process group. Dropping the future before it exits
   runs `kill -s KILL -- -<pgid>` (ffmpeg included); on drop or failure, this id's
   `*.part`, `*.part-Frag*` and `*.ytdl` files (names containing `[<id>]`) are removed.
+- `ytdlp/meta.rs` (M1, M2): `RawMeta::from_json` (yt-dlp info fields; `artists` list
+  joined when `artist` is missing) and `resolve_meta(raw, fallback_title) -> TrackMeta`.
+  `track` present → title = track, artist = `artist` or the uploader. Else the video
+  title is cleaned and split on the first ` - `/` – `/` — `/` -- `: artist = `artist`,
+  else the left part, else the uploader (or channel) minus ` - Topic`/`VEVO`. Cleaning
+  drops `()`/`[]`/`【】` groups containing a noise word (official, video, audio, lyrics,
+  testo, visual(izer), hq, hd, 4k, remaster(ed), …) and a trailing unbracketed run of
+  noise words/years only if it holds a marker (official, hq, hd, remastered, …), so
+  `Video Games` survives. Surrounding quotes are removed. If cleaning empties the title,
+  the raw title (then the fallback) is kept. Year: `release_year`, else `upload_date`
+  `YYYY`. Tests: `meta_tests.rs` (title table).
 - `ytdlp/progress.rs`: `--newline --progress --progress-template "download:yamp-progress
   <status> <downloaded> <total> <estimate> <speed> <eta>"` on stdout. `NA`, negative or
   non-numeric fields → `None`; total falls back to the estimate; percent capped at 100,

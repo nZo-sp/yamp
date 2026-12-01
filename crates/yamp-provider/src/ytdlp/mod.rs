@@ -1,6 +1,9 @@
 //! The yt-dlp provider (D11): runs the external `yt-dlp` binary as a child process.
 
 mod download;
+mod meta;
+
+pub use meta::{RawMeta, resolve_meta};
 mod progress;
 mod search;
 
