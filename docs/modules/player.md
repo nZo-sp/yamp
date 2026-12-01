@@ -41,7 +41,8 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
   the queue and engine effect is applied; `state().await -> Result<PlayerState, PlayerError>` (snapshot);
   `subscribe()` → `broadcast::Receiver<Event>`. The actor ends when all handles drop.
 - `Command`: `Play | PlayTags(TagExpr) | Pause | Toggle | Stop | Next | Prev | Seek(ms) |
-  SetVolume(u8) | SetLoop(Option<bool>) | Clear | Enqueue { source: Songs(ids) | Tags(expr), position }`.
+  SetVolume(u8) | SetLoop(Option<bool>) | Clear | Enqueue { source: Songs(ids) | Tags(expr), position }
+  | SetLibraryRoot(path)` (new folder for resolving `rel_path`; the loaded song keeps playing).
 - `Event`: `StatusChanged`, `TrackChanged { index, song, duration_ms }` (also on a reload of
   the same index), `Position { position_ms }`, `QueueChanged { songs, current }`,
   `VolumeChanged`, `LoopChanged`, `Error(msg)`. Events are computed by diffing the queue

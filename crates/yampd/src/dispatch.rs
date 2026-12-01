@@ -1,0 +1,462 @@
+//! The dispatcher (D2): runs every [`Method`] against the player actor, the library and
+//! the settings, and converts results to `yamp-proto` DTOs. REST and WebSocket are thin
+//! adapters over [`Dispatcher::dispatch`].
+
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde_json::Value;
+use tokio::sync::broadcast;
+use yamp_library::{Library, LibraryHandle, SongId, SongQuery, TagExpr};
+use yamp_player::{Command, PlayerError, PlayerHandle, PlayerState, QueueError, Source};
+use yamp_proto::{self as proto, ApiError, ErrorCode, Method};
+
+use crate::settings::{SettingsPatch, SettingsStore};
+
+/// Default and maximum page size of `library.songs`.
+pub const DEFAULT_PAGE: u32 = 100;
+pub const MAX_PAGE: u32 = 1000;
+const EVENT_CAPACITY: usize = 256;
+
+/// Cloneable handle to the daemon services.
+#[derive(Clone)]
+pub struct Dispatcher(Arc<Inner>);
+
+struct Inner {
+    player: PlayerHandle,
+    library: LibraryHandle,
+    settings: SettingsStore,
+    /// Events produced here (library, songs); the WS layer merges player events in.
+    events: broadcast::Sender<proto::Event>,
+    /// One scan at a time.
+    scan_lock: tokio::sync::Mutex<()>,
+}
+
+type ApiResult<T> = Result<T, ApiError>;
+
+impl Dispatcher {
+    pub fn new(player: PlayerHandle, library: LibraryHandle, settings: SettingsStore) -> Self {
+        let (events, _) = broadcast::channel(EVENT_CAPACITY);
+        Self(Arc::new(Inner {
+            player,
+            library,
+            settings,
+            events,
+            scan_lock: tokio::sync::Mutex::new(()),
+        }))
+    }
+
+    pub fn player(&self) -> &PlayerHandle {
+        &self.0.player
+    }
+
+    pub fn settings(&self) -> &SettingsStore {
+        &self.0.settings
+    }
+
+    /// Library and song events (player events come from [`PlayerHandle::subscribe`]).
+    pub fn subscribe(&self) -> broadcast::Receiver<proto::Event> {
+        self.0.events.subscribe()
+    }
+
+    fn emit(&self, ev: proto::Event) {
+        // No subscribers is fine.
+        let _ = self.0.events.send(ev);
+    }
+
+    /// Runs one method and returns its JSON result.
+    pub async fn dispatch(&self, method: Method) -> ApiResult<Value> {
+        match method {
+            Method::Status {} => json(self.status().await?),
+            Method::Play { tags: None } => self.player_cmd(Command::Play).await,
+            Method::Play { tags: Some(t) } => {
+                self.player_cmd(Command::PlayTags(parse_tags(&t)?)).await
+            }
+            Method::Pause {} => self.player_cmd(Command::Pause).await,
+            Method::Toggle {} => self.player_cmd(Command::Toggle).await,
+            Method::Stop {} => self.player_cmd(Command::Stop).await,
+            Method::Next {} => self.player_cmd(Command::Next).await,
+            Method::Prev {} => self.player_cmd(Command::Prev).await,
+            Method::Seek { position_ms } => {
+                self.send(Command::Seek(position_ms)).await?;
+                // The engine applies the seek asynchronously; report the target, not a
+                // position read before the seek landed.
+                let mut st = self.status().await?;
+                if st.state != proto::PlaybackState::Stopped {
+                    st.position_ms = st.duration_ms.map_or(position_ms, |d| position_ms.min(d));
+                }
+                json(st)
+            }
+            Method::Volume { volume } => {
+                if volume > 100 {
+                    return Err(ApiError::invalid_params("volume must be 0..=100"));
+                }
+                let out = self.player_cmd(Command::SetVolume(volume)).await?;
+                self.0.settings.note_volume(volume);
+                Ok(out)
+            }
+            Method::Loop { enabled } => self.player_cmd(Command::SetLoop(enabled)).await,
+            Method::QueueGet {} => json(self.queue().await?),
+            Method::QueueAdd {
+                songs,
+                tags,
+                position,
+            } => {
+                let source = match (songs, tags) {
+                    (Some(ids), None) => Source::Songs(self.playable(ids).await?),
+                    (None, Some(t)) => Source::Tags(parse_tags(&t)?),
+                    _ => {
+                        return Err(ApiError::invalid_params(
+                            "give exactly one of `songs` or `tags`",
+                        ));
+                    }
+                };
+                let position = match position {
+                    proto::EnqueuePosition::Next => yamp_player::EnqueuePosition::Next,
+                    proto::EnqueuePosition::End => yamp_player::EnqueuePosition::End,
+                    proto::EnqueuePosition::Now => yamp_player::EnqueuePosition::Now,
+                };
+                self.send(Command::Enqueue { source, position }).await?;
+                json(self.queue().await?)
+            }
+            Method::QueueClear {} => {
+                self.send(Command::Clear).await?;
+                json(self.queue().await?)
+            }
+            Method::Songs {
+                q,
+                tags,
+                limit,
+                offset,
+            } => {
+                let expr = tags
+                    .as_deref()
+                    .filter(|t| !t.trim().is_empty())
+                    .map(parse_tags)
+                    .transpose()?;
+                let limit = limit.unwrap_or(DEFAULT_PAGE).min(MAX_PAGE);
+                let offset = offset.unwrap_or(0);
+                let page = self
+                    .lib(move |lib| {
+                        let query = SongQuery {
+                            text: q.as_deref(),
+                            tags: expr.as_ref(),
+                            limit,
+                            offset,
+                        };
+                        let (songs, total) = lib.search_songs(&query)?;
+                        let songs = songs
+                            .into_iter()
+                            .map(|s| song_dto(lib, s))
+                            .collect::<yamp_library::Result<_>>()?;
+                        Ok(proto::SongPage { songs, total })
+                    })
+                    .await?;
+                json(page)
+            }
+            Method::Song { id } => json(self.song_detail(SongId(id)).await?),
+            Method::SetTags { id, tags } => {
+                self.edit_song(id, move |lib, id| lib.set_tags(id, &tags).map(drop))
+                    .await
+            }
+            Method::AddTag { id, tag } => {
+                self.edit_song(id, move |lib, id| lib.add_tag(id, &tag).map(drop))
+                    .await
+            }
+            Method::RemoveTag { id, tag } => {
+                self.edit_song(id, move |lib, id| lib.remove_tag(id, &tag).map(drop))
+                    .await
+            }
+            Method::SetLyrics { id, text, format } => {
+                let format = match format {
+                    proto::LyricsFormat::Plain => yamp_library::LyricsFormat::Plain,
+                    proto::LyricsFormat::Lrc => yamp_library::LyricsFormat::Lrc,
+                };
+                self.edit_song(id, move |lib, id| lib.set_lyrics(id, &text, format))
+                    .await?;
+                json(self.song_detail(SongId(id)).await?)
+            }
+            Method::Tags {} => {
+                let tags = self.lib(|lib| lib.all_tags()).await?;
+                let tags: Vec<_> = tags
+                    .into_iter()
+                    .map(|(tag, count)| proto::TagCount { tag, count })
+                    .collect();
+                json(tags)
+            }
+            Method::Rescan {} => json(self.rescan().await?),
+            Method::SettingsGet {} => json(self.0.settings.get()),
+            Method::SettingsSet {
+                library_path,
+                downloads_subdir,
+                volume,
+            } => {
+                let patch = SettingsPatch {
+                    library_path,
+                    downloads_subdir,
+                    volume,
+                };
+                json(self.update_settings(patch).await?)
+            }
+        }
+    }
+
+    // ---- player ----
+
+    async fn send(&self, cmd: Command) -> ApiResult<()> {
+        self.0.player.send(cmd).await.map_err(player_err)
+    }
+
+    /// Runs a player command and returns the new status.
+    async fn player_cmd(&self, cmd: Command) -> ApiResult<Value> {
+        self.send(cmd).await?;
+        json(self.status().await?)
+    }
+
+    async fn player_state(&self) -> ApiResult<PlayerState> {
+        self.0.player.state().await.map_err(player_err)
+    }
+
+    pub async fn status(&self) -> ApiResult<proto::Status> {
+        let st = self.player_state().await?;
+        let song = match st.song {
+            Some(id) => self.lib(move |lib| songs_dto(lib, &[id])).await?.pop(),
+            None => None,
+        };
+        Ok(status_dto(&st, song))
+    }
+
+    pub async fn queue(&self) -> ApiResult<proto::Queue> {
+        let st = self.player_state().await?;
+        self.queue_dto(st.songs, st.current).await
+    }
+
+    pub async fn queue_dto(
+        &self,
+        ids: Vec<SongId>,
+        current: Option<usize>,
+    ) -> ApiResult<proto::Queue> {
+        let songs = self.lib(move |lib| songs_dto(lib, &ids)).await?;
+        Ok(proto::Queue { current, songs })
+    }
+
+    pub async fn snapshot(&self) -> ApiResult<proto::Snapshot> {
+        let st = self.player_state().await?;
+        let (ids, current, song) = (st.songs.clone(), st.current, st.current);
+        let songs = self.lib(move |lib| songs_dto(lib, &ids)).await?;
+        let song = song.and_then(|i| songs.get(i).cloned());
+        Ok(proto::Snapshot {
+            status: status_dto(&st, song),
+            queue: proto::Queue { current, songs },
+        })
+    }
+
+    /// Checks that every id is a known, non-missing song.
+    async fn playable(&self, ids: Vec<i64>) -> ApiResult<Vec<SongId>> {
+        let missing = self
+            .lib({
+                let ids = ids.clone();
+                move |lib| {
+                    for &id in &ids {
+                        if lib.song(SongId(id))?.missing {
+                            return Ok(Some(id));
+                        }
+                    }
+                    Ok(None)
+                }
+            })
+            .await?;
+        match missing {
+            Some(id) => Err(ApiError::invalid_params(format!(
+                "song {id} is missing from disk"
+            ))),
+            None => Ok(ids.into_iter().map(SongId).collect()),
+        }
+    }
+
+    // ---- library ----
+
+    async fn lib<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Library) -> yamp_library::Result<T> + Send + 'static,
+    ) -> ApiResult<T> {
+        self.0.library.call(f).await.map_err(lib_err)
+    }
+
+    async fn song_detail(&self, id: SongId) -> ApiResult<proto::SongDetail> {
+        self.lib(move |lib| {
+            let song = song_dto(lib, lib.song(id)?)?;
+            let lyrics = lib.lyrics(id)?.map(|l| proto::Lyrics {
+                text: l.text,
+                format: match l.format {
+                    yamp_library::LyricsFormat::Plain => proto::LyricsFormat::Plain,
+                    yamp_library::LyricsFormat::Lrc => proto::LyricsFormat::Lrc,
+                },
+            });
+            Ok(proto::SongDetail { song, lyrics })
+        })
+        .await
+    }
+
+    /// Applies an edit, emits `song_updated` and returns the song.
+    async fn edit_song(
+        &self,
+        id: i64,
+        edit: impl FnOnce(&mut Library, SongId) -> yamp_library::Result<()> + Send + 'static,
+    ) -> ApiResult<Value> {
+        let song = self
+            .lib(move |lib| {
+                let id = SongId(id);
+                edit(lib, id)?;
+                song_dto(lib, lib.song(id)?)
+            })
+            .await?;
+        self.emit(proto::Event::SongUpdated(song.clone()));
+        json(song)
+    }
+
+    /// Rescans the library folder on a separate DB connection (so the library thread
+    /// stays responsive) and emits `library_changed` if anything changed.
+    pub async fn rescan(&self) -> ApiResult<proto::ScanReport> {
+        let _one_at_a_time = self.0.scan_lock.lock().await;
+        let cfg = self.0.settings.config();
+        let (db, root) = (cfg.db_path, cfg.library_path);
+        let report = tokio::task::spawn_blocking(move || {
+            let mut lib = Library::open(&db)?;
+            yamp_library::scan(&mut lib, &root)
+        })
+        .await
+        .map_err(|e| ApiError::internal(format!("scan task failed: {e}")))?
+        .map_err(lib_err)?;
+        if report.changed() {
+            self.emit(proto::Event::LibraryChanged {});
+        }
+        Ok(proto::ScanReport {
+            added: report.added as u64,
+            updated: report.updated as u64,
+            moved: report.moved as u64,
+            missing: report.missing as u64,
+            unchanged: report.unchanged as u64,
+            errors: report
+                .errors
+                .into_iter()
+                .map(|(path, message)| proto::ScanError { path, message })
+                .collect(),
+        })
+    }
+
+    // ---- settings ----
+
+    async fn update_settings(&self, patch: SettingsPatch) -> ApiResult<proto::Settings> {
+        let applied = self.0.settings.update(patch)?;
+        if let Some(v) = applied.volume {
+            self.send(Command::SetVolume(v)).await?;
+        }
+        if let Some(root) = applied.library_path {
+            self.send(Command::SetLibraryRoot(root)).await?;
+            // The reply doesn't wait for the scan; `library_changed` tells clients.
+            let this = self.clone();
+            tokio::spawn(async move {
+                if let Err(e) = this.rescan().await {
+                    tracing::error!("rescan after library_path change: {e}");
+                }
+            });
+        }
+        Ok(applied.settings)
+    }
+}
+
+fn json(v: impl Serialize) -> ApiResult<Value> {
+    serde_json::to_value(v).map_err(|e| ApiError::internal(e.to_string()))
+}
+
+fn parse_tags(s: &str) -> ApiResult<TagExpr> {
+    TagExpr::parse(s).map_err(|e| ApiError::invalid_params(e.to_string()))
+}
+
+pub fn lib_err(e: yamp_library::Error) -> ApiError {
+    use yamp_library::Error as E;
+    let code = match &e {
+        E::InvalidTag(..) => ErrorCode::InvalidParams,
+        E::SongNotFound(_) => ErrorCode::NotFound,
+        E::Closed => ErrorCode::Unavailable,
+        E::Db(_) | E::Io(..) | E::SchemaTooNew(..) => ErrorCode::Internal,
+    };
+    ApiError::new(code, e.to_string())
+}
+
+fn player_err(e: PlayerError) -> ApiError {
+    match e {
+        PlayerError::Queue(q @ QueueError::NoMatch) => {
+            ApiError::new(ErrorCode::NoMatch, q.to_string())
+        }
+        PlayerError::Queue(q @ QueueError::EmptyLibrary) => {
+            ApiError::new(ErrorCode::EmptyLibrary, q.to_string())
+        }
+        PlayerError::Library(e) => lib_err(e),
+        PlayerError::Closed => ApiError::new(ErrorCode::Unavailable, e.to_string()),
+    }
+}
+
+fn status_dto(st: &PlayerState, song: Option<proto::Song>) -> proto::Status {
+    proto::Status {
+        state: state_dto(st.status),
+        current: st.current,
+        song,
+        // Stopped means position 0 (spec); the engine resets it asynchronously.
+        position_ms: if st.status == yamp_player::Status::Stopped {
+            0
+        } else {
+            st.position_ms
+        },
+        duration_ms: st.duration_ms,
+        volume: st.volume,
+        loop_on: st.loop_on,
+    }
+}
+
+pub fn state_dto(s: yamp_player::Status) -> proto::PlaybackState {
+    match s {
+        yamp_player::Status::Playing => proto::PlaybackState::Playing,
+        yamp_player::Status::Paused => proto::PlaybackState::Paused,
+        yamp_player::Status::Stopped => proto::PlaybackState::Stopped,
+    }
+}
+
+fn song_dto(lib: &Library, s: yamp_library::Song) -> yamp_library::Result<proto::Song> {
+    Ok(proto::Song {
+        tags: lib.tags(s.id)?,
+        id: s.id.0,
+        path: s.rel_path,
+        title: s.title,
+        artist: s.artist,
+        album: s.album,
+        duration_ms: s.duration_ms,
+        missing: s.missing,
+    })
+}
+
+/// Songs for `ids`, same order and length. Songs are never deleted from the DB, but an
+/// unknown id still gets a placeholder so queue indexes stay aligned.
+pub fn songs_dto(lib: &Library, ids: &[SongId]) -> yamp_library::Result<Vec<proto::Song>> {
+    ids.iter()
+        .map(|&id| match lib.song(id) {
+            Ok(s) => song_dto(lib, s),
+            Err(yamp_library::Error::SongNotFound(_)) => Ok(proto::Song {
+                id: id.0,
+                path: String::new(),
+                title: format!("unknown song {id}"),
+                artist: None,
+                album: None,
+                duration_ms: None,
+                missing: true,
+                tags: Vec::new(),
+            }),
+            Err(e) => Err(e),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "dispatch_tests.rs"]
+mod tests;

@@ -1727,6 +1727,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "toml",
@@ -1735,6 +1736,7 @@ dependencies = [
  "yamp-audio",
  "yamp-library",
  "yamp-player",
+ "yamp-proto",
 ]
 
 [[package]]

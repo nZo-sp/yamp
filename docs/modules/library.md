@@ -26,11 +26,14 @@ expressions.
 - Tags: `tags(id)` (sorted), `set_tags(id, &[..])` (replace, atomic), `add_tag`, `remove_tag`,
   `all_tags()` → `(tag, count)`.
 - Lyrics: `lyrics(id)`, `set_lyrics(id, text, format)`; blank text deletes.
-- Types: `Song`, `NewSong`, `SongId`, `Lyrics`, `LyricsFormat` (`as_str`/`parse`),
+- Types: `Song`, `NewSong`, `SongId`, `Lyrics`, `LyricsFormat` (`as_str`/`parse`), `SongQuery`,
   `ScanReport` (`changed()`), `TagExpr` (`parse`/`FromStr`, `clauses()`, `Display`).
 - `normalize_tag(&str)`: trim + lowercase; rejects empty, `,` and `|`.
 - Playback queries: `matching_ids(&TagExpr)`, `all_playable_ids()`; both skip missing songs
   and return ids ordered by id (callers shuffle).
+- Browsing: `search_songs(&SongQuery { text, tags, limit, offset }) -> (page, total)`;
+  `text` is a case-insensitive (ASCII) substring of title/artist/album/path (LIKE wildcards
+  escaped), missing songs included, ordered by artist (none last), album, title, id.
 
 ## Tag expressions
 `TagExpr::parse("rock|metal,live")` → CNF `[[metal, rock], [live]]`: `,` = AND, `|` = OR,

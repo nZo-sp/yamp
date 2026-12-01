@@ -1,0 +1,350 @@
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use yamp_audio::StreamSpec;
+use yamp_audio::testutil::write_wav;
+use yamp_player::{OutputKind, PlayerConfig};
+use yamp_proto::{ErrorCode, Event, PlaybackState, Queue, Settings, SongDetail, SongPage, Status};
+
+use super::*;
+use crate::config::Config;
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    d: Dispatcher,
+    events: broadcast::Receiver<proto::Event>,
+}
+
+fn wav(dir: &Path, name: &str) {
+    let path = dir.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    // Long enough that no song ends during a test. The length varies with the name so
+    // files hash differently (equal hashes look like moves to the scanner).
+    let salt: u32 = name.bytes().map(u32::from).sum();
+    write_wav(&path, 8_000, 1, 8_000 * 30 + salt);
+}
+
+async fn fixture(songs: &[&str]) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    std::fs::create_dir(&music).unwrap();
+    for s in songs {
+        wav(&music, s);
+    }
+    let config = Config {
+        library_path: music.clone(),
+        db_path: dir.path().join("lib.db"),
+        ..Config::default()
+    };
+    let library = LibraryHandle::spawn(Library::open(&config.db_path).unwrap()).unwrap();
+    let player = yamp_player::spawn(
+        PlayerConfig {
+            library_root: music,
+            volume: config.volume,
+            output: OutputKind::Null(StreamSpec::new(48_000, 2)),
+        },
+        library.clone(),
+    )
+    .unwrap();
+    let settings = SettingsStore::new(
+        config,
+        dir.path().join("config.toml"),
+        dir.path().to_path_buf(),
+    );
+    let d = Dispatcher::new(player, library, settings);
+    let events = d.subscribe();
+    d.rescan().await.unwrap();
+    let mut f = Fixture { dir, d, events };
+    f.drain();
+    f
+}
+
+impl Fixture {
+    async fn call(&self, name: &str, params: Value) -> Result<Value, ApiError> {
+        self.d
+            .dispatch(Method::from_parts(name, params).unwrap())
+            .await
+    }
+
+    async fn ok<T: serde::de::DeserializeOwned>(&self, name: &str, params: Value) -> T {
+        let v = self
+            .call(name, params)
+            .await
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        serde_json::from_value(v).unwrap()
+    }
+
+    async fn code(&self, name: &str, params: Value) -> ErrorCode {
+        self.call(name, params).await.unwrap_err().code
+    }
+
+    async fn id(&self, path: &str) -> i64 {
+        let page: SongPage = self.ok("library.songs", json!({"q": path})).await;
+        page.songs.iter().find(|s| s.path == path).unwrap().id
+    }
+
+    fn drain(&mut self) -> Vec<proto::Event> {
+        std::iter::from_fn(|| self.events.try_recv().ok()).collect()
+    }
+
+    async fn next_event(&mut self) -> proto::Event {
+        tokio::time::timeout(Duration::from_secs(10), self.events.recv())
+            .await
+            .expect("event")
+            .unwrap()
+    }
+
+    fn music(&self) -> PathBuf {
+        self.dir.path().join("music")
+    }
+}
+
+#[tokio::test]
+async fn player_methods_return_the_status() {
+    let f = fixture(&["a.wav", "b.wav", "c.wav"]).await;
+    let s: Status = f.ok("status", Value::Null).await;
+    assert_eq!(s.state, PlaybackState::Stopped);
+    assert_eq!((s.current, s.song, s.volume), (None, None, 70));
+
+    let s: Status = f.ok("player.play", json!({})).await;
+    assert_eq!(s.state, PlaybackState::Playing);
+    assert_eq!(s.current, Some(0));
+    assert!(s.song.is_some());
+    assert!(s.duration_ms.unwrap() >= 30_000);
+    let q: Queue = f.ok("queue.get", Value::Null).await;
+    assert_eq!(q.songs.len(), 3);
+    assert_eq!(q.songs[0], s.song.unwrap());
+
+    let s: Status = f.ok("player.next", Value::Null).await;
+    assert_eq!(s.current, Some(1));
+    let s: Status = f.ok("player.pause", Value::Null).await;
+    assert_eq!(s.state, PlaybackState::Paused);
+    let s: Status = f.ok("player.toggle", Value::Null).await;
+    assert_eq!(s.state, PlaybackState::Playing);
+    let s: Status = f.ok("player.seek", json!({"position_ms": 10_000})).await;
+    assert_eq!(s.position_ms, 10_000);
+    // Paused, so the track can't end after seeking to its end.
+    f.ok::<Value>("player.pause", Value::Null).await;
+    let s: Status = f
+        .ok("player.seek", json!({"position_ms": 99_000_000}))
+        .await;
+    assert_eq!(Some(s.position_ms), s.duration_ms, "clamped");
+    f.ok::<Value>("player.seek", json!({"position_ms": 0}))
+        .await;
+    let s: Status = f.ok("player.toggle", Value::Null).await;
+    assert_eq!(s.state, PlaybackState::Playing);
+    let s: Status = f.ok("player.loop", Value::Null).await;
+    assert!(s.loop_on);
+    let s: Status = f.ok("player.loop", json!({"enabled": false})).await;
+    assert!(!s.loop_on);
+
+    let s: Status = f.ok("player.volume", json!({"volume": 30})).await;
+    assert_eq!(s.volume, 30);
+    let st: Settings = f.ok("settings.get", Value::Null).await;
+    assert_eq!(st.volume, 30, "settings follow the player volume");
+
+    let s: Status = f.ok("player.stop", Value::Null).await;
+    assert_eq!((s.state, s.position_ms), (PlaybackState::Stopped, 0));
+    let s: Status = f.ok("player.prev", Value::Null).await;
+    assert_eq!((s.state, s.current), (PlaybackState::Playing, Some(0)));
+
+    let q: Queue = f.ok("queue.clear", Value::Null).await;
+    assert_eq!(q, Queue::default());
+}
+
+#[tokio::test]
+async fn play_and_enqueue_by_tags_and_ids() {
+    let f = fixture(&["a.wav", "b.wav", "c.wav"]).await;
+    let (a, b) = (f.id("a.wav").await, f.id("b.wav").await);
+    f.ok::<Value>(
+        "library.set_tags",
+        json!({"id": a, "tags": ["Rock", "live"]}),
+    )
+    .await;
+    f.ok::<Value>("library.add_tag", json!({"id": b, "tag": "rock"}))
+        .await;
+
+    assert_eq!(
+        f.code("player.play", json!({"tags": "jazz"})).await,
+        ErrorCode::NoMatch
+    );
+    assert_eq!(
+        f.code("player.play", json!({"tags": "rock,"})).await,
+        ErrorCode::InvalidParams
+    );
+    let s: Status = f.ok("player.play", json!({"tags": "rock,live"})).await;
+    assert_eq!(s.song.unwrap().id, a);
+
+    let q: Queue = f
+        .ok("queue.add", json!({"tags": "rock", "position": "end"}))
+        .await;
+    assert_eq!(q.songs.len(), 3);
+    let q: Queue = f
+        .ok("queue.add", json!({"songs": [b], "position": "now"}))
+        .await;
+    assert_eq!(q.current, Some(1));
+    assert_eq!(q.songs[1].id, b);
+
+    for bad in [
+        json!({}),
+        json!({"songs": [a], "tags": "rock"}),
+        json!({"tags": ""}),
+    ] {
+        assert_eq!(f.code("queue.add", bad).await, ErrorCode::InvalidParams);
+    }
+    assert_eq!(
+        f.code("queue.add", json!({"songs": [999]})).await,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        f.code("queue.add", json!({"songs": []})).await,
+        ErrorCode::NoMatch
+    );
+
+    // A song flagged missing can't be enqueued by id.
+    std::fs::remove_file(f.music().join("c.wav")).unwrap();
+    f.d.rescan().await.unwrap();
+    let c = f.id("c.wav").await;
+    assert_eq!(
+        f.code("queue.add", json!({"songs": [c]})).await,
+        ErrorCode::InvalidParams
+    );
+}
+
+#[tokio::test]
+async fn empty_library() {
+    let f = fixture(&[]).await;
+    assert_eq!(
+        f.code("player.play", Value::Null).await,
+        ErrorCode::EmptyLibrary
+    );
+    let page: SongPage = f.ok("library.songs", Value::Null).await;
+    assert_eq!((page.songs.len(), page.total), (0, 0));
+}
+
+#[tokio::test]
+async fn library_queries_and_edits() {
+    let mut f = fixture(&["x/a.wav", "x/b.wav", "y/c.wav"]).await;
+    let page: SongPage = f.ok("library.songs", json!({"limit": 2})).await;
+    assert_eq!((page.songs.len(), page.total), (2, 3));
+    let page: SongPage = f
+        .ok("library.songs", json!({"limit": 2, "offset": 2}))
+        .await;
+    assert_eq!((page.songs.len(), page.total), (1, 3));
+    let page: SongPage = f.ok("library.songs", json!({"q": "x/"})).await;
+    assert_eq!(page.total, 2);
+
+    let a = f.id("x/a.wav").await;
+    assert_eq!(
+        f.code("library.song", json!({"id": 999})).await,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        f.code("library.add_tag", json!({"id": 999, "tag": "x"}))
+            .await,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        f.code("library.add_tag", json!({"id": a, "tag": "a|b"}))
+            .await,
+        ErrorCode::InvalidParams
+    );
+
+    let song: proto::Song = f
+        .ok(
+            "library.set_tags",
+            json!({"id": a, "tags": [" Chill ", "rock", "chill"]}),
+        )
+        .await;
+    assert_eq!(song.tags, ["chill", "rock"]);
+    assert_eq!(f.next_event().await, Event::SongUpdated(song));
+    let song: proto::Song = f
+        .ok("library.remove_tag", json!({"id": a, "tag": "ROCK"}))
+        .await;
+    assert_eq!(song.tags, ["chill"]);
+    let page: SongPage = f.ok("library.songs", json!({"tags": "chill"})).await;
+    assert_eq!(page.songs.iter().map(|s| s.id).collect::<Vec<_>>(), [a]);
+
+    let detail: SongDetail = f
+        .ok(
+            "library.set_lyrics",
+            json!({"id": a, "text": "[00:01]la", "format": "lrc"}),
+        )
+        .await;
+    assert_eq!(
+        detail.lyrics,
+        Some(proto::Lyrics {
+            text: "[00:01]la".into(),
+            format: proto::LyricsFormat::Lrc
+        })
+    );
+    assert_eq!(
+        f.ok::<SongDetail>("library.song", json!({"id": a})).await,
+        detail
+    );
+    let detail: SongDetail = f
+        .ok("library.set_lyrics", json!({"id": a, "text": "  "}))
+        .await;
+    assert_eq!(detail.lyrics, None);
+    f.drain();
+
+    let tags: Vec<proto::TagCount> = f.ok("library.tags", Value::Null).await;
+    assert_eq!(
+        tags,
+        [proto::TagCount {
+            tag: "chill".into(),
+            count: 1
+        }]
+    );
+}
+
+#[tokio::test]
+async fn rescan_reports_and_emits_library_changed() {
+    let mut f = fixture(&["a.wav"]).await;
+    let r: proto::ScanReport = f.ok("library.rescan", Value::Null).await;
+    assert_eq!((r.added, r.unchanged), (0, 1));
+    assert!(f.drain().is_empty(), "no change, no event");
+
+    wav(&f.music(), "b.wav");
+    let r: proto::ScanReport = f.ok("library.rescan", Value::Null).await;
+    assert_eq!(r.added, 1);
+    assert_eq!(f.drain(), [Event::LibraryChanged {}]);
+}
+
+#[tokio::test]
+async fn settings_change_library_path_rescans_and_plays_from_it() {
+    let mut f = fixture(&["old.wav"]).await;
+    let other = f.dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    wav(&other, "new.wav");
+
+    assert_eq!(
+        f.code("settings.set", json!({"library_path": "/no/such/dir"}))
+            .await,
+        ErrorCode::InvalidParams
+    );
+    let st: Settings = f
+        .ok(
+            "settings.set",
+            json!({"library_path": other.display().to_string(), "volume": 10}),
+        )
+        .await;
+    assert_eq!(st.library_path, other.display().to_string());
+    assert_eq!(st.volume, 10);
+    assert_eq!(f.next_event().await, Event::LibraryChanged {});
+
+    let saved = std::fs::read_to_string(f.dir.path().join("config.toml")).unwrap();
+    assert!(saved.contains("other"), "{saved}");
+
+    let page: SongPage = f.ok("library.songs", Value::Null).await;
+    let by_path = |p: &str| page.songs.iter().find(|s| s.path == p).unwrap().missing;
+    assert!(by_path("old.wav"));
+    assert!(!by_path("new.wav"));
+
+    // The player resolves paths against the new folder.
+    let s: Status = f.ok("player.play", Value::Null).await;
+    assert_eq!(s.state, PlaybackState::Playing);
+    assert_eq!(s.song.unwrap().path, "new.wav");
+    assert_eq!(s.volume, 10);
+}

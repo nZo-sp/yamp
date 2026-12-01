@@ -155,7 +155,7 @@ impl Config {
     }
 }
 
-fn expand_tilde(p: &Path, home: &Path) -> PathBuf {
+pub(crate) fn expand_tilde(p: &Path, home: &Path) -> PathBuf {
     match p.strip_prefix("~") {
         Ok(rest) => home.join(rest),
         Err(_) => p.to_path_buf(),

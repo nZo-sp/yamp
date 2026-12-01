@@ -1,23 +1,50 @@
 # Module: yampd (daemon binary)
 
 ## Purpose
-The `yampd` binary: loads the config, sets up logging and hosts the services. Later plans add
-the dispatcher and HTTP/WS server here.
+The `yampd` binary: loads the config, sets up logging, hosts the services and the
+dispatcher that every API call goes through.
 
 ## Main files
 - `crates/yampd/src/main.rs`: args, tracing setup (`RUST_LOG`, default `info`),
   current-thread tokio runtime, `run()`, graceful shutdown on SIGINT/SIGTERM.
 - `crates/yampd/src/config.rs`: `Paths` (XDG resolution) and `Config` (TOML).
+- `crates/yampd/src/settings.rs`: `SettingsStore` (live config, `settings.set`, saving).
+- `crates/yampd/src/dispatch.rs`: `Dispatcher` (D2) and player/library → proto conversions;
+  tests in `dispatch_tests.rs`.
 
 ## Startup
 1. Open the DB at `db_path`, move it to the library thread (`LibraryHandle`).
 2. Start the player on cpal; if no device opens, warn and use a null output (48 kHz stereo).
-3. Scan `library_path` in the background on a **second** `Library` connection
-   (`spawn_blocking`), so the library thread and the player stay responsive. WAL lets reads
-   proceed; other writers wait up to the 5 s busy timeout.
+3. Build the `Dispatcher`, then run `Dispatcher::rescan` in the background.
 4. `--dev-play`: once the scan is done, send `Play` (whole library shuffled). Player events are logged at `debug`,
    errors at `warn` (`RUST_LOG=debug` to follow playback).
-5. On SIGINT/SIGTERM: send `Stop` (2 s timeout), then exit.
+5. On SIGINT/SIGTERM: send `Stop` (2 s timeout), save a changed volume (`flush`), exit.
+
+## Dispatcher
+`Dispatcher` (cloneable, `Arc` inside) holds the `PlayerHandle`, `LibraryHandle`,
+`SettingsStore` and a broadcast of proto `Event`s it produces (`song_updated`,
+`library_changed`). `dispatch(Method) -> Result<Value, ApiError>`:
+- `player.*` return the new `Status`; `queue.add`/`queue.clear`/`queue.get` return the `Queue`;
+  tag/lyrics edits return the song (`set_lyrics` the `SongDetail`) and emit `song_updated`.
+- `player.seek` reports the clamped target as position (the engine seeks asynchronously).
+  A stopped player always reports position 0 for the same reason.
+- `queue.add`: exactly one of `songs`/`tags`; ids must exist (`not_found`) and not be
+  missing (`invalid_params`).
+- `library.songs`: `limit` default 100, capped at 1000.
+- `rescan()`: one at a time (mutex), on a **second** `Library` connection in
+  `spawn_blocking`, so the library thread and the player stay responsive (WAL; other writers
+  wait up to the 5 s busy timeout). Emits `library_changed` only if the scan changed something.
+- `status()`, `queue()`, `snapshot()` are public for the WS layer.
+- Error mapping: `InvalidTag` → `invalid_params`, `SongNotFound` → `not_found`,
+  `NoMatch` → `no_match`, `EmptyLibrary` → `empty_library`, closed services → `unavailable`.
+
+## Settings
+`settings.get` returns `library_path`, `downloads_subdir`, `volume`, and read-only `bind`/`port`.
+`settings.set` validates (library path: absolute after `~` expansion and an existing dir;
+subdir: relative, no `..`; volume ≤ 100), saves the file atomically, then applies: a volume
+change goes to the player; a `library_path` change sends `SetLibraryRoot` and starts a
+background rescan (the reply doesn't wait for it). `player.volume` only updates the in-memory
+config (`note_volume`); it is saved by the next `settings.set` or by `flush` at shutdown.
 
 ## Config
 File: `$XDG_CONFIG_HOME/yamp/config.toml` (fallback `~/.config`; relative XDG values are

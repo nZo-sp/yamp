@@ -5,7 +5,7 @@ mod handle;
 mod scan;
 mod tags;
 
-pub use db::{Library, Lyrics, LyricsFormat, NewSong, Song, SongId, normalize_tag};
+pub use db::{Library, Lyrics, LyricsFormat, NewSong, Song, SongId, SongQuery, normalize_tag};
 pub use handle::LibraryHandle;
 pub use scan::{AUDIO_EXTENSIONS, ScanReport, scan};
 pub use tags::TagExpr;

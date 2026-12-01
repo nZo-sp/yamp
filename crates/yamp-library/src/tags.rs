@@ -53,18 +53,25 @@ impl fmt::Display for TagExpr {
     }
 }
 
-impl Library {
-    /// Ids of non-missing songs matching `expr`, ordered by id.
-    pub fn matching_ids(&self, expr: &TagExpr) -> Result<Vec<SongId>> {
-        let mut sql = String::from("SELECT id FROM songs WHERE missing = 0");
-        let mut args: Vec<&str> = Vec::new();
-        for clause in &expr.clauses {
+impl TagExpr {
+    /// Appends one `AND EXISTS (...)` per clause to a `WHERE` on `songs`.
+    pub(crate) fn push_sql<'a>(&'a self, sql: &mut String, args: &mut Vec<&'a str>) {
+        for clause in &self.clauses {
             let marks = vec!["?"; clause.len()].join(", ");
             sql.push_str(&format!(
                 " AND EXISTS (SELECT 1 FROM song_tags WHERE song_id = songs.id AND tag IN ({marks}))"
             ));
             args.extend(clause.iter().map(String::as_str));
         }
+    }
+}
+
+impl Library {
+    /// Ids of non-missing songs matching `expr`, ordered by id.
+    pub fn matching_ids(&self, expr: &TagExpr) -> Result<Vec<SongId>> {
+        let mut sql = String::from("SELECT id FROM songs WHERE missing = 0");
+        let mut args: Vec<&str> = Vec::new();
+        expr.push_sql(&mut sql, &mut args);
         sql.push_str(" ORDER BY id");
         let mut st = self.conn.prepare(&sql)?;
         let rows = st.query_map(params_from_iter(args), |r| r.get(0).map(SongId))?;

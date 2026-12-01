@@ -3,7 +3,9 @@
 use std::fmt;
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
+
+use crate::TagExpr;
 
 use crate::{Error, Result};
 
@@ -67,6 +69,16 @@ pub struct Song {
     pub missing: bool,
     /// Seconds since the Unix epoch.
     pub added_at: i64,
+}
+
+/// Filter and page for [`Library::search_songs`].
+#[derive(Debug, Clone, Copy)]
+pub struct SongQuery<'a> {
+    /// Substring of title, artist, album or path; blank means any.
+    pub text: Option<&'a str>,
+    pub tags: Option<&'a TagExpr>,
+    pub limit: u32,
+    pub offset: u32,
 }
 
 /// Fields needed to insert or refresh a song.
@@ -242,6 +254,45 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// One page of songs (missing ones included) whose title, artist, album or path
+    /// contains `query.text` (case-insensitive for ASCII) and that match `query.tags`.
+    /// Ordered by artist, album, title. Returns the page and the total match count.
+    pub fn search_songs(&self, query: &SongQuery<'_>) -> Result<(Vec<Song>, u64)> {
+        let mut filter = String::from(" WHERE 1 = 1");
+        let mut args: Vec<&str> = Vec::new();
+        let pattern;
+        if let Some(text) = query.text.map(str::trim).filter(|t| !t.is_empty()) {
+            let escaped = text
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            pattern = format!("%{escaped}%");
+            filter.push_str(
+                " AND (title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\'
+                       OR album LIKE ? ESCAPE '\\' OR rel_path LIKE ? ESCAPE '\\')",
+            );
+            args.extend([pattern.as_str(); 4]);
+        }
+        if let Some(expr) = query.tags {
+            expr.push_sql(&mut filter, &mut args);
+        }
+        let total: i64 = self.conn.query_row(
+            &format!("SELECT COUNT(*) FROM songs{filter}"),
+            params_from_iter(&args),
+            |r| r.get(0),
+        )?;
+        let sql = format!(
+            "SELECT {SONG_COLS} FROM songs{filter}
+             ORDER BY artist IS NULL, artist COLLATE NOCASE, album COLLATE NOCASE,
+                      title COLLATE NOCASE, id
+             LIMIT {} OFFSET {}",
+            query.limit, query.offset
+        );
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map(params_from_iter(&args), song_from_row)?;
+        Ok((rows.collect::<rusqlite::Result<_>>()?, total as u64))
+    }
+
     /// Overwrites the file fields of a song (path, hash, metadata) and clears `missing`.
     /// Tags and lyrics are kept.
     pub fn update_song(&self, id: SongId, s: &NewSong) -> Result<()> {
@@ -406,6 +457,48 @@ pub(crate) mod tests {
             album: None,
             duration_ms: Some(180_000),
         }
+    }
+
+    #[test]
+    fn search_filters_orders_and_pages() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let mut add = |path: &str, title: &str, artist: Option<&str>, tags: &[&str]| {
+            let mut s = new_song(path);
+            s.title = title.into();
+            s.artist = artist.map(Into::into);
+            let id = lib.insert_song(&s).unwrap();
+            lib.set_tags(id, tags).unwrap();
+            id
+        };
+        let a = add("x/1.mp3", "Zeta", Some("beta"), &["rock"]);
+        let b = add("x/2.mp3", "Alpha", Some("Alpha"), &["rock", "live"]);
+        let c = add("y/100%.mp3", "Gamma", None, &["jazz"]);
+        let d = add("y/4.mp3", "Delta_x", Some("alpha"), &[]);
+        lib.set_missing(d, true).unwrap();
+
+        let q = |text: Option<&str>, tags: Option<&str>, limit, offset| {
+            let expr = tags.map(|t| TagExpr::parse(t).unwrap());
+            let (songs, total) = lib
+                .search_songs(&SongQuery {
+                    text,
+                    tags: expr.as_ref(),
+                    limit,
+                    offset,
+                })
+                .unwrap();
+            (songs.into_iter().map(|s| s.id).collect::<Vec<_>>(), total)
+        };
+        // Artist (case-insensitive), then title; no artist last; missing included.
+        assert_eq!(q(None, None, 10, 0), (vec![b, d, a, c], 4));
+        assert_eq!(q(None, None, 2, 1), (vec![d, a], 4));
+        assert_eq!(q(Some("ALPHA"), None, 10, 0), (vec![b, d], 2));
+        assert_eq!(q(Some(" x/ "), None, 10, 0), (vec![b, a], 2));
+        // LIKE wildcards in the text are literal.
+        assert_eq!(q(Some("%"), None, 10, 0), (vec![c], 1));
+        assert_eq!(q(Some("a_x"), None, 10, 0), (vec![d], 1));
+        assert_eq!(q(Some(""), Some("rock"), 10, 0), (vec![b, a], 2));
+        assert_eq!(q(Some("zeta"), Some("rock|jazz"), 10, 0), (vec![a], 1));
+        assert_eq!(q(None, Some("rock,live"), 10, 0), (vec![b], 1));
     }
 
     #[test]

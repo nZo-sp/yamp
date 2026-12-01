@@ -6,13 +6,15 @@ edition.workspace = true
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "signal"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "signal", "sync", "time"] }
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 yamp-audio = { path = "../yamp-audio" }
 yamp-library = { path = "../yamp-library" }
 yamp-player = { path = "../yamp-player" }
+yamp-proto = { path = "../yamp-proto" }
 
 [dev-dependencies]
 tempfile.workspace = true

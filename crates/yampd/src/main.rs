@@ -1,6 +1,10 @@
 //! `yampd`: the yamp player daemon.
 
 mod config;
+// TODO(002 task 3): drop the allow once the HTTP server calls `dispatch`.
+#[allow(dead_code)]
+mod dispatch;
+mod settings;
 
 use anyhow::{Context, Result, bail};
 use tracing_subscriber::EnvFilter;
@@ -9,6 +13,8 @@ use yamp_library::{Library, LibraryHandle};
 use yamp_player::{Command, Event, OutputKind, PlayerConfig, PlayerHandle};
 
 use crate::config::{Config, Paths};
+use crate::dispatch::Dispatcher;
+use crate::settings::SettingsStore;
 
 /// Command-line options.
 #[derive(Debug, Default)]
@@ -49,37 +55,32 @@ fn main() -> Result<()> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    rt.block_on(run(config, args))
+    rt.block_on(run(config, paths, args))
 }
 
-async fn run(config: Config, args: Args) -> Result<()> {
+async fn run(config: Config, paths: Paths, args: Args) -> Result<()> {
     let lib = Library::open(&config.db_path)
         .with_context(|| format!("opening {}", config.db_path.display()))?;
     let library = LibraryHandle::spawn(lib)?;
     let player = start_player(&config, library.clone())?;
     tokio::spawn(log_events(player.clone()));
+    let settings = SettingsStore::new(config.clone(), paths.config_file.clone(), paths.home);
+    let daemon = Dispatcher::new(player.clone(), library, settings);
 
-    // The scan runs on its own connection and thread: a long first scan must not hold up
-    // the library thread (and, through it, the player). WAL lets reads go on meanwhile.
-    let root = config.library_path.clone();
-    let db_path = config.db_path.clone();
-    let (p, dev_play) = (player.clone(), args.dev_play);
+    // The scan runs on its own connection and thread (see `Dispatcher::rescan`).
+    let (d, dev_play) = (daemon.clone(), args.dev_play);
     tokio::spawn(async move {
-        let scan = tokio::task::spawn_blocking(move || {
-            let mut lib = Library::open(&db_path)?;
-            yamp_library::scan(&mut lib, &root)
-        });
-        match scan.await.unwrap_or(Err(yamp_library::Error::Closed)) {
+        match d.rescan().await {
             // The scanner logs its own summary.
             Ok(r) => {
-                for (path, err) in &r.errors {
-                    tracing::warn!("scan: {path}: {err}");
+                for e in &r.errors {
+                    tracing::warn!("scan: {}: {}", e.path, e.message);
                 }
             }
             Err(e) => tracing::error!("library scan failed: {e}"),
         }
         // After the scan, so the first run sees the library.
-        if dev_play && let Err(e) = p.send(Command::Play).await {
+        if dev_play && let Err(e) = d.player().send(Command::Play).await {
             tracing::error!("--dev-play: {e}");
         }
     });
@@ -93,6 +94,9 @@ async fn run(config: Config, args: Args) -> Result<()> {
         .is_err()
     {
         tracing::warn!("player did not stop in time");
+    }
+    if let Err(e) = daemon.settings().flush() {
+        tracing::warn!("saving settings: {e:#}");
     }
     Ok(())
 }

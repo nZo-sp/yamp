@@ -48,6 +48,9 @@ pub enum Command {
         source: Source,
         position: EnqueuePosition,
     },
+    /// Resolve song paths against a new library folder from now on (the loaded song keeps
+    /// playing).
+    SetLibraryRoot(PathBuf),
 }
 
 /// Something that changed in the player.
@@ -302,6 +305,10 @@ impl Actor {
                 Effect::None
             }
             Command::Clear => self.queue.clear(),
+            Command::SetLibraryRoot(root) => {
+                self.root = root;
+                Effect::None
+            }
             Command::Enqueue { source, position } => match source {
                 Source::Songs(ids) => self.queue.enqueue(ids, position)?,
                 Source::Tags(expr) => {
