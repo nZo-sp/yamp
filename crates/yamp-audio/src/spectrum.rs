@@ -198,7 +198,9 @@ fn level(amp: f32) -> u8 {
         return 0;
     }
     let db = 20.0 * amp.log10();
-    ((db - DB_FLOOR) / -DB_FLOOR * 255.0).clamp(0.0, 255.0).round() as u8
+    ((db - DB_FLOOR) / -DB_FLOOR * 255.0)
+        .clamp(0.0, 255.0)
+        .round() as u8
 }
 
 #[cfg(test)]
@@ -243,7 +245,10 @@ mod tests {
         // Full scale ≈ 0 dBFS.
         assert!(b[k] > 240, "{}", b[k]);
         // Far away bands are much lower.
-        assert!(b[band_of(100.0)] < 100 && b[band_of(10_000.0)] < 100, "{b:?}");
+        assert!(
+            b[band_of(100.0)] < 100 && b[band_of(10_000.0)] < 100,
+            "{b:?}"
+        );
     }
 
     #[test]

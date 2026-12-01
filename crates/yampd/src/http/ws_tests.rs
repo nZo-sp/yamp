@@ -184,3 +184,74 @@ async fn cross_origin_websocket_is_rejected() {
         other => panic!("{other:?}"),
     }
 }
+
+#[tokio::test]
+async fn spectrum_is_per_connection_and_only_while_playing() {
+    let (t, addr) = server(&["a.wav"]).await;
+    let mut ws = connect(addr).await;
+    let mut other = connect(addr).await;
+    assert_eq!(recv(&mut ws).await["event"], "snapshot");
+    assert_eq!(recv(&mut other).await["event"], "snapshot");
+
+    // Bad rates.
+    send(
+        &mut ws,
+        json!({"id": 1, "method": "spectrum.subscribe", "params": {"fps": 31}}),
+    )
+    .await;
+    let (resp, _) = response(&mut ws, 1).await;
+    assert_eq!(resp["error"]["code"], "invalid_params");
+    send(&mut ws, json!({"id": 2, "method": "spectrum.subscribe"})).await;
+    let (resp, _) = response(&mut ws, 2).await;
+    assert_eq!(resp["error"]["code"], "invalid_params");
+
+    // Subscribed while stopped: nothing.
+    send(
+        &mut ws,
+        json!({"id": 3, "method": "spectrum.subscribe", "params": {"fps": 30}}),
+    )
+    .await;
+    let (resp, _) = response(&mut ws, 3).await;
+    assert_eq!(resp["result"], json!({}));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    send(&mut ws, json!({"id": 4, "method": "status"})).await;
+    let (_, seen) = response(&mut ws, 4).await;
+    assert!(seen.iter().all(|v| v["event"] != "spectrum"), "{seen:?}");
+
+    // Playing: frames of 64 bands.
+    send(&mut other, json!({"id": 1, "method": "player.play"})).await;
+    response(&mut other, 1).await;
+    let bands = event(&mut ws, "spectrum").await["bands"].clone();
+    assert_eq!(bands.as_array().unwrap().len(), yamp_proto::SPECTRUM_BANDS);
+    event(&mut ws, "spectrum").await;
+
+    // The other connection never subscribed.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    send(&mut other, json!({"id": 2, "method": "status"})).await;
+    let (_, seen) = response(&mut other, 2).await;
+    assert!(seen.iter().all(|v| v["event"] != "spectrum"), "{seen:?}");
+
+    // fps 0 turns it off: nothing after the reply.
+    send(
+        &mut ws,
+        json!({"id": 5, "method": "spectrum.subscribe", "params": {"fps": 0}}),
+    )
+    .await;
+    response(&mut ws, 5).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    send(&mut ws, json!({"id": 6, "method": "status"})).await;
+    let (_, seen) = response(&mut ws, 6).await;
+    assert!(seen.iter().all(|v| v["event"] != "spectrum"), "{seen:?}");
+
+    // Over the dispatcher (REST path) it is refused.
+    let err =
+        t.d.dispatch(Method::SpectrumSubscribe { fps: 10 })
+            .await
+            .unwrap_err();
+    assert_eq!(err.code, yamp_proto::ErrorCode::InvalidRequest);
+    let err =
+        t.d.dispatch(Method::SpectrumSubscribe { fps: 99 })
+            .await
+            .unwrap_err();
+    assert_eq!(err.code, yamp_proto::ErrorCode::InvalidParams);
+}

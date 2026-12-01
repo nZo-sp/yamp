@@ -89,8 +89,14 @@ impl Engine {
         let thread = std::thread::Builder::new()
             .name("yamp-audio".into())
             .spawn(move || {
-                let worker =
-                    Worker::start(factory, pipeline, thread_shared, tap, rx, Box::new(on_event));
+                let worker = Worker::start(
+                    factory,
+                    pipeline,
+                    thread_shared,
+                    tap,
+                    rx,
+                    Box::new(on_event),
+                );
                 match worker {
                     Ok(mut w) => {
                         let _ = init_tx.send(Ok(w.spec));

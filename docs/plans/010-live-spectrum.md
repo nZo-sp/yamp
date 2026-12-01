@@ -38,7 +38,7 @@ control, and the fallback for older daemons.
   `SPECTRUM_BANDS`, `Method::ws_only`; to keep the build green this task already added the
   dispatcher arm (`check_spectrum_fps`, REST → `invalid_request`), the index's "WebSocket
   only" entry + route-test exemption, and a no-op `Event::Spectrum` arm in the TUI `Store`.
-- [ ] 4. [M] Daemon: `ws.rs` intercepts the method before dispatch, keeps the
+- [x] 4. [M] Daemon: `ws.rs` intercepts the method before dispatch, keeps the
   connection's rate and tracks the playback state (snapshot + `status_changed`), runs an
   `interval` only while subscribed **and** Playing, sends `spectrum` when `bands()` returns
   `Some`. ws tests: subscribe → frames while playing, `fps: 0` → none, bad fps → `invalid_params`,
