@@ -2,7 +2,9 @@
 //! daemon, or starts one in the background first; `--daemon` runs only the daemon,
 //! `--addr` only the TUI.
 
-use anyhow::{Result, bail};
+mod auto;
+
+use anyhow::{Context, Result, bail};
 
 const USAGE: &str = "\
 usage: yamp                      start the TUI (and a background daemon if none is running)
@@ -57,7 +59,13 @@ fn main() -> Result<()> {
         }
         Mode::Daemon { dev_play } => yampd::run_daemon(dev_play),
         Mode::Tui { addr } => yamp_tui::run(&addr, None),
-        Mode::Auto => yamp_tui::run(&yampd::client_addr()?.to_string(), None),
+        Mode::Auto => {
+            let addr = yampd::client_addr()?;
+            let exe = std::env::current_exe().context("locating the yamp executable")?;
+            let daemon = auto::attach_or_start(addr, &exe, &yampd::daemon_log_path()?)?;
+            let owned = daemon.owned.then_some(daemon.info.pid);
+            yamp_tui::run(&addr.to_string(), owned)
+        }
     }
 }
 

@@ -3229,6 +3229,9 @@ name = "yamp"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "serde_json",
+ "tempfile",
+ "yamp-proto",
  "yamp-tui",
  "yampd",
 ]
