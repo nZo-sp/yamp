@@ -9,9 +9,15 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `ratatui::init()`/`restore()`, mouse capture on/off (`set_mouse_capture`, also in a
   panic hook chained before ratatui's). `owned_pid` = pid of a daemon this process started.
 - `crates/yamp-tui/src/mouse.rs`: `Hits` (click areas of the last frame, `RefCell`,
-  cleared at the start of `views::draw`, pushed by the views while drawing), `Hit`
-  (`Button`, `Volume`, `VolumeStep`, `Progress`, `Tab`) and `action(hits, status, ev)` →
-  `MouseAction` (pure, tested).
+  cleared at the start of `views::draw`, pushed by the views while drawing, each tagged
+  with the popup layer it was drawn in: 0 = view, n = n-th modal), `Hit` (`Button`,
+  `Volume`, `VolumeStep`, `Progress`, `Tab`, `SpectrumRate`, `List { list: ListId, first
+  }`), `action(hits, layer, status, ev)` → `MouseAction` (pure, tested) and `Clicks`
+  (double-click detection: same row of the same list within `DOUBLE_CLICK`, 400 ms).
+- `crates/yamp-tui/src/fuzzy.rs`: `song_line` (`title — artist · album  #tag …`) and
+  `Fuzzy` (`nucleo-matcher`, smart case and normalization; `filter(query, lines)` →
+  indices best first, ties in input order, blank query = all; `highlights` → matched
+  `char` indices).
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror) and `Conn`.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (tab order: Now playing,
@@ -60,6 +66,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   empty title and years outside 1-9999 are rejected locally);
   `download.rs`: `Downloads` (the job list: provider, state, progress or path; `on_key(key,
   &Store)` → `Action`);
+  `finder.rs`: `Finder` (the `Ctrl-P` popup: all songs and their lines, query, hits,
+  cursor; `on_key` → `Action`, draws only the visible rows with highlights);
   `search.rs`: `Search` (the search modal: query field, provider choice, library and
   remote hits, in-library markers; `on_key` → `Action`);
   `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, scroll state);
@@ -94,7 +102,14 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   got (a new connection counts as 0). An `unknown_method` reply sets
   `SpectrumBars.unsupported` (no more subscribes); `reset()` on every connect.
 - Mouse: `TermEvent::Mouse` → `App::on_mouse` → `mouse::action` over the last frame's
-  `Hits`; ignored while the help, a modal or the quit prompt is shown. A transport key
+  `Hits` of the top layer (`modals.len()`), so only the top popup reacts and the player
+  box and tabs don't react under a popup; ignored while the help or the quit prompt is
+  shown. Lists record `Hit::List` over their visible rows with `first` = the `TableState`
+  offset after rendering. A list click → `App::on_list` with `ListOp::Select`, a second
+  one on the same row in time → `Activate` (select, then a synthetic `Enter`; on song
+  tags select only), wheel → `Scroll(±3)` (synthetic `↑`/`↓` keys, so the Library pages at
+  its edges; the song popup's lyrics scroll instead). `on_list` does nothing while a
+  prompt has focus. A transport key
   click = the same `press` (flash + command) as its key; ▶ only when not playing
   (`player.toggle`), ⏸ only when playing (`player.pause`). `◂`/`▸` step the spectrum rate
   (stopping at 10 and 30). Volume/seek go through the
@@ -127,6 +142,18 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   song is still current and its lyrics are `lrc` with at least one stamp (else `None`);
   `CurrentLyrics.needs_sync` copies the flag.
   `Store::apply` clears `lyrics` as soon as the current song changes.
+- Finder (spec 009): `Ctrl-P` is checked in `App::on_key` before any modal or prompt:
+  it closes the finder and the popups above it, or pushes `Modal::Finder` on top. While
+  it is open, `sync_views` loads every song when `finder.loaded_for` ≠ (library revision,
+  connect count): `library.songs` pages of 1000 (`Tag::FinderPage(generation, offset)`),
+  each reply requesting the next until `total` (or an empty page). The old songs stay
+  until the new load's first page; each page refilters (the cursor stays on its song).
+  `song_updated` patches them. The finder takes every key but `Esc` (letters → query,
+  which resets the cursor to the best hit), so `has_focus` is false for it and the mouse
+  works. Its picks are `Action::Pick { method, info, close }`: `Enter` plays and closes,
+  `Tab`/`Ctrl-E` add next / at the end and stay open with `added …` in the status bar.
+  `Ctrl-O` opens the song popup on top (`open_song` moves a lower song popup up, since
+  they share one state).
 - Lyrics fetch: `F` in the song modal → `Action::FetchLyrics` → `library.fetch_lyrics`
   (`Tag::LyricsFetch`); the reply goes to the status bar (`fetch_message`: "lyrics found
   (timed|timed, needs sync|plain)", "no lyrics found", "instrumental", "kept your lyrics"); the modal
@@ -155,8 +182,8 @@ modal shows the new values once the `song_updated` event triggers a refetch.
 
 ## Modals
 `App.modals` is a stack (topmost last) of `Modal`s drawn over the view (`views::popup`:
-a bordered box with a 2/1-cell margin). Each modal's state is an `App` field (`song`, `search`;
-one of each). `i` on a queue entry, library row, finished download or search hit opens
+a bordered box with a 2/1-cell margin). Each modal's state is an `App` field (`song`, `search`,
+`finder`; one of each). `i` on a queue entry, library row, finished download or search hit opens
 the song modal (`Action::Open`, `App::open_song`), stacked on the search modal if that is
 open (`Esc` returns to it). `/` (global) closes all modals and opens the search modal with
 its query field focused; `Esc` in that field closes the modal if nothing was searched
@@ -171,7 +198,8 @@ the global map, unless a prompt is open (then the prompt takes every key: `Enter
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
 ±5 s, `L` loop, `s` stop, `C` clear queue, `/` search modal (from any view),
-`Tab`/`Shift-Tab` switch view (closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
+`Ctrl-P` finder (also over popups and prompts), `Tab`/`Shift-Tab` switch view (closes
+modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
 
 ## Quit prompt
@@ -203,6 +231,10 @@ with `enqueue` now/end/next, `d` download only. `Esc` closes. The cursor stays o
 remote hit when library hits arrive later; on the top row it stays on the top row.
 
 Logs: `↑↓`/`jk` scroll, `g` top, `G` bottom (follow).
+
+Finder: typing edits the query (`Backspace`, `Ctrl-U`, `Ctrl-W`), `↑↓`/`Ctrl-K`/`Ctrl-J`
+move, `Enter` play now and close, `Tab` add next, `Ctrl-E` add at the end, `Ctrl-O` song
+popup, `Esc`/`Ctrl-P` close.
 
 Now playing (queue cursor): `↑↓`/`jk`/`g`/`G` move, `Enter` jump (`player.jump`),
 `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the

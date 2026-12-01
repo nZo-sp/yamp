@@ -101,7 +101,7 @@ remove, `J`/`K` move; timed lyrics roll beside the queue, or above it under 80 c
 the small equalizer shows the live spectrum of what plays, `v` swaps lyrics and queue for
 a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (`f` text filter, `t` tag filter, enqueue),
 **Download** (jobs with live progress), **Logs** (what happened in this session, UTC
-times). Two popups open over any view:
+times). Three popups open over any view:
 - **Search** (`/`): one query, searched in the library and with the download provider
   (10 hits each; `o` changes provider). `Enter` plays a hit (a remote one is downloaded
   first, then played), `a`/`A` add it at the end / next, `d` only downloads, `i` shows the
@@ -110,14 +110,22 @@ times). Two popups open over any view:
   lyrics (`e` opens them in `$VISUAL` / `$EDITOR`, `F` fetches them from lrclib.net, `S` marks them synced) and
   `E` to edit title, artist, album, year and genre (written to the file's tags when
   possible).
+- **Finder** (`Ctrl-P`, also over another popup): fuzzy-finds any song of the library as
+  you type, like fzf (title, artist, album and `#tags`; accents and case ignored unless
+  you type capitals; fzf syntax `^` `$` `'` `!` works). `↑`/`↓` or `Ctrl-K`/`Ctrl-J`
+  move, `Enter` plays and closes, `Tab` adds next and `Ctrl-E` at the end (it stays open
+  to queue more), `Ctrl-O` shows the song, `Esc` or `Ctrl-P` closes.
 
 The status bar shows the last message (errors fade after 5 s) and the main keys of where
 you are; `?` shows the full keymap. The most used keys work everywhere: `space`
-play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `/` search.
+play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `/` search, `Ctrl-P` find.
 
 The mouse works on the Now playing controls: click the transport keys, a volume segment or
 `−`/`+` (the wheel over the volume bar changes it too), the progress bar to seek, and the
-header tabs, and the visualizer's `◂`/`▸`. Because the TUI captures the mouse, select text with `Shift`+drag. Terminals
+header tabs, and the visualizer's `◂`/`▸`. On every list (queue, Library, Download,
+Logs, and the lists in the popups) a click selects a row, a double-click does what `Enter`
+does there, and the wheel moves 3 rows. While a popup is open, only the top popup
+reacts. Because the TUI captures the mouse, select text with `Shift`+drag. Terminals
 shorter than 24 rows (or narrower than 62 columns) get a compact player with one-line
 buttons.
 
