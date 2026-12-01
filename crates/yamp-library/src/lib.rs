@@ -2,11 +2,13 @@
 
 mod db;
 mod handle;
+mod meta;
 mod scan;
 mod tags;
 
 pub use db::{Library, Lyrics, LyricsFormat, NewSong, Song, SongId, SongQuery, normalize_tag};
 pub use handle::LibraryHandle;
+pub use meta::{FileState, MetaEdit, write_meta};
 pub use scan::{AUDIO_EXTENSIONS, ScanReport, scan};
 pub use tags::TagExpr;
 
@@ -19,6 +21,10 @@ pub enum Error {
     InvalidTag(String, &'static str),
     #[error("I/O error on {path}: {source}", path = .0.display(), source = .1)]
     Io(std::path::PathBuf, std::io::Error),
+    #[error("can't write tags to {path}: {msg}", path = .0.display(), msg = .1)]
+    Meta(std::path::PathBuf, String),
+    #[error("invalid edit: {0}")]
+    InvalidEdit(&'static str),
     #[error("song {0} not found")]
     SongNotFound(SongId),
     #[error("the library thread is gone")]

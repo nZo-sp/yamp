@@ -596,10 +596,10 @@ fn parse_tags(s: &str) -> ApiResult<TagExpr> {
 pub fn lib_err(e: yamp_library::Error) -> ApiError {
     use yamp_library::Error as E;
     let code = match &e {
-        E::InvalidTag(..) => ErrorCode::InvalidParams,
+        E::InvalidTag(..) | E::InvalidEdit(_) => ErrorCode::InvalidParams,
         E::SongNotFound(_) => ErrorCode::NotFound,
         E::Closed => ErrorCode::Unavailable,
-        E::Db(_) | E::Io(..) | E::SchemaTooNew(..) => ErrorCode::Internal,
+        E::Db(_) | E::Io(..) | E::Meta(..) | E::SchemaTooNew(..) => ErrorCode::Internal,
     };
     ApiError::new(code, e.to_string())
 }

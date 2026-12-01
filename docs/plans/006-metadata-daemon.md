@@ -43,7 +43,7 @@ Design choices made here (spec left them to the plan):
   `title/artist/album/year/genre_override`; `Song` gets `year`, `genre`; queries return
   effective values (`COALESCE`), text search covers genre; scanner reads year/genre.
   Tests: migration from the current version, overrides win, rescan keeps overrides.
-- [ ] 2. [M] Library tag I/O + identity (M4, M10): `meta.rs` `write_meta(path, &MetaEdit)`
+- [x] 2. [M] Library tag I/O + identity (M4, M10): `meta.rs` `write_meta(path, &MetaEdit)`
   (lofty, keeps other tags); `Library::apply_edit(id, edit, written: Option<FileStat>)`
   (file written → update columns + size/mtime/hash, clear those overrides; else set
   overrides); scanner matches a new file to a missing song by `[token]` when the hash

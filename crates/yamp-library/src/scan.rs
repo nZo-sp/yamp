@@ -3,6 +3,8 @@
 //! - Files whose size and mtime are unchanged are skipped (no hashing, no tag reading).
 //! - A new path whose hash matches a missing song (missing before, or vanished in this
 //!   scan) is a move: the old row gets the new path and keeps its tags and lyrics.
+//! - Otherwise, a new path with the same `[token]` in its file name as a missing song
+//!   (e.g. a download's video id) is also a move: covers a file re-tagged and renamed.
 //! - Songs whose file is gone are flagged `missing`, never deleted. Songs under a path the
 //!   walk could not read (permission error, dangling symlink) are left as they are.
 
@@ -83,6 +85,7 @@ pub fn scan(lib: &mut Library, root: &Path) -> Result<ScanReport> {
     // 2. Vanished paths become missing; they and the already-missing songs are move targets.
     let present: HashSet<&str> = on_disk.iter().map(|(r, _)| r.as_str()).collect();
     let mut move_targets: HashMap<u64, Vec<SongId>> = HashMap::new();
+    let mut token_targets: HashMap<&str, Vec<SongId>> = HashMap::new();
     let mut newly_missing: HashSet<SongId> = HashSet::new();
     let mut songs: Vec<&Song> = known.values().collect();
     songs.sort_by_key(|s| s.id); // deterministic: oldest song wins a hash tie
@@ -95,10 +98,25 @@ pub fn scan(lib: &mut Library, root: &Path) -> Result<ScanReport> {
             newly_missing.insert(s.id);
         }
         move_targets.entry(s.hash).or_default().push(s.id);
+        if let Some(t) = file_token(&s.rel_path) {
+            token_targets.entry(t).or_default().push(s.id);
+        }
     }
 
-    // 3. New paths: a move if the hash matches a missing song, otherwise an insert.
-    // `on_disk` is sorted, so `new_files` is too: pairing is deterministic.
+    // 3. New paths: a move if the hash (or else the file-name token) matches a missing
+    // song, otherwise an insert. `on_disk` is sorted, so `new_files` is too: pairing is
+    // deterministic.
+    let mut taken: HashSet<SongId> = HashSet::new();
+    let pop = |ids: Option<&mut Vec<SongId>>, taken: &mut HashSet<SongId>| {
+        let ids = ids?;
+        while !ids.is_empty() {
+            let id = ids.remove(0);
+            if taken.insert(id) {
+                return Some(id);
+            }
+        }
+        None
+    };
     for (rel, stat) in new_files {
         let new = match read_file(root, rel, stat) {
             Ok(n) => n,
@@ -107,9 +125,10 @@ pub fn scan(lib: &mut Library, root: &Path) -> Result<ScanReport> {
                 continue;
             }
         };
-        let target = move_targets
-            .get_mut(&new.hash)
-            .and_then(|ids| (!ids.is_empty()).then(|| ids.remove(0)));
+        let target = pop(move_targets.get_mut(&new.hash), &mut taken).or_else(|| {
+            let token = file_token(rel)?;
+            pop(token_targets.get_mut(token), &mut taken)
+        });
         match target {
             Some(id) => {
                 lib.update_song(id, &new)?;
@@ -210,6 +229,20 @@ fn walk(root: &Path, errors: &mut Vec<(String, String)>) -> (Vec<(String, Stat)>
     (out, unreadable)
 }
 
+/// The `[token]` right before the extension (`Artist - Title [dQw4w9WgXcQ].m4a`), if it
+/// looks like an id: 6..=64 chars of `[A-Za-z0-9_-]`.
+pub(crate) fn file_token(rel: &str) -> Option<&str> {
+    let name = rel.rsplit('/').next()?;
+    let stem = &name[..name.rfind('.')?];
+    let inner = stem.strip_suffix(']')?;
+    let token = &inner[inner.rfind('[')? + 1..];
+    let ok = (6..=64).contains(&token.len())
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    ok.then_some(token)
+}
+
 fn is_audio(p: &Path) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
@@ -290,13 +323,13 @@ pub(crate) fn content_hash(path: &Path) -> std::io::Result<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::LyricsFormat;
     use std::fs;
 
     /// Writes a tiny valid 16-bit mono WAV; `seed` makes the content unique.
-    fn wav(path: &Path, seed: u8, frames: u32) {
+    pub(crate) fn wav(path: &Path, seed: u8, frames: u32) {
         let rate = 8000u32;
         let data_len = frames * 2;
         let mut b = Vec::new();
@@ -411,6 +444,16 @@ mod tests {
             })
             .unwrap();
         assert_eq!((page.len(), total), (1, 1), "search sees the effective genre");
+    }
+
+    #[test]
+    fn file_tokens() {
+        assert_eq!(file_token("d/A - B [dQw4w9WgXcQ].m4a"), Some("dQw4w9WgXcQ"));
+        assert_eq!(file_token("x [ab-_12].mp3"), Some("ab-_12"));
+        assert_eq!(file_token("x [short].mp3"), None);
+        assert_eq!(file_token("x [has space1].mp3"), None);
+        assert_eq!(file_token("x [abcdefg] tail.mp3"), None);
+        assert_eq!(file_token("[abcdefg]"), None, "no extension");
     }
 
     #[test]

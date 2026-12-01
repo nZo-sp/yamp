@@ -6,6 +6,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 
 use crate::TagExpr;
+use crate::meta::{FileState, MetaEdit};
 
 use crate::{Error, Result};
 
@@ -350,6 +351,71 @@ impl Library {
             return Err(Error::SongNotFound(id));
         }
         Ok(())
+    }
+
+    /// Applies a metadata edit. `written` = the file's new state if the edit was written
+    /// into the file ([`crate::write_meta`]): the file columns and size/mtime/hash are
+    /// updated (so the next scan sees the file unchanged) and the edited fields' overrides
+    /// are cleared. `None` = the file couldn't be written: the edit is stored as overrides.
+    /// `edit` must be [`MetaEdit::normalized`]. Returns the song with effective metadata.
+    pub fn apply_edit(
+        &self,
+        id: SongId,
+        edit: &MetaEdit,
+        written: Option<FileState>,
+    ) -> Result<Song> {
+        use rusqlite::types::Value;
+        self.ensure_song(id)?;
+        let text = |v: &str, clear_empty: bool| {
+            if clear_empty && v.is_empty() {
+                Value::Null
+            } else {
+                Value::Text(v.to_string())
+            }
+        };
+        let fields: [(&str, Option<(Value, Value)>); 5] = [
+            ("title", edit.title.as_deref().map(|v| (text(v, false), text(v, false)))),
+            ("artist", edit.artist.as_deref().map(|v| (text(v, true), text(v, false)))),
+            ("album", edit.album.as_deref().map(|v| (text(v, true), text(v, false)))),
+            (
+                "year",
+                edit.year.map(|y| {
+                    let file = if y == 0 { Value::Null } else { Value::Integer(y.into()) };
+                    (file, Value::Integer(y.into()))
+                }),
+            ),
+            ("genre", edit.genre.as_deref().map(|v| (text(v, true), text(v, false)))),
+        ];
+        let mut sets = Vec::new();
+        let mut args: Vec<Value> = Vec::new();
+        if let Some(fs) = written {
+            sets.push("size = ?, mtime = ?, hash = ?".to_string());
+            args.extend([
+                Value::Integer(fs.size as i64),
+                Value::Integer(fs.mtime_ms),
+                Value::Integer(fs.hash as i64),
+            ]);
+        }
+        for (col, v) in fields {
+            let Some((file_value, override_value)) = v else {
+                continue;
+            };
+            if written.is_some() {
+                sets.push(format!("{col} = ?, {col}_override = NULL"));
+                args.push(file_value);
+            } else {
+                sets.push(format!("{col}_override = ?"));
+                args.push(override_value);
+            }
+        }
+        if !sets.is_empty() {
+            args.push(Value::Integer(id.0));
+            self.conn.execute(
+                &format!("UPDATE songs SET {} WHERE id = ?", sets.join(", ")),
+                params_from_iter(args),
+            )?;
+        }
+        self.song(id)
     }
 
     pub fn set_missing(&self, id: SongId, missing: bool) -> Result<()> {

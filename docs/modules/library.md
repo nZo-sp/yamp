@@ -9,6 +9,7 @@ expressions.
 - `crates/yamp-library/src/db.rs`: schema + migrations, `Library` with song/tag/lyrics queries.
 - `crates/yamp-library/src/scan.rs`: `scan(&mut Library, root) -> ScanReport`, content hash.
 - `crates/yamp-library/src/tags.rs`: `TagExpr` parser and the matching queries.
+- `crates/yamp-library/src/meta.rs`: `MetaEdit`, `FileState`, `write_meta` (tag writing via lofty).
 - `crates/yamp-library/src/handle.rs`: `LibraryHandle`, async access to the library thread.
 
 ## Schema
@@ -32,6 +33,14 @@ expressions.
   `set_missing(id, bool)`, `song(id)`, `song_by_path(rel)`, `songs()`.
 - Tags: `tags(id)` (sorted), `set_tags(id, &[..])` (replace, atomic), `add_tag`, `remove_tag`,
   `all_tags()` → `(tag, count)`.
+- Edits: `apply_edit(id, &MetaEdit, written: Option<FileState>) -> Song`. With `Some`
+  (the edit was written into the file by `write_meta`), updates the file columns plus
+  size/mtime/hash, so the next scan sees the file unchanged, and clears the edited fields'
+  overrides. With `None` (file not writable), stores the edit as overrides.
+  `MetaEdit` fields: `None` = keep, `Some("")` / year `Some(0)` = clear; `normalized()`
+  trims and rejects an empty title or a year outside 0..=9999 (`Error::InvalidEdit`).
+- `write_meta(path, &MetaEdit) -> FileState`: sets/removes fields in the file's primary tag
+  (created if absent; other fields and tags kept). Failure → `Error::Meta`.
 - Lyrics: `lyrics(id)`, `set_lyrics(id, text, format)`; blank text deletes.
 - Types: `Song` (effective metadata incl. `year`, `genre`), `NewSong`, `SongId`, `Lyrics`, `LyricsFormat` (`as_str`/`parse`), `SongQuery`,
   `ScanReport` (`changed()`), `TagExpr` (`parse`/`FromStr`, `clauses()`, `Display`).
@@ -57,7 +66,9 @@ the canonical form. SQL: one `EXISTS (... tag IN (...))` per clause.
    targets, keyed by hash. Songs at or under a path the walk failed on (permission error,
    dangling symlink; no path → whole library) are left untouched, not flagged.
 3. New path whose hash matches a move target (oldest id first) → `moved` (row keeps id, tags,
-   lyrics). Otherwise → `added`.
+   lyrics). Else, if its file name ends in a `[token]` (6..=64 of `[A-Za-z0-9_-]`, e.g. a
+   video id) shared with a move target → also `moved` (covers re-tag + rename). Otherwise
+   → `added`.
 
 Hash: xxh3 over `size` (LE u64) + first MiB + last MiB (non-overlapping). Metadata (title, artist, album, genre, year from the tag date) comes from
 `lofty`; unreadable tags are not an error (title falls back to the file stem). Per-file
