@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/004-tui-polish.md
 depends_on: [docs/plans/archive/007-tui-workflow.md]
 ---
@@ -45,3 +45,14 @@ All of spec 004 (P1–P9), `yamp-tui` only.
   mouse off after quit, after `e` (editor) and back on after it.
 
 ## Review notes
+All of spec 004 (P1–P9) is implemented; checked by render/unit tests and by the user in a
+real terminal. Known limits:
+- The equalizer fills the right panel (24 columns) in the full layout, not ~16 (P4 says
+  "~16"); 12 columns in the compact layout.
+- Compact layout: no volume bar, so no volume clicks or wheel there; transport buttons and
+  the progress bar are clickable.
+- Mouse is ignored while the help, a modal or the quit prompt is shown (lists and modals
+  are out of scope).
+- Header tab click areas assume `Tabs`' default padding/divider.
+- No test drives the real terminal setup (mouse capture on/off, panic hook); verified
+  manually.
