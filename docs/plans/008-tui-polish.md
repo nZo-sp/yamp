@@ -1,0 +1,43 @@
+---
+status: active
+spec: docs/specs/004-tui-polish.md
+depends_on: [docs/plans/archive/007-tui-workflow.md]
+---
+# Plan 008: TUI polish
+
+## Scope
+All of spec 004 (P1–P9), `yamp-tui` only.
+
+## Files / modules touched
+- `crates/yamp-tui/src/app.rs`: frame tick branch in `run`, button flash state, mouse
+  event handling, mouse capture around the lyrics editor.
+- `crates/yamp-tui/src/lib.rs`: enable/disable mouse capture, panic hook.
+- `crates/yamp-tui/src/state.rs`: position estimate (last event position + `Instant`).
+- `crates/yamp-tui/src/views/now_playing.rs`: player box layout, buttons, LED volume,
+  equalizer, pulse, marquee, progress bar; hit areas kept in `Cell`s.
+- `crates/yamp-tui/src/views/mod.rs`: `popup` shadow, rounded blocks helper, header `♪`,
+  tab hit areas.
+- `crates/yamp-tui/src/views/help.rs`: mention mouse in the help.
+- `docs/modules/tui.md`, `README.md`.
+
+## Tasks
+- [ ] 1. [M] Frame tick + smooth progress: `Store` keeps the instant of the last position
+  event and gives `position_now(now)` (playing: + elapsed, clamped; else as is); `App::run`
+  gets a ~100 ms tick branch, enabled only while Playing/Paused or a flash is pending;
+  thicker `━` gauge with a `●` knob. Tests for the estimate and the tick condition.
+- [ ] 2. [S] Rounded borders on all blocks (one helper) + popup shadow (dim the cells
+  right/below the popup, clipped to the frame). Buffer test for the shadow cells.
+- [ ] 3. [M] Animation: fake equalizer (deterministic from the frame clock; flat when
+  paused, hidden when stopped), pulsing `▶` / blinking `⏸`, `♪` on the Now playing tab,
+  marquee title. Tests for each state.
+- [ ] 4. [M] Transport button row + LED volume bar (20 segments, green → yellow → red),
+  player box grows by one row; key press flash (~150 ms) for the matching button, loop
+  button lit while on. Check emoji width in the terminal, fall back to narrow symbols if
+  needed. Render tests.
+- [ ] 5. [M] Mouse: capture on in `lib.rs` (off on exit, around the editor, in a panic
+  hook); hit areas recorded during draw; click on button / volume segment / `−` `+` /
+  progress bar / header tab, wheel over the volume bar. Tests for hit mapping → command.
+- [ ] 6. [S] Docs: `tui.md` (tick, mouse, gotchas), help + README mention mouse; manual
+  check in a real terminal.
+
+## Review notes

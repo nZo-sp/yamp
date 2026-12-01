@@ -98,7 +98,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-No active plan. Plans 001–007 are `done` (archived).
+Active plan: `docs/plans/008-tui-polish.md`. Plans 001–007 are `done` (archived).
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -109,6 +109,8 @@ doc is deleted.
 | `docs/specs/001-yamp-v1.md` | Any work on v1: architecture, decisions, API, queue behavior |
 | `docs/specs/002-single-binary.md` | Single `yamp` binary: auto/daemon/TUI modes, detection, quit prompt |
 | `docs/specs/003-metadata-and-tui.md` | Download metadata, song edit API, queue ops; TUI status bar, logs, queue selection, song modal, search modal |
+| `docs/specs/004-tui-polish.md` | TUI polish: transport buttons, LED volume, animation, popup shadow, mouse |
+| `docs/plans/008-tui-polish.md` | Active: TUI polish tasks |
 | `docs/plans/archive/007-tui-workflow.md` | Done: TUI status bar + key hints, Logs tab, queue selection, song modal + metadata form, search modal, jobs-only Download tab; review notes list known limits |
 | `docs/plans/archive/001-daemon-core.md` | Done: workspace, config, library/DB/scanner, audio engine, queue, player actor; review notes list known limits |
 | `docs/plans/archive/002-daemon-api.md` | Done: proto types, dispatcher, HTTP/WS server, agent index, settings; review notes list known limits |
