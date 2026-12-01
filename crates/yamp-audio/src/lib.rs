@@ -17,6 +17,7 @@ pub use engine::{Engine, EngineEvent, TrackInfo, volume_to_gain};
 pub use node::{AudioNode, Pipeline, StreamSpec};
 pub use output::{Output, OutputFactory};
 pub use resample::Converter;
+pub use spectrum::{BANDS, Spectrum};
 
 /// Audio errors.
 #[derive(Debug, thiserror::Error)]

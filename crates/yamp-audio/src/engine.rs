@@ -14,10 +14,13 @@ use std::time::{Duration, Instant};
 use rtrb::{Producer, RingBuffer};
 
 use crate::output::{CpalOutput, NullOutput, Shared, Sink};
+use crate::spectrum::Spectrum;
 use crate::{Converter, Decoder, Error, Output, OutputFactory, Pipeline, Result, StreamSpec};
 
 /// Ring buffer length.
 const RING_MS: u64 = 500;
+/// Spectrum tap capacity (mono samples, ~170 ms at 48 kHz).
+const TAP_CAPACITY: usize = 8192;
 /// Sleep while the ring is full.
 const REFILL_WAIT: Duration = Duration::from_millis(RING_MS / 4);
 /// Poll interval while waiting for the output to acknowledge a flush.
@@ -59,6 +62,7 @@ pub struct Engine {
     tx: Sender<Cmd>,
     shared: Arc<Shared>,
     output_spec: StreamSpec,
+    spectrum: Spectrum,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -79,12 +83,14 @@ impl Engine {
         let shared = Arc::new(Shared::new(volume_to_gain(volume)));
         let (tx, rx) = mpsc::channel();
         let (init_tx, init_rx) = mpsc::sync_channel(1);
+        let (tap, tap_rx) = RingBuffer::new(TAP_CAPACITY);
+        let spectrum = Spectrum::new(tap_rx, shared.clone());
         let thread_shared = shared.clone();
         let thread = std::thread::Builder::new()
             .name("yamp-audio".into())
             .spawn(move || {
                 let worker =
-                    Worker::start(factory, pipeline, thread_shared, rx, Box::new(on_event));
+                    Worker::start(factory, pipeline, thread_shared, tap, rx, Box::new(on_event));
                 match worker {
                     Ok(mut w) => {
                         let _ = init_tx.send(Ok(w.spec));
@@ -101,6 +107,7 @@ impl Engine {
             tx,
             shared,
             output_spec,
+            spectrum,
             thread: Some(thread),
         })
     }
@@ -166,6 +173,11 @@ impl Engine {
             .store(volume_to_gain(volume).to_bits(), Ordering::Relaxed);
     }
 
+    /// Handle for spectrum frames of what is being played (pre-volume).
+    pub fn spectrum(&self) -> Spectrum {
+        self.spectrum.clone()
+    }
+
     /// Position of what is being heard, in ms.
     pub fn position_ms(&self) -> u64 {
         self.shared.position_ms()
@@ -220,6 +232,7 @@ impl Worker {
         factory: OutputFactory,
         mut pipeline: Pipeline,
         shared: Arc<Shared>,
+        tap: Producer<f32>,
         rx: Receiver<Cmd>,
         on_event: Box<dyn FnMut(EngineEvent) + Send>,
     ) -> Result<Self> {
@@ -232,7 +245,7 @@ impl Worker {
             (u64::from(spec.sample_rate) * RING_MS / 1000) as usize * usize::from(spec.channels);
         let (producer, consumer) = RingBuffer::new(capacity);
         shared.rate.store(spec.sample_rate, Ordering::Relaxed);
-        output.start(Sink::new(consumer, shared.clone()))?;
+        output.start(Sink::new(consumer, tap, shared.clone()))?;
         pipeline.configure(spec);
         Ok(Self {
             rx,
@@ -535,6 +548,7 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spectrum::{BANDS, band_edge};
     use crate::testutil::write_wav;
     use std::sync::mpsc::Receiver;
 
@@ -630,6 +644,32 @@ mod tests {
         assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
         e.play().unwrap(); // nothing loaded: no-op
         assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+    }
+
+    #[test]
+    fn spectrum_frames_follow_playback() {
+        let dir = tempfile::tempdir().unwrap();
+        let (e, _rx) = engine();
+        let sp = e.spectrum();
+        let mut seen = 0;
+        assert!(sp.bands(&mut seen).is_none(), "nothing played yet");
+        e.load(&wav(&dir, "a.wav", 2_000), true).unwrap();
+        std::thread::sleep(Duration::from_millis(150));
+        let b = sp.bands(&mut seen).expect("frame while playing");
+        // The test tone is 440 Hz.
+        let k = (0..BANDS)
+            .find(|&i| band_edge(i) <= 440.0 && 440.0 < band_edge(i + 1))
+            .unwrap();
+        assert_eq!(b[k], *b.iter().max().unwrap(), "{b:?}");
+        assert!(b[k] > 100, "{b:?}");
+        e.pause().unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let _ = sp.bands(&mut seen);
+        assert!(sp.bands(&mut seen).is_none(), "no new audio while paused");
+        e.seek(0).unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        // The flush cleared the window: a frame now would be silence, and none is new.
+        assert!(sp.bands(&mut seen).is_none());
     }
 
     #[test]

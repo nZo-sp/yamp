@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::{Instant, Interval, MissedTickBehavior};
-use yamp_audio::{Engine, EngineEvent, StreamSpec};
+use yamp_audio::{Engine, EngineEvent, Spectrum, StreamSpec};
 use yamp_library::{LibraryHandle, SongId, TagExpr};
 
 use crate::{Effect, EnqueuePosition, FastRng, Queue, QueueError, Rng, Status};
@@ -133,6 +133,7 @@ enum Request {
 pub struct PlayerHandle {
     tx: mpsc::Sender<Request>,
     events: broadcast::Sender<Event>,
+    spectrum: Spectrum,
 }
 
 impl PlayerHandle {
@@ -158,6 +159,11 @@ impl PlayerHandle {
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.events.subscribe()
     }
+
+    /// Spectrum frames of what the engine plays (see [`Spectrum::bands`]).
+    pub fn spectrum(&self) -> &Spectrum {
+        &self.spectrum
+    }
 }
 
 /// Starts the engine and spawns the actor on the current tokio runtime.
@@ -170,6 +176,7 @@ pub fn spawn(config: PlayerConfig, library: LibraryHandle) -> yamp_audio::Result
         OutputKind::Cpal => Engine::with_cpal(config.volume, on_event)?,
         OutputKind::Null(spec) => Engine::with_null(spec, config.volume, on_event)?,
     };
+    let spectrum = engine.spectrum();
     let (tx, rx) = mpsc::channel(COMMAND_CAPACITY);
     let (events, _) = broadcast::channel(EVENT_CAPACITY);
     let mut ticker = tokio::time::interval(POSITION_TICK);
@@ -190,7 +197,11 @@ pub fn spawn(config: PlayerConfig, library: LibraryHandle) -> yamp_audio::Result
         track_errored: false,
     };
     tokio::spawn(actor.run(rx));
-    Ok(PlayerHandle { tx, events })
+    Ok(PlayerHandle {
+        tx,
+        events,
+        spectrum,
+    })
 }
 
 struct Actor {

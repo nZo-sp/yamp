@@ -2,7 +2,8 @@
 //!
 //! The engine thread pushes samples into an `rtrb` ring. An [`Output`] calls
 //! [`Sink::fill`] from its real-time context; the sink is the final node of the pipeline:
-//! it drains the ring, applies the atomic volume gain and counts played frames.
+//! it drains the ring, copies a mono mix to the spectrum tap, applies the atomic volume
+//! gain and counts played frames.
 
 mod cpal;
 mod null;
@@ -13,7 +14,7 @@ pub use self::null::NullOutput;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use rtrb::Consumer;
+use rtrb::{Consumer, Producer};
 
 use crate::{Result, StreamSpec};
 
@@ -84,16 +85,19 @@ impl Shared {
 /// Consumer end of the ring plus the final volume stage.
 pub struct Sink {
     consumer: Consumer<f32>,
+    /// Mono, pre-gain copy of what is played, for [`crate::Spectrum`]. Dropped when full.
+    tap: Producer<f32>,
     shared: Arc<Shared>,
     seen_epoch: u64,
     gain: f32,
 }
 
 impl Sink {
-    pub(crate) fn new(consumer: Consumer<f32>, shared: Arc<Shared>) -> Self {
+    pub(crate) fn new(consumer: Consumer<f32>, tap: Producer<f32>, shared: Arc<Shared>) -> Self {
         let gain = f32::from_bits(shared.gain.load(Ordering::Relaxed));
         Self {
             consumer,
+            tap,
             shared,
             seen_epoch: 0,
             gain,
@@ -119,6 +123,7 @@ impl Sink {
                 chunk.commit_all();
             }
             self.shared.frames_played.store(0, Ordering::Release);
+            let _ = self.tap.push(crate::spectrum::FLUSH_MARK);
             self.seen_epoch = epoch;
             self.shared.acked_epoch.store(epoch, Ordering::Release);
         }
@@ -135,6 +140,13 @@ impl Sink {
             chunk.commit_all();
         }
         out[n..].fill(0.0);
+
+        // Pre-gain mono copy for the analyzer (push is wait-free; drop what doesn't fit).
+        let room = self.tap.slots();
+        for frame in out[..n].chunks_exact(channels).take(room) {
+            let mono = frame.iter().sum::<f32>() / channels as f32;
+            let _ = self.tap.push(mono);
+        }
 
         // Linear ramp to the target gain over this buffer avoids zipper noise.
         let target = f32::from_bits(self.shared.gain.load(Ordering::Relaxed));
@@ -160,10 +172,37 @@ mod tests {
     use super::*;
 
     fn sink(cap: usize) -> (rtrb::Producer<f32>, Sink, Arc<Shared>) {
+        let (p, s, shared, _) = sink_tap(cap, 64);
+        (p, s, shared)
+    }
+
+    fn sink_tap(cap: usize, tap: usize) -> (Producer<f32>, Sink, Arc<Shared>, Consumer<f32>) {
         let (p, c) = rtrb::RingBuffer::new(cap);
+        let (tp, tc) = rtrb::RingBuffer::new(tap);
         let shared = Arc::new(Shared::new(1.0));
         shared.rate.store(1000, Ordering::Relaxed);
-        (p, Sink::new(c, shared.clone()), shared)
+        (p, Sink::new(c, tp, shared.clone()), shared, tc)
+    }
+
+    #[test]
+    fn tap_gets_pre_gain_mono_and_drops_overflow() {
+        let (mut p, mut s, shared, mut tap) = sink_tap(16, 3);
+        shared.gain.store(0.0f32.to_bits(), Ordering::Relaxed);
+        let mut out = [0.0; 8];
+        s.fill(&mut out, 2); // paused: nothing tapped
+        assert_eq!(tap.slots(), 0);
+        shared.flush_epoch.fetch_add(1, Ordering::AcqRel);
+        s.fill(&mut out, 2); // flush ack: one marker
+        assert!(tap.pop().unwrap().is_nan());
+        shared.playing.store(true, Ordering::Release);
+        for v in [1.0, 0.0, 0.5, 0.5, 0.2, 0.4, 0.9, 0.9] {
+            p.push(v).unwrap();
+        }
+        s.fill(&mut out, 2);
+        let got: Vec<f32> = std::iter::from_fn(|| tap.pop().ok()).collect();
+        assert_eq!(got.len(), 3);
+        assert!((got[0] - 0.5).abs() < 1e-6 && (got[1] - 0.5).abs() < 1e-6);
+        assert!((got[2] - 0.3).abs() < 1e-6, "{got:?}");
     }
 
     #[test]

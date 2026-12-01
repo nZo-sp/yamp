@@ -26,9 +26,10 @@ control, and the fallback for older daemons.
   Hann, `realfft`, 64 log bands 40 Hz–16 kHz, dB -70..0 → `u8`, bands above Nyquist 0,
   `clear()`); sample counter so callers can tell if new audio arrived. Tests: 1 kHz sine
   peaks in the right band, silence → all 0, band edges, Nyquist cut at low rates.
-- [ ] 2. [M] Sink tap: `Sink::fill` downmixes the pre-gain samples it reads to mono and
-  pushes them into a tap ring (rtrb, 8192; drop on full); a flush also bumps a tap epoch so
-  the analyzer clears its window. `Spectrum` handle (`Arc<Mutex<..>>` over the tap consumer +
+- [x] 2. [M] Sink tap: `Sink::fill` downmixes the pre-gain samples it reads to mono and
+  pushes them into a tap ring (rtrb, 8192; drop on full); on a flush ack the sink pushes a
+  NaN marker (`FLUSH_MARK`) where the analyzer clears its window (an epoch check raced:
+  it discarded post-flush audio too). `Spectrum` handle (`Arc<Mutex<..>>` over the tap consumer +
   `Analyzer`; `bands(&mut seen) -> Option<[u8; 64]>` = `None` if no new samples since
   `seen`). `Engine::spectrum()`, `PlayerHandle::spectrum()`. Tests with `NullOutput`:
   playing a sine yields frames, pause yields `None`, seek clears.

@@ -1,10 +1,14 @@
 //! Spectrum analysis for visualizers: a rolling mono window → Hann → real FFT → 64
 //! log-spaced bands (40 Hz–16 kHz), each a `u8` mapped from -70..0 dBFS.
 
-use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
+use rtrb::Consumer;
+
+use crate::output::Shared;
 
 /// Number of bands returned by [`Analyzer::bands`].
 pub const BANDS: usize = 64;
@@ -128,6 +132,63 @@ impl Analyzer {
             *o = level(amp);
         }
         out
+    }
+}
+
+/// Cloneable handle to the engine's spectrum tap (see [`crate::Engine::spectrum`]).
+/// Callers share one window; each keeps its own `seen` counter.
+#[derive(Clone)]
+pub struct Spectrum(Arc<Mutex<Tap>>);
+
+struct Tap {
+    rx: Consumer<f32>,
+    shared: Arc<Shared>,
+    analyzer: Analyzer,
+}
+
+/// Written into the tap by the sink when it acknowledges a flush (seek, stop, track
+/// change): the analyzer clears its window there, so old audio never mixes with new.
+pub(crate) const FLUSH_MARK: f32 = f32::NAN;
+
+impl Spectrum {
+    pub(crate) fn new(rx: Consumer<f32>, shared: Arc<Shared>) -> Self {
+        let rate = shared.rate.load(Ordering::Relaxed);
+        Self(Arc::new(Mutex::new(Tap {
+            rx,
+            shared,
+            analyzer: Analyzer::new(rate),
+        })))
+    }
+
+    /// Bands of the latest audio, or `None` if no samples arrived since the caller's last
+    /// frame (`seen` is updated). After a flush the window restarts from silence.
+    pub fn bands(&self, seen: &mut u64) -> Option<[u8; BANDS]> {
+        let mut tap = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let tap = &mut *tap;
+        let rate = tap.shared.rate.load(Ordering::Relaxed);
+        if rate != 0 && rate != tap.analyzer.rate() {
+            tap.analyzer.set_rate(rate);
+        }
+        if let Ok(chunk) = tap.rx.read_chunk(tap.rx.slots()) {
+            let (a, b) = chunk.as_slices();
+            for part in [a, b] {
+                for seg in part.split_inclusive(|s| s.is_nan()) {
+                    match seg.split_last() {
+                        Some((last, rest)) if last.is_nan() => {
+                            tap.analyzer.push(rest);
+                            tap.analyzer.clear();
+                        }
+                        _ => tap.analyzer.push(seg),
+                    }
+                }
+            }
+            chunk.commit_all();
+        }
+        if tap.analyzer.total() == *seen {
+            return None;
+        }
+        *seen = tap.analyzer.total();
+        Some(tap.analyzer.bands())
     }
 }
 
