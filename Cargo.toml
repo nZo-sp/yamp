@@ -8,6 +8,13 @@ edition = "2024"
 
 [workspace.dependencies]
 # Added as crates start using them (cargo warns on unused ones).
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+tokio = { version = "1", default-features = false }
+toml = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "ansi"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
