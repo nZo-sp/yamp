@@ -16,6 +16,7 @@ use crate::mouse::{self, Clicks, Hits, ListId, MouseAction};
 use crate::notice::{Level, Notice};
 use crate::state::{Conn, CurrentLyrics, Store};
 use crate::views::download::Downloads;
+use crate::views::finder::Finder;
 use crate::views::library::Library;
 use crate::views::logs::Logs;
 use crate::views::now_playing::{Button, QueueView};
@@ -92,6 +93,8 @@ pub enum Tag {
     LyricsSynced,
     /// `spectrum.subscribe`: an `unknown_method` reply marks the daemon as too old (S9).
     Spectrum,
+    /// A page of the finder's songs: (load generation, offset).
+    FinderPage(u64, usize),
 }
 
 /// What the mouse does to a list row (spec 009, M1/M2).
@@ -123,11 +126,12 @@ pub enum View {
 }
 
 /// A popup drawn over the view; it gets keys before the view. Each modal's state lives
-/// in an `App` field (`song`, `search`): there is only ever one of each.
+/// in an `App` field (`song`, `search`, `finder`): there is only ever one of each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modal {
     Song,
     Search,
+    Finder,
 }
 
 impl View {
@@ -164,6 +168,7 @@ pub struct App {
     pub library: Library,
     pub song: SongView,
     pub search: Search,
+    pub finder: Finder,
     pub downloads: Downloads,
     pub logs: Logs,
     pub queue_view: QueueView,
@@ -219,6 +224,7 @@ impl App {
             library: Library::default(),
             song: SongView::default(),
             search: Search::default(),
+            finder: Finder::default(),
             downloads: Downloads::default(),
             logs: Logs::default(),
             queue_view: QueueView::default(),
@@ -422,7 +428,8 @@ impl App {
             ListId::SearchLibrary => self.search.select(false, i),
             ListId::SearchRemote => self.search.select(true, i),
             ListId::SongTags => self.song.select_tag(i),
-            ListId::Logs | ListId::SongLyrics | ListId::Finder => false,
+            ListId::Finder => self.finder.select(i),
+            ListId::Logs | ListId::SongLyrics => false,
         }
     }
 
@@ -444,10 +451,16 @@ impl App {
             self.help = false;
             return true;
         }
+        // `Ctrl-P` opens or closes the finder from anywhere, even over a prompt (F1, F3).
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('p') {
+            self.toggle_finder();
+            return true;
+        }
         let modal = self.modals.last().copied();
         let action = match (modal, self.view) {
             (Some(Modal::Song), _) => self.song.on_key(key),
             (Some(Modal::Search), _) => self.search.on_key(key),
+            (Some(Modal::Finder), _) => self.finder.on_key(key),
             (None, View::NowPlaying) => self.queue_view.on_key(key, &self.store.queue),
             (None, View::Library) => self.library.on_key(key),
             (None, View::Download) => self.downloads.on_key(key, &self.store),
@@ -472,7 +485,8 @@ impl App {
                     (Some(Modal::Song), _) => self.fetch_song(),
                     (Some(Modal::Search), _) => self.find(),
                     (None, View::Library) => self.fetch_library(),
-                    (None, View::NowPlaying | View::Download | View::Logs) => {}
+                    (Some(Modal::Finder), _)
+                    | (None, View::NowPlaying | View::Download | View::Logs) => {}
                 }
                 true
             }
@@ -509,6 +523,20 @@ impl App {
                 self.notify(level, text);
                 true
             }
+            Action::Pick {
+                method,
+                info,
+                close,
+            } => {
+                self.command(method);
+                if let Some(text) = info {
+                    self.info(text);
+                }
+                if close {
+                    self.modals.pop();
+                }
+                true
+            }
         }
     }
 
@@ -542,11 +570,21 @@ impl App {
         self.spectrum_fps = SPECTRUM_RATES[i];
     }
 
-    /// Shows `id` in the song modal (opening it if needed).
+    /// Shows `id` in the song modal, on top (opening it if needed; one lower in the stack
+    /// moves up, as it shares the one song state).
     fn open_song(&mut self, id: yamp_proto::SongId) {
         self.song.open(id);
         if self.modals.last() != Some(&Modal::Song) {
+            self.modals.retain(|m| *m != Modal::Song);
             self.modals.push(Modal::Song);
+        }
+    }
+
+    /// `Ctrl-P`: closes the finder (and the popups above it) if open, else opens it on top.
+    fn toggle_finder(&mut self) {
+        match self.modals.iter().position(|m| *m == Modal::Finder) {
+            Some(i) => self.modals.truncate(i),
+            None => self.modals.push(Modal::Finder),
         }
     }
 
@@ -602,6 +640,7 @@ impl App {
             match self.modals.last() {
                 Some(Modal::Song) => "Song",
                 Some(Modal::Search) => "Search",
+                Some(Modal::Finder) => "Finder",
                 None => self.view.title(),
             }
         }
@@ -613,7 +652,10 @@ impl App {
         match (self.modals.last(), self.view) {
             (Some(Modal::Song), _) => self.song.has_focus(),
             (Some(Modal::Search), _) => self.search.has_focus(),
-            (None, View::NowPlaying | View::Download | View::Logs) => false,
+            // The finder takes every key itself, so nothing falls through anyway.
+            (Some(Modal::Finder), _) | (None, View::NowPlaying | View::Download | View::Logs) => {
+                false
+            }
             (None, View::Library) => self.library.has_focus(),
         }
     }
@@ -654,6 +696,15 @@ impl App {
             && self.song.loaded_for != key
         {
             self.fetch_song();
+            dirty = true;
+        }
+        if self.modals.contains(&Modal::Finder)
+            && let Some(key) = key
+            && self.finder.loaded_for != Some(key)
+        {
+            let generation = self.finder.start_load(key);
+            self.client
+                .request(Finder::page_method(0), Tag::FinderPage(generation, 0));
             dirty = true;
         }
         if self.modals.contains(&Modal::Search) {
@@ -981,6 +1032,7 @@ impl App {
                 if let Event::SongUpdated(s) = &ev {
                     self.library.patch(s);
                     self.search.patch(s);
+                    self.finder.patch(s);
                     if self.song.id == Some(s.id) {
                         // Tags or lyrics changed: refetch the detail.
                         self.song.loaded_for = None;
@@ -1125,7 +1177,27 @@ impl App {
                 Err(e) => self.error(format!("spectrum: {}", e.message)),
                 Ok(_) => {}
             },
+            Tag::FinderPage(generation, offset) if generation == self.finder.generation => {
+                match reply.and_then(parse) {
+                    Ok(page) => {
+                        if let Some(next) = self.finder.add_page(offset, page) {
+                            self.client.request(
+                                Finder::page_method(next),
+                                Tag::FinderPage(generation, next),
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        self.finder.loading = false;
+                        // Disconnected: the reconnect loads again.
+                        if e.code != ErrorCode::Unavailable {
+                            self.error(format!("finder: {}", e.message));
+                        }
+                    }
+                }
+            }
             Tag::LibraryPage(_)
+            | Tag::FinderPage(..)
             | Tag::SongDetail(_)
             | Tag::FindLibrary(_)
             | Tag::FindRemote(_)
@@ -1936,6 +2008,119 @@ mod tests {
         // The search hits under it don't react.
         app.on_term(click(0, (r.len() - 3) as u16));
         assert_eq!(app.search.selected, 1);
+    }
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    fn titled(id: i64, title: &str) -> yamp_proto::Song {
+        yamp_proto::Song {
+            title: title.into(),
+            ..song(id)
+        }
+    }
+
+    fn finder_page(songs: Vec<yamp_proto::Song>, total: u64) -> Reply {
+        Ok(serde_json::to_value(yamp_proto::SongPage { songs, total }).unwrap())
+    }
+
+    #[tokio::test]
+    async fn finder_opens_anywhere_loads_pages_and_queues() {
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
+        // Over the search popup with its query focused: C-p still opens the finder.
+        app.on_key(key(KeyCode::Char('/')));
+        app.on_key(ctrl('p'));
+        assert_eq!(app.modals, [Modal::Search, Modal::Finder]);
+        assert_eq!(app.hint_context(), "Finder");
+        // Opening it starts a load; pages chain until `total`.
+        assert!(app.sync_views());
+        let generation = app.finder.generation;
+        assert!(app.finder.loading);
+        assert!(!app.sync_views(), "no second load while fresh");
+        app.on_reply(
+            Tag::FinderPage(generation - 1, 0),
+            finder_page(vec![titled(9, "stale")], 1),
+        );
+        assert!(app.finder.songs.is_empty(), "stale page dropped");
+        app.on_reply(
+            Tag::FinderPage(generation, 0),
+            finder_page(vec![titled(1, "Alpha"), titled(2, "Beta")], 3),
+        );
+        assert!(app.finder.loading);
+        app.on_reply(
+            Tag::FinderPage(generation, 2),
+            finder_page(vec![titled(3, "Gamma")], 3),
+        );
+        assert!(!app.finder.loading);
+        let r = rows(&render(&app, 100, 30));
+        assert!(r.iter().any(|l| l.contains("3/3")), "count shown");
+        // Letters go to the query, not the global keymap.
+        for c in "gam".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        assert_eq!(app.finder.query, "gam");
+        assert_eq!(app.finder.song().map(|s| s.id), Some(3));
+        assert_eq!(app.modals.len(), 2, "`/` etc. didn't fire");
+        // Tab adds next and keeps it open.
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.modals.last(), Some(&Modal::Finder));
+        assert_eq!(app.notice.as_ref().unwrap().text, "added \"Gamma\" next");
+        // C-o: the song popup on top; Esc back to the finder.
+        app.on_key(ctrl('o'));
+        assert_eq!(app.modals, [Modal::Search, Modal::Finder, Modal::Song]);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.modals.last(), Some(&Modal::Finder));
+        // Enter plays and closes.
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.modals, [Modal::Search]);
+        assert!(
+            app.logs
+                .texts()
+                .contains(&"queue: add 1 song(s) to play now")
+        );
+        // C-p with the song popup over the finder closes both; again reopens instantly.
+        app.on_key(ctrl('p'));
+        app.on_key(ctrl('o'));
+        app.on_key(ctrl('p'));
+        assert_eq!(app.modals, [Modal::Search]);
+        app.on_key(ctrl('p'));
+        assert!(!app.sync_views(), "songs kept while fresh");
+        assert_eq!(app.finder.songs.len(), 3);
+        // A library change reloads.
+        app.store.apply(Event::LibraryChanged {});
+        assert!(app.sync_views());
+        assert!(app.finder.generation > generation);
+        // Esc closes.
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.modals, [Modal::Search]);
+    }
+
+    #[tokio::test]
+    async fn finder_rows_take_clicks() {
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
+        app.on_key(ctrl('p'));
+        app.sync_views();
+        let generation = app.finder.generation;
+        app.on_reply(
+            Tag::FinderPage(generation, 0),
+            finder_page(vec![titled(1, "Alpha"), titled(2, "Beta")], 2),
+        );
+        let r = rows(&render(&app, 100, 30));
+        let (y, l) = row_with(&r, "Beta").unwrap();
+        app.on_term(click(col(l, "Beta"), y as u16));
+        assert_eq!(app.finder.selected, 1);
+        app.on_term(wheel(false, col(l, "Beta"), y as u16));
+        assert_eq!(app.finder.selected, 0);
+        app.on_term(click(col(l, "Beta"), y as u16));
+        app.on_term(click(col(l, "Beta"), y as u16));
+        assert!(
+            app.modals.is_empty(),
+            "double-click = Enter: play and close"
+        );
+        assert!(app.logs.texts().iter().any(|t| t.starts_with("queue: add")));
     }
 
     fn page(songs: Vec<yamp_proto::Song>) -> Reply {

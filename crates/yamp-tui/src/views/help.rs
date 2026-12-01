@@ -113,6 +113,17 @@ pub const KEYMAP: &[Section] = &[
         ],
     ),
     (
+        "Finder",
+        &[
+            ("type", "filter (fzf syntax: ^ $ ' !)", None),
+            ("↑↓  C-k C-j", "move", None),
+            ("⏎", "play now and close", Some("play")),
+            ("Tab  C-e", "add next / at the end", Some("next/end")),
+            ("C-o", "song details", Some("info")),
+            ("Esc  C-p", "close", Some("close")),
+        ],
+    ),
+    (
         "Download",
         &[
             ("↑↓ jk  g G", "move", None),
@@ -250,7 +261,7 @@ mod tests {
 
     #[test]
     fn every_view_has_hints_that_fit() {
-        let modals = ["Song", "Song form", "Search"];
+        let modals = ["Song", "Song form", "Search", "Finder"];
         for title in crate::app::View::ALL
             .iter()
             .map(|v| v.title())
