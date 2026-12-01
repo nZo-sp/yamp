@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, TableState};
+use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState};
 use yamp_proto::{EnqueuePosition, Method, Song, SongPage};
 
 use super::input::{Prompt, PromptKey};
@@ -252,7 +252,7 @@ impl Library {
     }
 
     fn draw_list(&self, f: &mut Frame, area: Rect) {
-        let block = Block::bordered().title(" Library ");
+        let block = super::block().title(" Library ");
         if self.page.songs.is_empty() {
             let msg = if self.loading { "" } else { " no songs match" };
             f.render_widget(Paragraph::new(msg).dim().block(block), area);

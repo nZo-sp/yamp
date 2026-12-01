@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, TableState};
+use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState};
 use yamp_proto::{DownloadJob, DownloadState, EnqueuePosition, Method, SongId};
 
 use super::{Action, fmt_ms};
@@ -76,7 +76,7 @@ impl Downloads {
     }
 
     fn draw_jobs(&self, f: &mut Frame, area: Rect, store: &Store) {
-        let block = Block::bordered().title(" Downloads ");
+        let block = super::block().title(" Downloads ");
         if store.downloads.is_empty() {
             f.render_widget(
                 Paragraph::new(" no downloads (press / to search)")

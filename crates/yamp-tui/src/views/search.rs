@@ -288,7 +288,7 @@ impl Search {
     }
 
     fn block(&self, title: String, active: bool) -> Block<'static> {
-        let block = Block::bordered().title(title);
+        let block = super::block().title(title);
         if active {
             block.border_style(Style::new().fg(Color::Cyan))
         } else {

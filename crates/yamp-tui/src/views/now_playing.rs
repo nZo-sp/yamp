@@ -8,7 +8,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use yamp_proto::{Method, PlaybackState, Queue, Song};
 
 use super::{Action, fmt_ms};
@@ -81,7 +81,7 @@ fn draw_player(f: &mut Frame, area: Rect, app: &App) {
     let Some(status) = &app.store.status else {
         return;
     };
-    let block = Block::bordered().title(" Now playing ");
+    let block = super::block().title(" Now playing ");
     let inner = block.inner(area);
     f.render_widget(block, area);
     let [title, sub, gauge, info] = Layout::vertical([Constraint::Length(1); 4]).areas(inner);
@@ -160,7 +160,7 @@ fn artist_album(s: &Song) -> String {
 
 fn draw_queue(f: &mut Frame, area: Rect, app: &App) {
     let queue = &app.store.queue;
-    let block = Block::bordered().title(format!(" Queue ({}) ", queue.songs.len()));
+    let block = super::block().title(format!(" Queue ({}) ", queue.songs.len()));
     if queue.songs.is_empty() {
         let hint = Paragraph::new(" empty: space plays the whole library shuffled").dim();
         f.render_widget(hint.block(block), area);

@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{List, ListItem, ListState, Paragraph, Wrap};
 use yamp_proto::{EnqueuePosition, LyricsFormat, Method, SongDetail, SongId};
 
 use super::input::{Prompt, PromptKey};
@@ -245,7 +245,7 @@ impl SongView {
         }
         let [tags_area, lyrics_area] =
             Layout::horizontal([Constraint::Length(28), Constraint::Min(0)]).areas(body);
-        let tag_block = Block::bordered().title(format!(" Tags ({}) ", s.tags.len()));
+        let tag_block = super::block().title(format!(" Tags ({}) ", s.tags.len()));
         if s.tags.is_empty() {
             f.render_widget(
                 Paragraph::new(" none: t adds one").dim().block(tag_block),
@@ -279,7 +279,7 @@ impl SongView {
                 .scroll((self.scroll, 0))
         };
         f.render_widget(
-            lyrics.block(Block::bordered().title(lyrics_title)),
+            lyrics.block(super::block().title(lyrics_title)),
             lyrics_area,
         );
 

@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 
 /// One key binding: keys, what they do, and the short label shown in the status bar's
 /// hints (`None` = only in the `?` overlay).
@@ -211,10 +211,7 @@ pub fn draw(f: &mut Frame, area: Rect) {
     let [popup] = Layout::vertical([Constraint::Length(height)])
         .flex(Flex::Center)
         .areas(popup);
-    let block = Block::bordered().title(" Keys (any key closes) ");
-    let inner = block.inner(popup);
-    f.render_widget(Clear, popup);
-    f.render_widget(block, popup);
+    let inner = super::floating(f, popup, " Keys (any key closes) ");
     let areas = Layout::horizontal(columns.iter().map(|c| Constraint::Length(c.1))).split(inner);
     for ((lines, _), a) in columns.into_iter().zip(areas.iter()) {
         f.render_widget(Paragraph::new(lines), *a);

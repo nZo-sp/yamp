@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::Paragraph;
 use yamp_proto::{Method, Song, SongId};
 
 use super::input::{Prompt, PromptKey};
@@ -103,7 +103,7 @@ impl MetaForm {
     }
 
     pub fn draw(&self, f: &mut Frame, area: Rect) {
-        let block = Block::bordered().title(" Edit metadata ");
+        let block = super::block().title(" Edit metadata ");
         let inner = block.inner(area);
         let lines = self.fields.iter().enumerate().map(|(i, p)| {
             let label = Span::raw(format!(" {:<LABEL_WIDTH$}", p.label));

@@ -10,7 +10,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::Paragraph;
 
 use super::Action;
 use crate::notice::Level;
@@ -110,7 +110,7 @@ impl Logs {
         } else {
             " Log (UTC) "
         };
-        let block = Block::bordered().title(title);
+        let block = super::block().title(title);
         let inner = block.inner(area);
         f.render_widget(block, area);
         let rows = inner.height as usize;

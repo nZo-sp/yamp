@@ -25,7 +25,7 @@ All of spec 004 (P1–P9), `yamp-tui` only.
   event and gives `position_now(now)` (playing: + elapsed, clamped; else as is); `App::run`
   gets a ~100 ms tick branch, enabled only while Playing/Paused or a flash is pending;
   thicker `━` gauge with a `●` knob. Tests for the estimate and the tick condition.
-- [ ] 2. [S] Rounded borders on all blocks (one helper) + popup shadow (dim the cells
+- [x] 2. [S] Rounded borders on all blocks (one helper) + popup shadow (dim the cells
   right/below the popup, clipped to the frame). Buffer test for the shadow cells.
 - [ ] 3. [M] Animation: fake equalizer widget, any height (deterministic from the frame clock; flat when
   paused, hidden when stopped), pulsing `▶` / blinking `⏸`, `♪` on the Now playing tab,

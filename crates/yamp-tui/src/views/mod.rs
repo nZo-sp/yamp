@@ -12,10 +12,11 @@ pub mod search;
 pub mod song;
 
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph, Tabs};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Tabs};
 
 use yamp_proto::{Method, SongId};
 
@@ -79,15 +80,43 @@ pub fn draw(f: &mut Frame, app: &App) {
     }
 }
 
-/// Clears a box over `area` (2-cell margin left/right, 1 top/bottom), draws its border
-/// and returns the inside.
+/// A bordered block with rounded corners: the one border style of the TUI.
+pub fn block() -> Block<'static> {
+    Block::bordered().border_type(BorderType::Rounded)
+}
+
+/// Clears a box over `area` (2-cell margin left/right, 1 top/bottom), draws it as a
+/// floating box (see [`floating`]) and returns the inside.
 fn popup(f: &mut Frame, area: Rect, title: &str) -> Rect {
-    let r = area.inner(Margin::new(2, 1));
-    let block = Block::bordered().title(title.to_string());
+    floating(f, area.inner(Margin::new(2, 1)), title)
+}
+
+/// Draws a box over `r` that floats above the view: a shadow (see [`shadow`]), then the
+/// cleared box with an accent title. Returns the inside.
+fn floating(f: &mut Frame, r: Rect, title: &str) -> Rect {
+    shadow(f.buffer_mut(), r);
+    let block = block()
+        .title(title.to_string())
+        .title_style(Style::new().fg(Color::Cyan).bold());
     let inner = block.inner(r);
     f.render_widget(Clear, r);
     f.render_widget(block, r);
     inner
+}
+
+/// Shades the cells a shadow of `r` covers: 2 columns to the right (cells are tall) and
+/// 1 row below, offset by one row / two columns, clipped to the buffer. The text behind
+/// stays readable.
+fn shadow(buf: &mut Buffer, r: Rect) {
+    let style = Style::new()
+        .fg(Color::Indexed(242))
+        .bg(Color::Indexed(234))
+        .not_bold();
+    let right = Rect::new(r.right(), r.y + 1, 2, r.height.saturating_sub(1));
+    let below = Rect::new(r.x + 2, r.bottom(), r.width, 1);
+    for area in [right, below] {
+        buf.set_style(area.intersection(buf.area), style);
+    }
 }
 
 fn draw_header(f: &mut Frame, area: Rect, app: &App) {
@@ -149,12 +178,29 @@ pub fn fmt_ms(ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::fmt_ms;
+    use super::*;
 
     #[test]
     fn formats_durations() {
         assert_eq!(fmt_ms(0), "0:00");
         assert_eq!(fmt_ms(65_999), "1:05");
         assert_eq!(fmt_ms(3_725_000), "1:02:05");
+    }
+
+    #[test]
+    fn shadow_shades_right_and_below_clipped() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 10, 6));
+        shadow(&mut buf, Rect::new(1, 1, 6, 3));
+        let shaded = |x, y| buf[(x, y)].bg == Color::Indexed(234);
+        // Right: columns 7-8, rows 2-3 (not row 1, the offset).
+        assert!(!shaded(7, 1));
+        assert!(shaded(7, 2) && shaded(8, 3));
+        // Below: row 4, columns 3-8.
+        assert!(!shaded(2, 4));
+        assert!(shaded(3, 4) && shaded(8, 4));
+        // The box itself and the rest are untouched.
+        assert!(!shaded(4, 2) && !shaded(9, 2) && !shaded(3, 5));
+        // A box at the edge doesn't panic.
+        shadow(&mut buf, Rect::new(5, 3, 5, 3));
     }
 }
