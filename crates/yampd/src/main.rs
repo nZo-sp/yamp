@@ -107,7 +107,10 @@ async fn run(config: Config, paths: Paths, args: Args) -> Result<()> {
         }
     });
 
-    shutdown_signal().await;
+    tokio::select! {
+        _ = shutdown_signal() => {}
+        _ = daemon.shutdown_requested() => tracing::info!("shutdown requested over the API"),
+    }
     tracing::info!("shutting down");
     let _ = stop_server.send(());
     // Kills running yt-dlp processes and removes their partial files.

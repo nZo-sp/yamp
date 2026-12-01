@@ -113,6 +113,8 @@ fn all_methods() -> Vec<Method> {
             provider: "ytdlp".into(),
             id: "abc".into(),
         },
+        Method::DaemonInfo {},
+        Method::DaemonShutdown {},
     ]
 }
 

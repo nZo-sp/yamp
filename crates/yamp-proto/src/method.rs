@@ -128,6 +128,12 @@ pub enum Method {
     /// already queued or running).
     #[serde(rename = "downloads.add")]
     DownloadAdd { provider: String, id: String },
+    /// `GET /daemon`: name, version and pid of the daemon (used to detect it).
+    #[serde(rename = "daemon.info")]
+    DaemonInfo {},
+    /// `POST /daemon/shutdown`: replies `{}`, then the daemon shuts down gracefully.
+    #[serde(rename = "daemon.shutdown")]
+    DaemonShutdown {},
 }
 
 fn plain() -> LyricsFormat {
@@ -163,6 +169,8 @@ pub const METHOD_NAMES: &[&str] = &[
     "providers.search",
     "downloads.list",
     "downloads.add",
+    "daemon.info",
+    "daemon.shutdown",
 ];
 
 impl Method {

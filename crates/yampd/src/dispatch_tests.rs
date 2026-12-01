@@ -530,3 +530,17 @@ fn job_paths_are_library_relative() {
     j.path = Some(PathBuf::from("/elsewhere/a.m4a"));
     assert_eq!(job_dto(j, root).path.as_deref(), Some("/elsewhere/a.m4a"));
 }
+
+#[tokio::test]
+async fn daemon_info_and_shutdown() {
+    let f = fixture(&[]).await;
+    let info: proto::DaemonInfo = f.ok("daemon.info", Value::Null).await;
+    assert_eq!(info.name, proto::DAEMON_NAME);
+    assert_eq!(info.pid, std::process::id());
+    let waiter = tokio::time::timeout(Duration::from_secs(1), f.d.shutdown_requested());
+    assert_eq!(
+        f.call("daemon.shutdown", Value::Null).await.unwrap(),
+        json!({})
+    );
+    waiter.await.expect("shutdown notified");
+}

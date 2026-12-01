@@ -138,6 +138,18 @@ pub struct Settings {
     pub port: u16,
 }
 
+/// `daemon.info`: identifies a running daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DaemonInfo {
+    /// Always [`DAEMON_NAME`].
+    pub name: String,
+    pub version: String,
+    pub pid: u32,
+}
+
+/// `DaemonInfo::name` of a yamp daemon.
+pub const DAEMON_NAME: &str = "yamp";
+
 /// A download provider (`providers.list`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderInfo {

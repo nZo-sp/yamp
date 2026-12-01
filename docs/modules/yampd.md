@@ -22,7 +22,7 @@ dispatcher that every API call goes through.
    (see `api.md`), then run `Dispatcher::rescan` in the background.
 5. `--dev-play`: once the scan is done, send `Play` (whole library shuffled). Player events are logged at `debug`,
    errors at `warn` (`RUST_LOG=debug` to follow playback).
-6. On SIGINT/SIGTERM: stop accepting HTTP, cancel downloads (`ProviderManager::shutdown`), send `Stop` (2 s timeout), wait ≤ 1 s for open
+6. On SIGINT/SIGTERM or `daemon.shutdown`: stop accepting HTTP, cancel downloads (`ProviderManager::shutdown`), send `Stop` (2 s timeout), wait ≤ 1 s for open
    connections, save a changed volume (`flush`), exit.
 
 ## Dispatcher
@@ -55,6 +55,9 @@ manager at `Config::downloads_dir()`.
   `spawn_blocking`, so the library thread and the player stay responsive (WAL; other writers
   wait up to the 5 s busy timeout). Emits `library_changed` only if the scan changed something.
 - `status()`, `queue()`, `snapshot()` are public for the WS layer.
+- `daemon.info` → `DaemonInfo {name: "yamp", version, pid}`. `daemon.shutdown` replies `{}`
+  and fires the shutdown `Notify` 100 ms later; `shutdown_requested()` resolves on it (also
+  if it fired before the call).
 - Error mapping: `InvalidTag` → `invalid_params`, `SongNotFound` → `not_found`,
   `NoMatch` → `no_match`, `EmptyLibrary` → `empty_library`, closed services → `unavailable`.
 

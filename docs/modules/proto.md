@@ -9,7 +9,7 @@ yamp crates (the TUI links it without SQLite or audio).
 - `crates/yamp-proto/src/method.rs`: `Method`, `METHOD_NAMES`.
 - `crates/yamp-proto/src/dto.rs`: `Song`, `SongDetail`, `Lyrics(Format)`, `SongPage`,
   `TagCount`, `ScanReport`/`ScanError`, `PlaybackState`, `EnqueuePosition`, `Status`,
-  `Queue`, `Snapshot`, `Settings`, `ProviderInfo`, `RemoteTrack`, `DownloadJob`
+  `Queue`, `Snapshot`, `Settings`, `DaemonInfo` (+ `DAEMON_NAME = "yamp"`), `ProviderInfo`, `RemoteTrack`, `DownloadJob`
   (`DownloadState`, `DownloadProgress`); `SongId = i64`.
 - `crates/yamp-proto/src/event.rs`: `Event`.
 - `crates/yamp-proto/src/envelope.rs`: `Request`, `Response`/`Outcome`, `ServerMessage`.
@@ -23,7 +23,7 @@ yamp crates (the TUI links it without SQLite or audio).
   Unknown param fields are rejected.
 - Names mirror REST: `status`, `player.{play,pause,toggle,stop,next,prev,seek,volume,loop}`,
   `queue.{get,add,clear}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,tags,rescan}`,
-  `settings.{get,set}`, `providers.{list,search}`, `downloads.{list,add}`. Defaults: `queue.add` position `end`, `set_lyrics` format `plain`.
+  `settings.{get,set}`, `providers.{list,search}`, `downloads.{list,add}`, `daemon.{info,shutdown}`. Defaults: `queue.add` position `end`, `set_lyrics` format `plain`.
 - WS request `{"id", "method", "params"}` (`Request::parse` returns the error `Response`
   on failure, with the id when readable). Response `{"id", "result"}` or
   `{"id", "error": {"code", "message"}}`; `id` is `null` for unreadable requests.

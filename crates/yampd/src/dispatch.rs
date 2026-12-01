@@ -20,6 +20,8 @@ pub const DEFAULT_SEARCH: u32 = 10;
 pub const DEFAULT_PAGE: u32 = 100;
 pub const MAX_PAGE: u32 = 1000;
 const EVENT_CAPACITY: usize = 256;
+/// Delay between the `daemon.shutdown` reply and the shutdown itself.
+const SHUTDOWN_REPLY_GRACE: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// Cloneable handle to the daemon services.
 #[derive(Clone)]
@@ -35,6 +37,8 @@ struct Inner {
     events: broadcast::Sender<Push>,
     /// One scan at a time.
     scan_lock: tokio::sync::Mutex<()>,
+    /// Fired by `daemon.shutdown` (see [`Dispatcher::shutdown_requested`]).
+    shutdown: tokio::sync::Notify,
 }
 
 /// What subscribers receive.
@@ -69,6 +73,7 @@ impl Dispatcher {
             providers,
             events,
             scan_lock: tokio::sync::Mutex::new(()),
+            shutdown: tokio::sync::Notify::new(),
         }));
         tokio::spawn(download_bridge(downloads, Arc::downgrade(&this.0)));
         this
@@ -84,6 +89,11 @@ impl Dispatcher {
 
     pub fn providers(&self) -> &ProviderManager {
         &self.0.providers
+    }
+
+    /// Resolves once `daemon.shutdown` was called (also if it was called before this).
+    pub async fn shutdown_requested(&self) {
+        self.0.shutdown.notified().await;
     }
 
     /// All client events, player events included.
@@ -276,6 +286,20 @@ impl Dispatcher {
                     .download(&provider, &id)
                     .map_err(provider_err)?;
                 json(self.job_dto(job))
+            }
+            Method::DaemonInfo {} => json(proto::DaemonInfo {
+                name: proto::DAEMON_NAME.into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                pid: std::process::id(),
+            }),
+            Method::DaemonShutdown {} => {
+                // Give the reply a moment to reach the caller before the server stops.
+                let this = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(SHUTDOWN_REPLY_GRACE).await;
+                    this.0.shutdown.notify_one();
+                });
+                Ok(serde_json::json!({}))
             }
         }
     }

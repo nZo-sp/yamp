@@ -350,6 +350,22 @@ pub static ROUTES: &[Route] = &[
     },
     Route {
         verb: Verb::Get,
+        path: "/daemon",
+        method: "daemon.info",
+        summary: "Daemon name (`yamp`), version and pid.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/daemon/shutdown",
+        method: "daemon.shutdown",
+        summary: "Stop the daemon (replies `{}`, then shuts down gracefully).",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Get,
         path: "/providers",
         method: "providers.list",
         summary: "Download providers and whether each can work (e.g. `yt-dlp` installed).",

@@ -412,3 +412,15 @@ async fn index_endpoints() {
     assert_eq!(v["openapi"], "3.0.3");
     assert_eq!(v["paths"]["/queue"]["delete"]["x-ws-method"], "queue.clear");
 }
+
+#[tokio::test]
+async fn daemon_routes() {
+    let a = app(&[]).await;
+    let v = a.ok("GET", "/daemon", Value::Null).await;
+    assert_eq!(v["name"], "yamp");
+    assert_eq!(v["pid"], std::process::id());
+    assert_eq!(
+        a.ok("POST", "/daemon/shutdown", Value::Null).await,
+        json!({})
+    );
+}
