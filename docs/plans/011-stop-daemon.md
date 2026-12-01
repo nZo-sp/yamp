@@ -19,6 +19,6 @@ depends_on: [docs/plans/archive/005-single-binary.md]
 - [x] 1. [M] `--stop`: parse (+ conflicts), `auto::stop` (probe, raw `POST /daemon/shutdown`,
   wait until gone), usage; tests for parse and stop against a fake server.
 - [x] 2. [M] TUI: attached quit prompt `[y/N]` (default keep), owned `[Y/n]` unchanged; tests.
-- [ ] 3. [S] Docs: yamp/tui modules, README.
+- [x] 3. [S] Docs: yamp/tui modules, README.
 
 ## Review notes

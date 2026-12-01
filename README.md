@@ -38,9 +38,11 @@ cargo install --path crates/yamp
 | `yamp` | Opens the TUI. If no daemon is running, starts one in the background first (log: `~/.local/state/yamp/daemon.log`). |
 | `yamp --daemon [--dev-play]` | Runs only the daemon, in the foreground (logs to stdout). |
 | `yamp --addr HOST:PORT` | Runs only the TUI, connected to `HOST:PORT`. Never starts a daemon. |
+| `yamp --stop [--addr HOST:PORT]` | Stops the running daemon (default address: the config's) and waits until it's gone. |
 
 A daemon started by `yamp` keeps running after you close the terminal. To stop it:
-quit the TUI that started it and answer `Y` (the default) to `Stop the daemon too?`, or
+`yamp --stop`, or answer `y` to `Stop the daemon too?` when quitting a TUI (the default
+is yes in the TUI that started the daemon, no in others), or
 `curl -X POST localhost:7373/daemon/shutdown`.
 
 ## Run the daemon
@@ -90,9 +92,9 @@ yamp                                   # attach, or start a daemon and attach
 yamp --addr 127.0.0.1:7373             # attach only
 ```
 Plain `yamp` uses the address from the config file. The TUI reconnects by itself if the
-daemon restarts. Quitting it (`q`) leaves the music playing, unless this `yamp` started the
-daemon: then it asks `Stop the daemon too? [Y/n]` (`Enter`/`y` stop, `n` keep playing,
-`Esc` don't quit).
+daemon restarts. Quitting it (`q`) asks `Stop the daemon too?` (`y` stop, `n` keep
+playing, `Esc` don't quit). `Enter` takes the default: stop (`[Y/n]`) if this `yamp`
+started the daemon, else keep playing (`[y/N]`).
 
 Views (`Tab` / `Shift-Tab`): **Now playing** (song, progress, queue: `Enter` jump, `d`
 remove, `J`/`K` move; timed lyrics roll beside the queue, or above it under 80 columns;

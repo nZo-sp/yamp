@@ -175,10 +175,12 @@ quit (see *Quit prompt*).
 - `owned_pid` is set only when the `yamp` binary started the daemon. On every connect the
   app sends `daemon.info` (`Tag::DaemonInfo`); `owns_daemon` = the pid matches. It is reset
   on connect and disconnect.
-- `q`/`Ctrl-C` with `owns_daemon` and connected → `Asking` (status bar: `Stop the daemon
-  too? [Y/n]`), else quit at once. While asking, the prompt takes every key: `Enter`/`y`
-  → `daemon.shutdown` (`Tag::Shutdown`), `Stopping`; `n` → quit; `Esc` → `Hidden`; a
-  second `Ctrl-C` quits leaving the daemon running.
+- `q`/`Ctrl-C` while connected → `Asking { owned: owns_daemon }` (status bar: `Stop the
+  daemon too? [Y/n]` if owned, `[y/N]` if not); disconnected → quit at once. While asking,
+  the prompt takes every key: `y` → `daemon.shutdown` (`Tag::Shutdown`), `Stopping`; `n`
+  → quit; `Enter` → stop if owned, else quit; `Esc` → `Hidden`; a second `Ctrl-C` quits
+  leaving the daemon running. `owned` is fixed when the prompt opens (a `daemon.info`
+  reply arriving later doesn't change the default).
 - `Stopping` quits on the reply (ok or error), on disconnect, or after 2 s
   (`stop_deadline`, a `select!` branch in `run`). A disconnect while `Asking` hides the
   prompt.
