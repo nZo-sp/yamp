@@ -38,7 +38,10 @@ All of spec 004 (P1–P9), `yamp-tui` only.
 - [x] 5. [M] Mouse: capture on in `lib.rs` (off on exit, around the editor, in a panic
   hook); hit areas recorded during draw; click on button / volume segment / `−` `+` /
   progress bar / header tab, wheel over the volume bar. Tests for hit mapping → command.
-- [ ] 6. [S] Docs: `tui.md` (tick, mouse, gotchas), help + README mention mouse; manual
-  check in a real terminal.
+- [x] 6. [S] Docs: `tui.md` (tick, mouse, gotchas), help (Mouse section) + README mention
+  mouse.
+- [ ] 7. [S] Manual check in a real terminal (by the user: no pty driver here): full and
+  compact layout, key flash, clicks on keys / volume / progress / tabs, wheel on VOL,
+  mouse off after quit, after `e` (editor) and back on after it.
 
 ## Review notes

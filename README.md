@@ -110,6 +110,12 @@ The status bar shows the last message (errors fade after 5 s) and the main keys 
 you are; `?` shows the full keymap. The most used keys work everywhere: `space`
 play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `/` search.
 
+The mouse works on the Now playing controls: click the transport keys, a volume segment or
+`−`/`+` (the wheel over the volume bar changes it too), the progress bar to seek, and the
+header tabs. Because the TUI captures the mouse, select text with `Shift`+drag. Terminals
+shorter than 24 rows (or narrower than 62 columns) get a compact player with one-line
+buttons.
+
 ## Downloads (yt-dlp)
 Requirements:
 - **`yt-dlp`** on `PATH`, needed for search and downloads. Without it the daemon still

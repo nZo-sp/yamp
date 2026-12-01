@@ -1,5 +1,6 @@
 //! Event loop and keymap. One `select!` merges terminal input and messages from the
-//! connection task; the screen is redrawn only after something changed (no idle ticks).
+//! connection task; the screen is redrawn after something changed, and every `FRAME`
+//! only while something animates (no timers while idle).
 
 use crossterm::event::{
     Event as TermEvent, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,

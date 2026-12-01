@@ -134,6 +134,17 @@ pub const KEYMAP: &[Section] = &[
             ("C-u  C-w", "clear / delete word", None),
         ],
     ),
+    (
+        "Mouse",
+        &[
+            ("click a key", "⏮ ⏹ ▶ ⏸ ⏭ ↻ in Now playing", None),
+            ("click  wheel", "on VOL: set the volume / ±5", None),
+            ("click − +", "volume ±5", None),
+            ("click the bar", "seek there", None),
+            ("click a tab", "switch view", None),
+            ("Shift+drag", "select text (terminal)", None),
+        ],
+    ),
 ];
 
 /// The status bar's key hints for `section`: its hinted bindings, then `? help`, as one

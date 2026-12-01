@@ -6,7 +6,12 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 
 ## Main files
 - `crates/yamp-tui/src/lib.rs`: `run(addr, owned_pid)`: current-thread tokio runtime,
-  `ratatui::init()`/`restore()`. `owned_pid` = pid of a daemon this process started.
+  `ratatui::init()`/`restore()`, mouse capture on/off (`set_mouse_capture`, also in a
+  panic hook chained before ratatui's). `owned_pid` = pid of a daemon this process started.
+- `crates/yamp-tui/src/mouse.rs`: `Hits` (click areas of the last frame, `RefCell`,
+  cleared at the start of `views::draw`, pushed by the views while drawing), `Hit`
+  (`Button`, `Volume`, `VolumeStep`, `Progress`, `Tab`) and `action(hits, status, ev)` →
+  `MouseAction` (pure, tested).
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror) and `Conn`.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (tab order: Now playing,
@@ -17,8 +22,14 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
   `Action` (what a view asks the app to do), header tabs, status bar, `fmt_ms`;
-  `now_playing.rs`: song, progress gauge, volume/loop, queue (playing entry `▶` + green,
-  `QueueView` cursor reversed; both combine on one row);
+  `now_playing.rs`: the player box and the queue (playing entry `▶` + green, `QueueView`
+  cursor reversed; both combine on one row). Full layout (11 rows): display window
+  (pulsing icon, marquee title, artist — album, `━●─` progress), right panel (2-row
+  equalizer, LED volume `VOL ■■□…` with `−`/`+` under the first/last segment), and a row
+  of tape-deck keys (`Button`: raised = bold border, pressed = lit face; ▶/⏸/↻ held by
+  the state, any key flashes pressed for `FLASH` after use). Compact layout (6 rows,
+  one-line buttons) when the main area is under 22 rows or 62 columns;
+  `anim.rs`: pure functions of the frame clock: equalizer, icon pulse/blink, marquee;
   `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
   prompt, lyrics format choice, metadata form);
@@ -44,9 +55,18 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - The daemon sends a `snapshot` on every connect, so `Store` needs no other resync.
   `Store::apply(Event)` updates status/queue/downloads; `library_rev` is bumped on
   `library_changed` so views know to refetch.
-- `App::run`: one `select!` over terminal input and the client channel; redraws only when
-  a handler returns "dirty" (no timers while idle). After each message `sync_views` starts
-  the fetches the visible view needs.
+- `App::run`: one `select!` over terminal input and the client channel; redraws when a
+  handler returns "dirty". A frame tick (`FRAME`, 100 ms) runs only while
+  `App::animating()`: Playing/Paused, or a key flash pending (`App.flash`); otherwise no
+  timers. `App.now` is set before each draw; animations use `anim_time()` (`now -
+  started`) and the progress uses `Store::position_now(now)` (last `position` event +
+  elapsed while playing, clamped to the duration). After each message `sync_views`
+  starts the fetches the visible view needs.
+- Mouse: `TermEvent::Mouse` → `App::on_mouse` → `mouse::action` over the last frame's
+  `Hits`; ignored while the help, a modal or the quit prompt is shown. A transport key
+  click = the same `press` (flash + command) as its key; ▶ only when not playing
+  (`player.toggle`), ⏸ only when playing (`player.pause`). Volume/seek go through the
+  same optimistic `change_volume` / `seek_to` as the keys.
 - Library page: fetched with `library.songs` (page size 100) when the view is shown and its
   `loaded_for` (library revision, connect count) is out of date, or when the filter/page
   changes. Replies carry a generation (`Tag::LibraryPage`); stale ones are dropped.
@@ -70,8 +90,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   daemon). A `download_failed` event is also shown in the status
   bar.
 - Lyrics editing: `e` sets a flag; the run loop drops the `EventStream` (so its reader
-  thread doesn't steal the editor's keys), calls `ratatui::restore()`, awaits the editor
-  (the WS task keeps running), then `resume_terminal` and a new `EventStream`. Unchanged
+  thread doesn't steal the editor's keys), turns mouse capture off, calls
+  `ratatui::restore()`, awaits the editor
+  (the WS task keeps running), then `resume_terminal` (which turns mouse capture back on) and a new `EventStream`. Unchanged
   text is ignored, blank text deletes the lyrics, otherwise the footer asks plain/lrc
   (preselected: lrc if a line starts with a `[mm:ss` time tag).
 
@@ -167,7 +188,11 @@ are dropped from the right when the message leaves too little room.
 - Volume and seek update `Store` optimistically before the request, so repeated keys add
   up; the daemon's event then confirms or corrects the value.
 - `ratatui::init()` installs a panic hook that restores the terminal; keep all terminal
-  setup through it (and `restore()` on normal exit).
+  setup through it (and `restore()` on normal exit). Mouse capture must be off on every
+  exit path (normal, editor, panic), or the shell gets mouse codes.
+- Click areas must be pushed where the thing is drawn, from the same `Rect`s; header tab
+  areas assume `Tabs`' default 1-cell padding and 1-cell divider.
+- Transport symbols (`⏮ ⏹ ⏸ ⏭`) may render wide in some fonts; key faces leave room.
 - `resume_terminal` builds a new `Terminal` instead of `Terminal::clear()`: `clear()`
   queries the cursor position, which timed out after the editor and killed the app.
 - Unknown server messages are skipped, so a newer daemon doesn't break the client.
