@@ -9,8 +9,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, TableState};
 use yamp_proto::{EnqueuePosition, Method, Song, SongPage};
 
-use super::fmt_ms;
 use super::input::{Prompt, PromptKey};
+use super::{Action, fmt_ms};
 
 pub const PAGE_SIZE: u32 = 100;
 
@@ -19,17 +19,6 @@ pub enum PromptKind {
     Search,
     Tags,
     PlayTags,
-}
-
-/// What the app must do after a key.
-#[derive(Debug, PartialEq)]
-pub enum Action {
-    Ignored,
-    Redraw,
-    /// The filter or page changed: fetch the page again.
-    Fetch,
-    /// Send a command (errors go to the status bar).
-    Command(Method),
 }
 
 #[derive(Debug)]
@@ -76,6 +65,13 @@ impl Library {
             tags: opt(&self.tags),
             limit: Some(PAGE_SIZE),
             offset: Some(self.offset),
+        }
+    }
+
+    /// Applies a `song_updated` event to the shown page.
+    pub fn patch(&mut self, song: &Song) {
+        if let Some(s) = self.page.songs.iter_mut().find(|s| s.id == song.id) {
+            *s = song.clone();
         }
     }
 
@@ -184,6 +180,11 @@ impl Library {
                 ));
             }
             KeyCode::Char('R') => return Action::Command(Method::Rescan {}),
+            KeyCode::Char('i') => {
+                return self
+                    .selected_song()
+                    .map_or(Action::Ignored, |s| Action::Open(s.id));
+            }
             KeyCode::Enter => {
                 return self
                     .selected_song()
@@ -217,7 +218,7 @@ impl Library {
             Some(p) => p.draw(f, footer),
             None => f.render_widget(
                 Line::from(
-                    " ⏎ play now · a add · A add next · / search · t tags · x clear · \
+                    " ⏎ play now · a add · A add next · i details · / search · t tags · x clear · \
                      P play tags · [ ] page · R rescan",
                 )
                 .dim(),

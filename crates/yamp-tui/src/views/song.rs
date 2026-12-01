@@ -1,0 +1,386 @@
+//! Song detail: metadata, tags (add/remove inline) and lyrics (edited in `$EDITOR`).
+
+use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Style, Stylize};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph, Wrap};
+use yamp_proto::{EnqueuePosition, LyricsFormat, Method, SongDetail, SongId};
+
+use super::input::{Prompt, PromptKey};
+use super::{Action, fmt_ms};
+
+/// Edited lyrics waiting for the plain/lrc choice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingLyrics {
+    pub id: SongId,
+    pub text: String,
+    /// Preselected format (`Enter`).
+    pub guess: LyricsFormat,
+}
+
+#[derive(Debug, Default)]
+pub struct SongView {
+    /// The song shown; `None` until one is opened.
+    pub id: Option<SongId>,
+    pub detail: Option<SongDetail>,
+    pub selected_tag: usize,
+    pub scroll: u16,
+    pub prompt: Option<Prompt<()>>,
+    pub pending: Option<PendingLyrics>,
+    pub generation: u64,
+    pub loading: bool,
+    /// What `detail` was fetched for (library revision, connect count); `None` forces a
+    /// fetch.
+    pub loaded_for: Option<(u64, u64)>,
+}
+
+impl SongView {
+    pub fn open(&mut self, id: SongId) {
+        if self.id != Some(id) {
+            *self = Self {
+                id: Some(id),
+                generation: self.generation,
+                ..Self::default()
+            };
+        }
+        self.loaded_for = None;
+    }
+
+    pub fn set_detail(&mut self, detail: SongDetail) {
+        self.selected_tag = self
+            .selected_tag
+            .min(detail.song.tags.len().saturating_sub(1));
+        self.detail = Some(detail);
+    }
+
+    pub fn has_focus(&self) -> bool {
+        self.prompt.is_some() || self.pending.is_some()
+    }
+
+    /// The lyrics to put in the editor, and the file extension to use.
+    pub fn lyrics_for_editing(&self) -> Option<(SongId, String, &'static str)> {
+        let d = self.detail.as_ref()?;
+        Some(match &d.lyrics {
+            Some(l) if l.format == LyricsFormat::Lrc => (d.song.id, l.text.clone(), "lrc"),
+            Some(l) => (d.song.id, l.text.clone(), "txt"),
+            None => (d.song.id, String::new(), "txt"),
+        })
+    }
+
+    /// Called with the editor's result. Returns the command to send at once (no change, or
+    /// blank text = delete), or `None` when the format must be chosen first.
+    pub fn edited(&mut self, id: SongId, text: String) -> Option<Option<Method>> {
+        let before = self
+            .detail
+            .as_ref()
+            .and_then(|d| d.lyrics.as_ref())
+            .map(|l| l.text.as_str());
+        if before.unwrap_or("").trim_end() == text.trim_end() {
+            return Some(None);
+        }
+        if text.trim().is_empty() {
+            return Some(Some(Method::SetLyrics {
+                id,
+                text: String::new(),
+                format: LyricsFormat::Plain,
+            }));
+        }
+        let guess = if looks_like_lrc(&text) {
+            LyricsFormat::Lrc
+        } else {
+            LyricsFormat::Plain
+        };
+        self.pending = Some(PendingLyrics { id, text, guess });
+        None
+    }
+
+    pub fn on_key(&mut self, key: KeyEvent) -> Action {
+        if let Some(p) = &self.pending {
+            let format = match key.code {
+                KeyCode::Char('p') => LyricsFormat::Plain,
+                KeyCode::Char('l') => LyricsFormat::Lrc,
+                KeyCode::Enter => p.guess,
+                KeyCode::Esc => {
+                    self.pending = None;
+                    return Action::Redraw;
+                }
+                _ => return Action::Redraw,
+            };
+            let p = self.pending.take().expect("checked above");
+            return Action::Command(Method::SetLyrics {
+                id: p.id,
+                text: p.text,
+                format,
+            });
+        }
+        if let Some(prompt) = &mut self.prompt {
+            return match prompt.on_key(key) {
+                PromptKey::Editing => Action::Redraw,
+                PromptKey::Cancel => {
+                    self.prompt = None;
+                    Action::Redraw
+                }
+                PromptKey::Submit => {
+                    let text = self.prompt.take().expect("checked above").text;
+                    match (self.id, text.trim()) {
+                        (Some(id), tag) if !tag.is_empty() => Action::Command(Method::AddTag {
+                            id,
+                            tag: tag.to_string(),
+                        }),
+                        _ => Action::Redraw,
+                    }
+                }
+            };
+        }
+        let Some(detail) = &self.detail else {
+            return Action::Ignored;
+        };
+        let id = detail.song.id;
+        let tags = &detail.song.tags;
+        match key.code {
+            KeyCode::Down | KeyCode::Char('j') if self.selected_tag + 1 < tags.len() => {
+                self.selected_tag += 1;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.selected_tag = self.selected_tag.saturating_sub(1);
+            }
+            KeyCode::PageDown | KeyCode::Char('J') => self.scroll = self.scroll.saturating_add(5),
+            KeyCode::PageUp | KeyCode::Char('K') => self.scroll = self.scroll.saturating_sub(5),
+            KeyCode::Char('t') => self.prompt = Some(Prompt::new((), "add tag", "")),
+            KeyCode::Char('d') | KeyCode::Delete => {
+                return tags.get(self.selected_tag).map_or(Action::Ignored, |tag| {
+                    Action::Command(Method::RemoveTag {
+                        id,
+                        tag: tag.clone(),
+                    })
+                });
+            }
+            KeyCode::Char('e') => return Action::EditLyrics,
+            KeyCode::Enter => {
+                return Action::Command(Method::QueueAdd {
+                    songs: Some(vec![id]),
+                    tags: None,
+                    position: EnqueuePosition::Now,
+                });
+            }
+            _ => return Action::Ignored,
+        }
+        Action::Redraw
+    }
+
+    pub fn draw(&self, f: &mut Frame, area: Rect) {
+        let Some(d) = &self.detail else {
+            let msg = if self.id.is_some() {
+                " loading…"
+            } else {
+                " no song open: press i on a song in the library (or in now playing)"
+            };
+            f.render_widget(Paragraph::new(msg).dim(), area);
+            return;
+        };
+        let [head, body, footer] = Layout::vertical([
+            Constraint::Length(4),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
+        .areas(area);
+        let s = &d.song;
+        let mut info = vec![s.artist.clone(), s.album.clone(), s.duration_ms.map(fmt_ms)]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if info.is_empty() {
+            info = "unknown artist".into();
+        }
+        let mut title = vec![Span::raw(format!(" {}", s.title)).bold()];
+        if s.missing {
+            title.push(Span::styled("  (missing)", Style::new().fg(Color::Red)));
+        }
+        let head_lines = vec![
+            Line::from(title),
+            Line::from(format!(" {info}")),
+            Line::from(format!(" {}", s.path)).dim(),
+        ];
+        f.render_widget(Paragraph::new(head_lines), head);
+
+        let [tags_area, lyrics_area] =
+            Layout::horizontal([Constraint::Length(28), Constraint::Min(0)]).areas(body);
+        let tag_block = Block::bordered().title(format!(" Tags ({}) ", s.tags.len()));
+        if s.tags.is_empty() {
+            f.render_widget(
+                Paragraph::new(" none: t adds one").dim().block(tag_block),
+                tags_area,
+            );
+        } else {
+            let items = s.tags.iter().map(|t| ListItem::new(format!(" {t}")));
+            let list = List::new(items)
+                .block(tag_block)
+                .style(Style::new().fg(Color::Cyan))
+                .highlight_style(Style::new().reversed());
+            let mut state = ListState::default().with_selected(Some(self.selected_tag));
+            f.render_stateful_widget(list, tags_area, &mut state);
+        }
+
+        let (lyrics_title, text) = match &d.lyrics {
+            Some(l) => {
+                let fmt = match l.format {
+                    LyricsFormat::Plain => "plain",
+                    LyricsFormat::Lrc => "lrc",
+                };
+                (format!(" Lyrics ({fmt}) "), l.text.as_str())
+            }
+            None => (" Lyrics ".to_string(), ""),
+        };
+        let lyrics = if text.is_empty() {
+            Paragraph::new(" none: e opens $EDITOR").dim()
+        } else {
+            Paragraph::new(text)
+                .wrap(Wrap { trim: false })
+                .scroll((self.scroll, 0))
+        };
+        f.render_widget(
+            lyrics.block(Block::bordered().title(lyrics_title)),
+            lyrics_area,
+        );
+
+        if let Some(p) = &self.pending {
+            let guess = match p.guess {
+                LyricsFormat::Plain => "plain",
+                LyricsFormat::Lrc => "lrc",
+            };
+            f.render_widget(
+                Line::from(format!(
+                    " save lyrics as: p plain · l lrc · enter {guess} · esc discard"
+                ))
+                .bold(),
+                footer,
+            );
+        } else if let Some(p) = &self.prompt {
+            p.draw(f, footer);
+        } else {
+            f.render_widget(
+                Line::from(
+                    " ⏎ play now · t add tag · d remove tag · ↑↓ select tag · \
+                     e edit lyrics · J/K scroll lyrics",
+                )
+                .dim(),
+                footer,
+            );
+        }
+    }
+}
+
+/// True if any line starts with an LRC time tag like `[01:23.45]`.
+fn looks_like_lrc(text: &str) -> bool {
+    text.lines().any(|l| {
+        let Some(rest) = l.trim_start().strip_prefix('[') else {
+            return false;
+        };
+        let Some((mm, rest)) = rest.split_once(':') else {
+            return false;
+        };
+        !mm.is_empty()
+            && mm.chars().all(|c| c.is_ascii_digit())
+            && rest.starts_with(|c: char| c.is_ascii_digit())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyModifiers;
+    use yamp_proto::{Lyrics, Song};
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn view(tags: &[&str], lyrics: Option<&str>) -> SongView {
+        let mut v = SongView::default();
+        v.open(7);
+        v.set_detail(SongDetail {
+            song: Song {
+                id: 7,
+                path: "a.mp3".into(),
+                title: "a".into(),
+                artist: None,
+                album: None,
+                duration_ms: None,
+                missing: false,
+                tags: tags.iter().map(|t| t.to_string()).collect(),
+            },
+            lyrics: lyrics.map(|t| Lyrics {
+                text: t.into(),
+                format: LyricsFormat::Plain,
+            }),
+        });
+        v
+    }
+
+    #[test]
+    fn detects_lrc() {
+        assert!(looks_like_lrc("[ar: x]\n[00:12.34] hello"));
+        assert!(!looks_like_lrc("[Chorus]\nla la"));
+        assert!(!looks_like_lrc("plain words"));
+    }
+
+    #[test]
+    fn add_and_remove_tags() {
+        let mut v = view(&["live", "rock"], None);
+        v.on_key(key(KeyCode::Char('t')));
+        for c in " Jazz ".chars() {
+            v.on_key(key(KeyCode::Char(c)));
+        }
+        assert_eq!(
+            v.on_key(key(KeyCode::Enter)),
+            Action::Command(Method::AddTag {
+                id: 7,
+                tag: "Jazz".into()
+            })
+        );
+        v.on_key(key(KeyCode::Down));
+        assert_eq!(
+            v.on_key(key(KeyCode::Char('d'))),
+            Action::Command(Method::RemoveTag {
+                id: 7,
+                tag: "rock".into()
+            })
+        );
+    }
+
+    #[test]
+    fn edited_lyrics_flow() {
+        let mut v = view(&[], Some("old"));
+        assert_eq!(v.on_key(key(KeyCode::Char('e'))), Action::EditLyrics);
+        // Unchanged (modulo trailing newline): nothing to send.
+        assert_eq!(v.edited(7, "old\n".into()), Some(None));
+        // Blank: delete at once.
+        assert!(matches!(
+            v.edited(7, " \n".into()),
+            Some(Some(Method::SetLyrics { ref text, .. })) if text.is_empty()
+        ));
+        // Changed: ask for the format, guessing lrc.
+        assert_eq!(v.edited(7, "[00:01.00] hi\n".into()), None);
+        assert!(v.has_focus());
+        assert_eq!(v.on_key(key(KeyCode::Char('x'))), Action::Redraw);
+        assert_eq!(
+            v.on_key(key(KeyCode::Enter)),
+            Action::Command(Method::SetLyrics {
+                id: 7,
+                text: "[00:01.00] hi\n".into(),
+                format: LyricsFormat::Lrc
+            })
+        );
+        assert_eq!(v.edited(7, "new words".into()), None);
+        assert!(matches!(
+            v.on_key(key(KeyCode::Char('l'))),
+            Action::Command(Method::SetLyrics {
+                format: LyricsFormat::Lrc,
+                ..
+            })
+        ));
+    }
+}

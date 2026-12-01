@@ -10,9 +10,26 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use yamp_proto::{ApiError, ErrorCode, Event, Method};
 
 use crate::client::{Client, ClientMsg, Reply};
+use crate::editor;
 use crate::state::{Conn, Store};
-use crate::views;
-use crate::views::library::{self, Library};
+use crate::views::library::Library;
+use crate::views::song::SongView;
+use crate::views::{self, Action};
+
+/// Takes the terminal back after `ratatui::restore()` (e.g. when the editor exits).
+/// A fresh `Terminal` forces a full redraw; unlike `Terminal::clear` it doesn't query the
+/// cursor position, which can time out right after a child program used the tty.
+fn resume_terminal(terminal: &mut DefaultTerminal) -> std::io::Result<()> {
+    use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, enable_raw_mode};
+    enable_raw_mode()?;
+    crossterm::execute!(
+        std::io::stdout(),
+        EnterAlternateScreen,
+        Clear(ClearType::All)
+    )?;
+    *terminal = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
+    Ok(())
+}
 
 /// Decodes a reply's result into its DTO.
 fn parse<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> Result<T, ApiError> {
@@ -27,6 +44,8 @@ pub enum Tag {
     Command(&'static str),
     /// A library page for this request generation.
     LibraryPage(u64),
+    /// The song view's detail for this request generation.
+    SongDetail(u64),
 }
 
 const VOLUME_STEP: u8 = 5;
@@ -37,15 +56,17 @@ const SEEK_STEP_MS: u64 = 5_000;
 pub enum View {
     NowPlaying,
     Library,
+    Song,
 }
 
 impl View {
-    pub const ALL: &[View] = &[View::NowPlaying, View::Library];
+    pub const ALL: &[View] = &[View::NowPlaying, View::Library, View::Song];
 
     pub fn title(self) -> &'static str {
         match self {
             View::NowPlaying => "Now playing",
             View::Library => "Library",
+            View::Song => "Song",
         }
     }
 
@@ -69,6 +90,9 @@ pub struct App {
     pub notice: Option<String>,
     pub view: View,
     pub library: Library,
+    pub song: SongView,
+    /// Set by `e` in the song view; the run loop hands the terminal to the editor.
+    edit_lyrics: bool,
     /// Number of successful connects; data fetched under an older count is refetched.
     connects: u64,
     quit: bool,
@@ -82,6 +106,8 @@ impl App {
             notice: None,
             view: View::NowPlaying,
             library: Library::default(),
+            song: SongView::default(),
+            edit_lyrics: false,
             connects: 0,
             quit: false,
         }
@@ -110,6 +136,15 @@ impl App {
                 },
             };
             dirty |= self.sync_views();
+            if std::mem::take(&mut self.edit_lyrics) {
+                // Stop the input reader so it doesn't steal the editor's keys.
+                drop(input);
+                ratatui::restore();
+                self.run_lyrics_editor().await;
+                resume_terminal(terminal)?;
+                input = EventStream::new();
+                dirty = true;
+            }
         }
         Ok(())
     }
@@ -129,20 +164,40 @@ impl App {
             return false;
         }
         let action = match self.view {
-            View::NowPlaying => library::Action::Ignored,
+            View::NowPlaying => match key.code {
+                KeyCode::Char('i') => self
+                    .store
+                    .current_song()
+                    .map_or(Action::Ignored, |s| Action::Open(s.id)),
+                _ => Action::Ignored,
+            },
             View::Library => self.library.on_key(key),
+            View::Song => self.song.on_key(key),
         };
         match action {
-            library::Action::Ignored if self.view_has_focus() => false,
-            library::Action::Ignored => self.global_key(key),
-            library::Action::Redraw => true,
-            library::Action::Fetch => {
-                self.fetch_library();
+            Action::Ignored if self.view_has_focus() => false,
+            Action::Ignored => self.global_key(key),
+            Action::Redraw => true,
+            Action::Fetch => {
+                match self.view {
+                    View::Library => self.fetch_library(),
+                    View::Song => self.fetch_song(),
+                    View::NowPlaying => {}
+                }
                 true
             }
-            library::Action::Command(m) => {
+            Action::Command(m) => {
                 self.command(m);
                 true
+            }
+            Action::Open(id) => {
+                self.song.open(id);
+                self.view = View::Song;
+                true
+            }
+            Action::EditLyrics => {
+                self.edit_lyrics = true;
+                false
             }
         }
     }
@@ -152,21 +207,51 @@ impl App {
         match self.view {
             View::NowPlaying => false,
             View::Library => self.library.has_focus(),
+            View::Song => self.song.has_focus(),
+        }
+    }
+
+    /// Hands the terminal to `$EDITOR` for the song view's lyrics, then sends the result
+    /// (or asks for the format first).
+    async fn run_lyrics_editor(&mut self) {
+        let Some((id, text, ext)) = self.song.lyrics_for_editing() else {
+            return;
+        };
+        match editor::edit(&text, ext).await {
+            Ok(new) => match self.song.edited(id, new) {
+                Some(Some(method)) => self.command(method),
+                Some(None) => self.notice = Some("lyrics unchanged".into()),
+                None => {}
+            },
+            Err(e) => self.notice = Some(format!("editor: {e:#}")),
         }
     }
 
     /// Starts fetches the current view needs (first show, library change, reconnect).
     /// Returns whether anything changed on screen.
     fn sync_views(&mut self) -> bool {
-        if self.store.conn != Conn::Connected || self.view != View::Library {
+        if self.store.conn != Conn::Connected {
             return false;
         }
-        let key = (self.store.library_rev, self.connects);
-        if self.library.loaded_for == Some(key) {
-            return false;
+        let key = Some((self.store.library_rev, self.connects));
+        match self.view {
+            View::Library if self.library.loaded_for != key => self.fetch_library(),
+            View::Song if self.song.id.is_some() && self.song.loaded_for != key => {
+                self.fetch_song();
+            }
+            _ => return false,
         }
-        self.fetch_library();
         true
+    }
+
+    fn fetch_song(&mut self) {
+        let Some(id) = self.song.id else { return };
+        let song = &mut self.song;
+        song.generation += 1;
+        song.loading = true;
+        song.loaded_for = Some((self.store.library_rev, self.connects));
+        self.client
+            .request(Method::Song { id }, Tag::SongDetail(song.generation));
     }
 
     fn fetch_library(&mut self) {
@@ -251,7 +336,16 @@ impl App {
                 self.store.conn = Conn::Disconnected { error, retry_in };
             }
             ClientMsg::Event(Event::Error { message }) => self.notice = Some(message),
-            ClientMsg::Event(ev) => self.store.apply(ev),
+            ClientMsg::Event(ev) => {
+                if let Event::SongUpdated(s) = &ev {
+                    self.library.patch(s);
+                    if self.song.id == Some(s.id) {
+                        // Tags or lyrics changed: refetch the detail.
+                        self.song.loaded_for = None;
+                    }
+                }
+                self.store.apply(ev);
+            }
             ClientMsg::Reply { tag, reply } => self.on_reply(tag, reply),
         }
         true
@@ -274,7 +368,17 @@ impl App {
                     }
                 }
             }
-            Tag::LibraryPage(_) => {}
+            Tag::SongDetail(generation) if generation == self.song.generation => {
+                self.song.loading = false;
+                match reply.and_then(parse) {
+                    Ok(detail) => self.song.set_detail(detail),
+                    Err(e) => {
+                        self.song.detail = None;
+                        self.notice = Some(format!("song: {}", e.message));
+                    }
+                }
+            }
+            Tag::LibraryPage(_) | Tag::SongDetail(_) => {}
         }
     }
 }

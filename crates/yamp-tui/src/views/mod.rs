@@ -3,6 +3,7 @@
 mod input;
 pub mod library;
 mod now_playing;
+pub mod song;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -10,8 +11,26 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Tabs};
 
+use yamp_proto::{Method, SongId};
+
 use crate::app::{App, View};
 use crate::state::Conn;
+
+/// What the app must do after a view handled a key.
+#[derive(Debug, PartialEq)]
+pub enum Action {
+    /// Not a view key: try the global keymap.
+    Ignored,
+    Redraw,
+    /// The view's data must be fetched again (filter or page changed).
+    Fetch,
+    /// Send a command (errors go to the status bar).
+    Command(Method),
+    /// Show this song in the song view.
+    Open(SongId),
+    /// Edit the song view's lyrics in `$EDITOR`.
+    EditLyrics,
+}
 
 pub fn draw(f: &mut Frame, app: &App) {
     let [header, main, bar] = Layout::vertical([
@@ -27,6 +46,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         match app.view {
             View::NowPlaying => now_playing::draw(f, main, app),
             View::Library => app.library.draw(f, main),
+            View::Song => app.song.draw(f, main),
         }
     }
     draw_status_bar(f, bar, app);

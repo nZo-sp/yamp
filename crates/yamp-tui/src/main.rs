@@ -2,6 +2,7 @@
 
 mod app;
 mod client;
+mod editor;
 mod state;
 mod views;
 

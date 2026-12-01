@@ -11,9 +11,13 @@ never starts it.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror) and `Conn`.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (tab order), `Tag` (what a
   reply is for).
-- `crates/yamp-tui/src/views/`: rendering. `mod.rs`: header tabs, status bar, `fmt_ms`;
+- `crates/yamp-tui/src/editor.rs`: `edit(text, ext)` runs `$VISUAL`/`$EDITOR` (default
+  `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
+- `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
+  `Action` (what a view asks the app to do), header tabs, status bar, `fmt_ms`;
   `now_playing.rs`: song, progress gauge, volume/loop, queue with the current entry marked;
   `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
+  `song.rs`: `SongView` (detail, tag selection, add-tag prompt, lyrics format choice);
   `input.rs`: `Prompt<K>`, the one-line text input.
 
 ## Data flow
@@ -33,6 +37,14 @@ never starts it.
 - Library page: fetched with `library.songs` (page size 100) when the view is shown and its
   `loaded_for` (library revision, connect count) is out of date, or when the filter/page
   changes. Replies carry a generation (`Tag::LibraryPage`); stale ones are dropped.
+- Song view: `library.song` fetched the same way (`Tag::SongDetail`), and again on a
+  `song_updated` for that id (tag/lyrics edits come back as events, not from replies).
+  `song_updated` also patches the shown library page.
+- Lyrics editing: `e` sets a flag; the run loop drops the `EventStream` (so its reader
+  thread doesn't steal the editor's keys), calls `ratatui::restore()`, awaits the editor
+  (the WS task keeps running), then `resume_terminal` and a new `EventStream`. Unchanged
+  text is ignored, blank text deletes the lyrics, otherwise the footer asks plain/lrc
+  (preselected: lrc if a line starts with a `[mm:ss` time tag).
 
 ## Keymap
 View keys are tried first; keys a view ignores fall through to the global map, unless a
@@ -45,7 +57,11 @@ Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←
 
 Library: `↑↓`/`jk`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue now, `a` end,
 `A` next, `/` search, `t` tag expression, `x` clear both, `P` play tags (replaces the
-queue), `R` rescan.
+queue), `i` song detail, `R` rescan.
+
+Now playing: `i` opens the current song. Song: `Enter` enqueue now, `t` add tag, `d`/`Del`
+remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `J`/`K` or `PgUp`/`PgDn`
+scroll lyrics.
 Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status
 bar, which also shows daemon `error` events. The next command clears it.
 
@@ -54,6 +70,8 @@ bar, which also shows daemon `error` events. The next command clears it.
   up; the daemon's event then confirms or corrects the value.
 - `ratatui::init()` installs a panic hook that restores the terminal; keep all terminal
   setup through it (and `restore()` on normal exit).
+- `resume_terminal` builds a new `Terminal` instead of `Terminal::clear()`: `clear()`
+  queries the cursor position, which timed out after the editor and killed the app.
 - Unknown server messages are skipped, so a newer daemon doesn't break the client.
 - While disconnected the last known state stays on screen; the status bar shows the
   connection state.
