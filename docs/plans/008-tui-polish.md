@@ -40,7 +40,7 @@ All of spec 004 (P1–P9), `yamp-tui` only.
   progress bar / header tab, wheel over the volume bar. Tests for hit mapping → command.
 - [x] 6. [S] Docs: `tui.md` (tick, mouse, gotchas), help (Mouse section) + README mention
   mouse.
-- [ ] 7. [S] Manual check in a real terminal (by the user: no pty driver here): full and
+- [x] 7. [S] Manual check in a real terminal (by the user: no pty driver here): full and
   compact layout, key flash, clicks on keys / volume / progress / tabs, wheel on VOL,
   mouse off after quit, after `e` (editor) and back on after it.
 
