@@ -27,13 +27,14 @@ All of spec 004 (P1–P9), `yamp-tui` only.
   thicker `━` gauge with a `●` knob. Tests for the estimate and the tick condition.
 - [ ] 2. [S] Rounded borders on all blocks (one helper) + popup shadow (dim the cells
   right/below the popup, clipped to the frame). Buffer test for the shadow cells.
-- [ ] 3. [M] Animation: fake equalizer (deterministic from the frame clock; flat when
+- [ ] 3. [M] Animation: fake equalizer widget, any height (deterministic from the frame clock; flat when
   paused, hidden when stopped), pulsing `▶` / blinking `⏸`, `♪` on the Now playing tab,
   marquee title. Tests for each state.
-- [ ] 4. [M] Transport button row + LED volume bar (20 segments, green → yellow → red),
-  player box grows by one row; key press flash (~150 ms) for the matching button, loop
-  button lit while on. Check emoji width in the terminal, fall back to narrow symbols if
-  needed. Render tests.
+- [ ] 4. [L] Boombox layout (P1b): display window (icon, title, artist, progress), 2-row
+  equalizer + LED volume panel on the right, tape-deck key row (rounded, raised/pressed
+  drawing, key letter in the bottom border; ▶/⏸/↻ held by state; ~150 ms flash on key
+  use); compact one-line keys under ~24 rows. Render tests for raised/pressed, held state,
+  compact fallback.
 - [ ] 5. [M] Mouse: capture on in `lib.rs` (off on exit, around the editor, in a panic
   hook); hit areas recorded during draw; click on button / volume segment / `−` `+` /
   progress bar / header tab, wheel over the volume bar. Tests for hit mapping → command.

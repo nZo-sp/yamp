@@ -19,10 +19,11 @@ help; popups have no depth; volume is a plain number.
 ## Decisions
 | # | Decision | Why |
 |---|---|---|
-| P1 | **Transport buttons** in the Now playing box: `⏮ p`, `⏯ space`, `⏹ s`, `⏭ n`, `🔁 L`, each showing its key. A button flashes (reversed) for ~150 ms when its key is pressed or it is clicked; `🔁 L` stays lit while loop is on. | User request. Visual feedback that a key was taken. |
-| P2 | **LED volume bar**: `− ■■■■■■■■■■■■■□□□□□□□ +  65%`, 20 segments of 5 %, lit segments coloured green → yellow → red towards 100 %. | User choice among ramp / fader / LED. |
-| P3 | **Mouse support** (mouse capture on). Click a transport button = its key; click a volume segment = set that volume, wheel over the bar = ±5, click `−`/`+` = ±5; click on the progress bar = seek there; click a header tab = switch view. Other mouse input is ignored. Terminal text selection then needs Shift+drag. | User accepted the selection trade-off. |
-| P4 | **Fake equalizer** next to the title (`▁▃▅▇…`, ~10 columns): animated while playing, flat bars while paused, hidden when stopped. Generated, not real audio. | User choice. Real levels would need the daemon to stream audio data. |
+| P1 | **Tape-deck transport keys** (3 rows tall, rounded corners), in a row under the display window: `⏮ p`, `⏹ s`, `▶ space`, `⏸ space`, `⏭ n`, `↻ L`; the key letter sits in the bottom border. A key is drawn *raised* (bold border) or *pressed* (lit face, dim border). ▶ stays pressed while playing, ⏸ while paused, `↻` while loop is on; any key flashes pressed for ~150 ms when its key is used or it is clicked (`space` flashes the key it switches to). Narrow symbols, no emoji. Terminals shorter than ~24 rows get one-line buttons instead. | User choice (mockup A keys, rounded). |
+| P1b | **Boombox layout** of the Now playing box (≈11 rows): left, a bordered *display window* with icon + title, artist — album and the progress bar; right, the 2-row equalizer (P4) above the volume panel (P2); keys row below. The queue gets the remaining height. | User choice (mockup C). |
+| P2 | **LED volume panel**: `VOL ■■■■■■■■■■■■■□□□□□□□` with `− 65% +` under it, 20 segments of 5 %, lit segments coloured green → yellow → red towards 100 %. | User choice among ramp / fader / LED. |
+| P3 | **Mouse support** (mouse capture on). Click a transport key = its command (▶ = `player.toggle` when not playing, ⏸ = `player.pause` when playing, else nothing); click a volume segment = set that volume, wheel over the bar = ±5, click `−`/`+` = ±5; click on the progress bar = seek there; click a header tab = switch view. Other mouse input is ignored. Terminal text selection then needs Shift+drag. | User accepted the selection trade-off. |
+| P4 | **Fake equalizer**, 2 rows tall × ~16 columns, right of the display window (the "speaker grille"): animated while playing, flat bars while paused, hidden when stopped. Generated, not real audio. | User choice. Real levels would need the daemon to stream audio data. |
 | P5 | **Pulsing play icon**: `▶` alternates bright/dim while playing; `⏸` blinks while paused. The Now playing tab title gets a `♪` while playing. | Proposal accepted. |
 | P6 | **Smooth progress**: between `position` events (every 500 ms) the TUI estimates the position from the local clock (last event position + elapsed time while playing, clamped to the duration); each event resets it. Thicker bar `━` with a `●` knob. | Proposal accepted. |
 | P7 | **Scrolling title**: a title wider than its space scrolls sideways (marquee) while playing; otherwise it is cut with `…`. | Proposal accepted. |
@@ -36,8 +37,8 @@ help; popups have no depth; volume is a plain number.
 - Keys keep working exactly as today; buttons are another way to send the same commands.
 
 ## Risks
-- Emoji width (`🔁`, `⏯`) varies across terminals and fonts; if it breaks alignment, use
-  narrow symbols (`↻`, `⏯︎`) instead (decide in the plan/task).
+- Some symbols (`⏮ ⏹ ⏸ ⏭`) may render wide in some fonts; key faces leave a spare cell.
+- The bigger player box leaves less room for the queue on short terminals (compact fallback).
 - Redrawing at 10 fps costs a little CPU while playing; ratatui only writes changed cells.
 
 ## Out of scope
