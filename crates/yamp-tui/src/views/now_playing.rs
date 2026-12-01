@@ -176,6 +176,10 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
             draw_full(f, inner, app, status);
         }
     }
+    if app.visualizer && !compact(area) {
+        draw_visualizer(f, queue, app);
+        return;
+    }
     let lyrics = app.store.lyrics.as_ref().filter(|_| !compact(area));
     let Some(lyrics) = lyrics else {
         draw_queue(f, queue, app);
@@ -188,6 +192,47 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     };
     draw_lyrics(f, lyrics_area, &lyrics.lrc, app.store.position_now(app.now));
     draw_queue(f, queue, app);
+}
+
+/// The big spectrum visualizer (S5) in place of lyrics and queue, with the rate control
+/// `◂ N fps ▸` on the top border (S6).
+fn draw_visualizer(f: &mut Frame, area: Rect, app: &App) {
+    let block = super::block().title(" Spectrum ");
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    if app.store.spectrum.unsupported {
+        let msg = Paragraph::new("spectrum not supported by this daemon")
+            .alignment(Alignment::Center)
+            .dim();
+        let [mid] = Layout::vertical([Constraint::Length(1)])
+            .flex(Flex::Center)
+            .areas(inner);
+        f.render_widget(msg, mid);
+        return;
+    }
+    // ` ◂ 10 fps ▸ `, right-aligned on the top border, before the corner.
+    let rate = format!(" ◂ {:>2} fps ▸ ", app.spectrum_fps);
+    let w = Span::raw(&rate).width() as u16;
+    let x = (area.x + area.width).saturating_sub(w + 1).max(area.x);
+    let r = Rect::new(x, area.y, w, 1).intersection(area);
+    f.render_widget(Line::from(rate).bold(), r);
+    // Each arrow with a cell of slack on both sides.
+    app.hits.push(
+        Rect::new(x, area.y, 3, 1).intersection(r),
+        Hit::SpectrumRate(-1),
+    );
+    app.hits.push(
+        Rect::new(x + w.saturating_sub(3), area.y, 3, 1).intersection(r),
+        Hit::SpectrumRate(1),
+    );
+    let state = app
+        .store
+        .status
+        .as_ref()
+        .map_or(PlaybackState::Stopped, |s| s.state);
+    let bands = app.store.spectrum.levels(app.now);
+    let lines = super::spectrum::visualizer(&bands, inner.width, inner.height, state);
+    f.render_widget(Paragraph::new(lines), inner);
 }
 
 /// The rolling lyrics (L9): the current line highlighted in the middle row. Before the

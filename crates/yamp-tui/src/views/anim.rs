@@ -34,17 +34,17 @@ pub fn equalizer(width: u16, height: u16, state: PlaybackState, t: Duration) -> 
             _ => 1,
         })
         .collect();
-    bars(&levels, height)
+    bars(&levels, height, eq_color)
 }
 
 /// Bars of `levels` (in eighths of a cell, at most `height * 8`), `height` rows, top row
-/// first, colored by [`eq_color`].
-pub fn bars(levels: &[u32], height: u16) -> Vec<Line<'static>> {
+/// first; `color(row, height)` colors each row.
+pub fn bars(levels: &[u32], height: u16, color: fn(u16, u16) -> Color) -> Vec<Line<'static>> {
     (0..height)
         .map(|row| {
             // Eighths already covered by the rows below this one.
             let below = u32::from(height - 1 - row) * 8;
-            let color = eq_color(row, height);
+            let color = color(row, height);
             let text: String = levels
                 .iter()
                 .map(|&l| EIGHTHS[l.saturating_sub(below).min(8) as usize])
@@ -55,7 +55,7 @@ pub fn bars(levels: &[u32], height: u16) -> Vec<Line<'static>> {
 }
 
 /// Bottom row green, the top of a tall equalizer yellow.
-fn eq_color(row: u16, height: u16) -> Color {
+pub fn eq_color(row: u16, height: u16) -> Color {
     if height > 1 && row == 0 {
         Color::Yellow
     } else {

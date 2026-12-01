@@ -190,6 +190,8 @@ pub struct App {
     pub spectrum_fps: u32,
     /// The last `spectrum.subscribe` sent: (fps, connect count).
     spectrum_sent: Option<(u32, u64)>,
+    /// `v`: the big spectrum visualizer replaces lyrics and queue (full layout only).
+    pub visualizer: bool,
 }
 
 impl App {
@@ -222,6 +224,7 @@ impl App {
             main_area: std::cell::Cell::default(),
             spectrum_fps: SPECTRUM_RATES[0],
             spectrum_sent: None,
+            visualizer: false,
         }
     }
 
@@ -347,6 +350,7 @@ impl App {
             MouseAction::ChangeVolume(d) => self.change_volume(d),
             MouseAction::Seek(ms) => self.seek_to(ms),
             MouseAction::Switch(v) => self.switch_view(v),
+            MouseAction::SpectrumRate(d) => self.step_spectrum_rate(d),
         }
         true
     }
@@ -377,6 +381,12 @@ impl App {
             (None, View::Library) => self.library.on_key(key),
             (None, View::Download) => self.downloads.on_key(key, &self.store),
             (None, View::Logs) => self.logs.on_key(key),
+        };
+        let action = match action {
+            Action::Ignored if modal.is_none() && self.view == View::NowPlaying => {
+                self.spectrum_key(key)
+            }
+            a => a,
         };
         match action {
             Action::Ignored if self.has_focus() => false,
@@ -423,6 +433,36 @@ impl App {
                 true
             }
         }
+    }
+
+    /// Now playing's spectrum keys, in the full layout only: `v` toggles the visualizer,
+    /// `r` cycles the rate (while a spectrum is shown, so not for an older daemon).
+    fn spectrum_key(&mut self, key: KeyEvent) -> Action {
+        if views::now_playing::compact(self.main_area.get()) {
+            return Action::Ignored;
+        }
+        match key.code {
+            KeyCode::Char('v') => self.visualizer = !self.visualizer,
+            KeyCode::Char('r') if !self.store.spectrum.unsupported => {
+                let i = SPECTRUM_RATES.iter().position(|&r| r == self.spectrum_fps);
+                let next = i.map_or(0, |i| (i + 1) % SPECTRUM_RATES.len());
+                self.spectrum_fps = SPECTRUM_RATES[next];
+            }
+            _ => return Action::Ignored,
+        }
+        Action::Redraw
+    }
+
+    /// `◂`/`▸`: one rate step down/up, stopping at the ends.
+    fn step_spectrum_rate(&mut self, delta: i8) {
+        let i = SPECTRUM_RATES
+            .iter()
+            .position(|&r| r == self.spectrum_fps)
+            .unwrap_or(0);
+        let i = i
+            .saturating_add_signed(isize::from(delta))
+            .min(SPECTRUM_RATES.len() - 1);
+        self.spectrum_fps = SPECTRUM_RATES[i];
     }
 
     /// Shows `id` in the song modal (opening it if needed).
@@ -1523,6 +1563,66 @@ mod tests {
             .find(needle)
             .unwrap_or_else(|| panic!("{needle} in {row}"));
         ratatui::text::Span::raw(&row[..byte]).width() as u16
+    }
+
+    #[tokio::test]
+    async fn visualizer_toggles_and_steps_its_rate() {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(S::Playing, false));
+        app.store.queue.songs = vec![song(1)];
+        app.now = app.started;
+        app.store.spectrum.push(&[255; 64], app.now);
+        let r = rows(&render(&app, 80, 24));
+        assert!(r[12].contains("Queue"), "{}", r[12]);
+
+        // `v`: the visualizer replaces the queue, full bars, rate on the border.
+        app.on_key(key(KeyCode::Char('v')));
+        let r = rows(&render(&app, 80, 24));
+        assert!(
+            r[12].contains("Spectrum") && r[12].contains("◂ 10 fps ▸"),
+            "{}",
+            r[12]
+        );
+        assert!(!r.iter().any(|l| l.contains("Queue")));
+        assert!(
+            r[13..22]
+                .iter()
+                .all(|l| l[l.find('█').unwrap()..].starts_with(&"█".repeat(78)))
+        );
+
+        // `r` cycles the rate up and wraps.
+        for want in [20, 30, 10] {
+            app.on_key(key(KeyCode::Char('r')));
+            assert_eq!(app.spectrum_fps, want);
+        }
+        // `◂`/`▸` step it, stopping at the ends.
+        let r = rows(&render(&app, 80, 24));
+        let (down, up) = (col(&r[12], "◂"), col(&r[12], "▸"));
+        app.on_term(click(down, 12));
+        assert_eq!(app.spectrum_fps, 10);
+        for want in [20, 30, 30] {
+            app.on_term(click(up, 12));
+            assert_eq!(app.spectrum_fps, want);
+        }
+
+        // An older daemon: a message, no rate control.
+        app.store.spectrum.unsupported = true;
+        let r = rows(&render(&app, 80, 24));
+        assert!(!r[12].contains("fps"), "{}", r[12]);
+        assert!(
+            r.iter()
+                .any(|l| l.contains("spectrum not supported by this daemon"))
+        );
+        app.on_key(key(KeyCode::Char('r')));
+        assert_eq!(app.spectrum_fps, 30);
+
+        // `v` again: back to the queue. In the compact layout `v` does nothing.
+        app.on_key(key(KeyCode::Char('v')));
+        assert!(!app.visualizer);
+        render(&app, 80, 20);
+        app.on_key(key(KeyCode::Char('v')));
+        assert!(!app.visualizer);
     }
 
     #[tokio::test]

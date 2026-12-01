@@ -42,6 +42,8 @@ pub const KEYMAP: &[Section] = &[
             ("d  Del", "remove it from the queue", Some("remove")),
             ("J  K", "move it down / up", Some("move")),
             ("i", "its song details", Some("info")),
+            ("v", "spectrum visualizer on / off", Some("visualizer")),
+            ("r", "spectrum rate 10 / 20 / 30 fps", None),
         ],
     ),
     (

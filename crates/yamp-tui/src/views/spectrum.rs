@@ -1,6 +1,7 @@
 //! The live spectrum (spec 006): the daemon's 64 bands grouped into screen columns, drawn
-//! as the small equalizer of the player box.
+//! as the small equalizer of the player box or the big visualizer.
 
+use ratatui::style::Color;
 use ratatui::text::Line;
 use yamp_proto::PlaybackState;
 
@@ -31,18 +32,49 @@ pub fn equalizer(
     height: u16,
     state: PlaybackState,
 ) -> Vec<Line<'static>> {
+    let levels = levels(bands, width, height, state);
+    levels.map_or_else(Vec::new, |l| anim::bars(&l, height, anim::eq_color))
+}
+
+/// The big visualizer's bars (S5): like [`equalizer`], full size, each row colored green →
+/// yellow → red by its height (like the LED volume).
+pub fn visualizer(
+    bands: &[u8],
+    width: u16,
+    height: u16,
+    state: PlaybackState,
+) -> Vec<Line<'static>> {
+    let levels = levels(bands, width, height, state);
+    levels.map_or_else(Vec::new, |l| anim::bars(&l, height, height_color))
+}
+
+/// Column heights in eighths: the bands while playing (at least a sliver), 1 while paused,
+/// `None` when stopped or with no room.
+fn levels(bands: &[u8], width: u16, height: u16, state: PlaybackState) -> Option<Vec<u32>> {
     if state == PlaybackState::Stopped || width == 0 || height == 0 {
-        return vec![];
+        return None;
     }
     let max = u32::from(height) * 8;
-    let levels: Vec<u32> = columns(bands, width)
+    let levels = columns(bands, width)
         .into_iter()
         .map(|v| match state {
             PlaybackState::Playing => ((u32::from(v) * max + 127) / 255).max(1),
             _ => 1,
         })
         .collect();
-    anim::bars(&levels, height)
+    Some(levels)
+}
+
+/// Rows up to 60 % of the height green, up to 80 % yellow, the rest red (the LED volume's
+/// 12/16/20 segments).
+fn height_color(row: u16, height: u16) -> Color {
+    // Rows from the bottom, this one included, over the height.
+    let top = u32::from(height - row) * 100 / u32::from(height.max(1));
+    match top {
+        0..=60 => Color::Green,
+        61..=80 => Color::Yellow,
+        _ => Color::Red,
+    }
 }
 
 #[cfg(test)]
@@ -77,5 +109,15 @@ mod tests {
         );
         assert_eq!(text(&equalizer(&bands, 4, 2, Paused)), ["    ", "▁▁▁▁"]);
         assert!(equalizer(&bands, 4, 2, Stopped).is_empty());
+    }
+
+    #[test]
+    fn visualizer_is_full_size_and_colored_by_height() {
+        let v = visualizer(&[255; 64], 3, 10, Playing);
+        assert_eq!(text(&v), vec!["███".to_string(); 10]);
+        let colors: Vec<_> = v.iter().map(|l| l.spans[0].style.fg).collect();
+        let (g, y, r) = (Some(Color::Green), Some(Color::Yellow), Some(Color::Red));
+        assert_eq!(colors, [r, r, y, y, g, g, g, g, g, g]);
+        assert!(visualizer(&[255; 64], 3, 10, Stopped).is_empty());
     }
 }

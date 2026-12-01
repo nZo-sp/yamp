@@ -23,6 +23,8 @@ pub enum Hit {
     Progress,
     /// A header tab.
     Tab(View),
+    /// `◂` (negative) / `▸` (positive) on the visualizer border: spectrum rate step.
+    SpectrumRate(i8),
 }
 
 /// The hit areas of the last frame. Views get `&App`, so this uses a `RefCell`.
@@ -62,6 +64,8 @@ pub enum MouseAction {
     ChangeVolume(i16),
     Seek(u64),
     Switch(View),
+    /// Step the spectrum rate down (negative) or up.
+    SpectrumRate(i8),
 }
 
 /// Volume change per wheel notch or `−`/`+` click.
@@ -104,6 +108,7 @@ fn click(area: Rect, hit: Hit, status: Option<&Status>, x: u16) -> Option<MouseA
             ))
         }
         Hit::Tab(v) => Some(MouseAction::Switch(v)),
+        Hit::SpectrumRate(d) => Some(MouseAction::SpectrumRate(d.signum())),
     }
 }
 
@@ -148,6 +153,8 @@ mod tests {
         hits.push(Rect::new(23, 6, 1, 1), Hit::VolumeStep(1));
         hits.push(Rect::new(1, 8, 10, 1), Hit::Progress);
         hits.push(Rect::new(0, 10, 5, 1), Hit::Tab(View::Logs));
+        hits.push(Rect::new(0, 12, 3, 1), Hit::SpectrumRate(-1));
+        hits.push(Rect::new(9, 12, 3, 1), Hit::SpectrumRate(1));
         let stopped = status(PlaybackState::Stopped);
         let playing = status(PlaybackState::Playing);
         let s = Some(&stopped);
@@ -188,6 +195,8 @@ mod tests {
         assert_eq!(action(&hits, s, left(10, 8)), Some(Seek(90_000)));
         assert_eq!(action(&hits, None, left(4, 8)), None);
         assert_eq!(action(&hits, s, left(3, 10)), Some(Switch(View::Logs)));
+        assert_eq!(action(&hits, s, left(1, 12)), Some(SpectrumRate(-1)));
+        assert_eq!(action(&hits, s, left(10, 12)), Some(SpectrumRate(1)));
         // Elsewhere, other buttons, or the wheel off the volume bar: nothing.
         assert_eq!(action(&hits, s, left(40, 40)), None);
         assert_eq!(

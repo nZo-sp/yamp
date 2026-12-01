@@ -51,7 +51,7 @@ control, and the fallback for older daemons.
 - [x] 6. [M] TUI small widget: the 2-row equalizer draws real bands (max per column group,
   `▁▂▃▄▅▆▇█`), flat when paused, hidden when stopped; fake animation when `unsupported`.
   Render tests.
-- [ ] 7. [M] TUI big visualizer: `v` toggles it in the full layout (replaces lyrics/queue),
+- [x] 7. [M] TUI big visualizer: `v` toggles it in the full layout (replaces lyrics/queue),
   full-size bars green → yellow → red, border `◂ N fps ▸`; `r` cycles the rate; mouse
   clicks on `◂`/`▸` step it (`Hits`); "spectrum not supported by this daemon" when
   `unsupported`. `KEYMAP` + hints. Render and mouse tests.
