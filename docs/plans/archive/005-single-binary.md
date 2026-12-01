@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/002-single-binary.md
 depends_on: [docs/plans/archive/002-daemon-api.md, docs/plans/archive/004-tui.md]
 ---
@@ -25,3 +25,16 @@ Merge daemon and TUI into one `yamp` executable with auto / `--daemon` / `--addr
 - [x] 5. [S] Docs: README (install, modes, stopping the daemon, `cargo uninstall yampd`), `contrib/yamp.service`, module docs (new `yamp.md`, update `yampd.md`, `tui.md`, `proto.md`, `api.md`), AGENTS.md index.
 
 ## Review notes
+Diff checked against spec 002: S1–S9 implemented and run by hand in a pty with a temp
+HOME (start + attach, daemon survives the TUI, Enter stops, `n` keeps, attached TUI quits
+without asking, startup failure prints the log tail).
+
+Known limits:
+- A spawned daemon that exits while the TUI runs stays a zombie until `yamp` exits (the
+  `Child` is dropped, never waited). Harmless.
+- `daemon.log` is appended to forever (no rotation).
+- The binary links the whole daemon stack (audio, SQLite) even for `--addr`; release size
+  is ~10 MB.
+- Detection is by port only (no pid/lock file, per spec): a non-yamp server on the port
+  makes auto mode fail with the daemon's bind error.
+- Any local process can call `daemon.shutdown` (same trust model as the rest of the API).

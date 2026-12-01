@@ -98,7 +98,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active plan: `docs/plans/005-single-binary.md`. Plans 001–004 are `done` (archived).
+No active plan. Plans 001–005 are `done` (archived).
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -108,11 +108,11 @@ doc is deleted.
 |---|---|
 | `docs/specs/001-yamp-v1.md` | Any work on v1: architecture, decisions, API, queue behavior |
 | `docs/specs/002-single-binary.md` | Single `yamp` binary: auto/daemon/TUI modes, detection, quit prompt |
-| `docs/plans/005-single-binary.md` | Active: single binary tasks |
 | `docs/plans/archive/001-daemon-core.md` | Done: workspace, config, library/DB/scanner, audio engine, queue, player actor; review notes list known limits |
 | `docs/plans/archive/002-daemon-api.md` | Done: proto types, dispatcher, HTTP/WS server, agent index, settings; review notes list known limits |
 | `docs/plans/archive/003-provider-ytdlp.md` | Done: provider trait/manager, yt-dlp search/download, REST/WS wiring; review notes list known limits |
 | `docs/plans/archive/004-tui.md` | Done: TUI client (views, WS client, keymap); review notes list known limits |
+| `docs/plans/archive/005-single-binary.md` | Done: single `yamp` binary, daemon.info/shutdown, quit prompt; review notes list known limits |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |
 | `docs/modules/library.md` | Library DB schema, tags/lyrics queries, scanner, tag expressions |
