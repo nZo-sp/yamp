@@ -3,6 +3,7 @@
 mod app;
 mod client;
 mod editor;
+mod mouse;
 mod notice;
 mod state;
 mod views;
@@ -19,10 +20,30 @@ pub fn run(addr: &str, owned_pid: Option<u32>) -> anyhow::Result<()> {
         // `init` enters raw mode + the alternate screen and installs a panic hook that
         // restores the terminal before the panic message is printed.
         let mut terminal = ratatui::init();
+        // Chained before ratatui's hook, so a panic also turns mouse capture off (else
+        // the shell is left receiving mouse codes).
+        let restore = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            set_mouse_capture(false);
+            restore(info);
+        }));
+        set_mouse_capture(true);
         let res = app::App::new(client, owned_pid)
             .run(&mut terminal, rx)
             .await;
+        set_mouse_capture(false);
         ratatui::restore();
         res
     })
+}
+
+/// Turns terminal mouse reporting on or off (errors ignored: the TUI works without it).
+fn set_mouse_capture(on: bool) {
+    use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+    let mut out = std::io::stdout();
+    let _ = if on {
+        crossterm::execute!(out, EnableMouseCapture)
+    } else {
+        crossterm::execute!(out, DisableMouseCapture)
+    };
 }

@@ -13,6 +13,7 @@ use yamp_proto::{Method, PlaybackState, Queue, Song, Status};
 
 use super::{Action, anim, fmt_ms};
 use crate::app::App;
+use crate::mouse::Hit;
 
 /// The queue cursor. It starts on the current entry when the queue fills, then stays on
 /// its index (track changes don't move it), clamped when the queue shrinks.
@@ -193,7 +194,7 @@ fn draw_full(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     if let Some(s) = app.store.current_song() {
         f.render_widget(Line::from(format!("   {}", artist_album(s))).dim(), sub);
     }
-    f.render_widget(progress_line(app, status, gauge.width), gauge);
+    draw_progress(f, gauge, app, status);
 
     let [_, eq, _, vol, steps] = Layout::vertical([
         Constraint::Length(1),
@@ -209,6 +210,12 @@ fn draw_full(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     }
     f.render_widget(led_volume(status.volume), vol);
     f.render_widget(volume_steps(status.volume), steps);
+    // `VOL ` is 4 cells; `−` sits under the first segment, `+` under the last.
+    let bar = Rect::new(vol.x + 4, vol.y, SEGMENTS as u16, 1).intersection(vol);
+    app.hits.push(bar, Hit::Volume);
+    let step = |dx| Rect::new(steps.x + dx, steps.y, 1, 1).intersection(steps);
+    app.hits.push(step(4), Hit::VolumeStep(-1));
+    app.hits.push(step(3 + SEGMENTS as u16), Hit::VolumeStep(1));
 
     let row: [Rect; 6] = Layout::horizontal([Constraint::Length(KEY_WIDTH); 6])
         .spacing(1)
@@ -216,6 +223,7 @@ fn draw_full(f: &mut Frame, area: Rect, app: &App, status: &Status) {
         .areas(keys);
     for (b, r) in Button::ALL.into_iter().zip(row) {
         draw_key(f, r, b, pressed(app, status, b));
+        app.hits.push(r, Hit::Button(b));
     }
 }
 
@@ -233,9 +241,10 @@ fn draw_compact(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     if let Some(s) = app.store.current_song() {
         f.render_widget(Line::from(format!("   {}", artist_album(s))).dim(), sub);
     }
-    f.render_widget(progress_line(app, status, gauge.width), gauge);
+    draw_progress(f, gauge, app, status);
 
     let mut spans = vec![Span::raw(" ")];
+    let mut x = buttons.x + 1;
     for b in Button::ALL {
         let key = if b.key() == "space" { "␣" } else { b.key() };
         let style = if pressed(app, status, b) {
@@ -243,7 +252,14 @@ fn draw_compact(f: &mut Frame, area: Rect, app: &App, status: &Status) {
         } else {
             Style::new().bg(Color::DarkGray).fg(Color::White)
         };
-        spans.push(Span::styled(format!(" {} {key} ", b.symbol()), style));
+        let span = Span::styled(format!(" {} {key} ", b.symbol()), style);
+        let w = span.width() as u16;
+        app.hits.push(
+            Rect::new(x, buttons.y, w, 1).intersection(buttons),
+            Hit::Button(b),
+        );
+        x += w + 1;
+        spans.push(span);
         spans.push(Span::raw(" "));
     }
     spans.push(Span::raw(format!(" vol {:>3}%", status.volume)));
@@ -308,8 +324,18 @@ fn state_icon(state: PlaybackState) -> (&'static str, Color) {
     }
 }
 
-/// ` ━━━●──── 1:23 / 4:56`, `width` cells.
-fn progress_line(app: &App, status: &Status, width: u16) -> Line<'static> {
+/// ` ━━━●──── 1:23 / 4:56` over `area` (one row); the bar is a click target.
+fn draw_progress(f: &mut Frame, area: Rect, app: &App, status: &Status) {
+    let (line, bar) = progress_line(app, status, area.width);
+    f.render_widget(line, area);
+    app.hits.push(
+        Rect::new(area.x + 1, area.y, bar, 1).intersection(area),
+        Hit::Progress,
+    );
+}
+
+/// The progress line, `width` cells, and the bar's width (it starts after one space).
+fn progress_line(app: &App, status: &Status, width: u16) -> (Line<'static>, u16) {
     let position = app.store.position_now(app.now);
     let label = format!(
         " {} / {}",
@@ -320,15 +346,13 @@ fn progress_line(app: &App, status: &Status, width: u16) -> Line<'static> {
         Some(d) if d > 0 => (position as f64 / d as f64).clamp(0.0, 1.0),
         _ => 0.0,
     };
-    let bar_width = width.saturating_sub(label.chars().count() as u16 + 1);
+    let bar_width = width
+        .saturating_sub(label.chars().count() as u16 + 1)
+        .saturating_sub(1);
     let mut spans = vec![Span::raw(" ")];
-    spans.extend(progress_bar(
-        bar_width.saturating_sub(1),
-        ratio,
-        state_icon(status.state).1,
-    ));
+    spans.extend(progress_bar(bar_width, ratio, state_icon(status.state).1));
     spans.push(Span::raw(label));
-    Line::from(spans)
+    (Line::from(spans), bar_width)
 }
 
 /// `VOL ■■■■■■■■■■■■■□□□□□□□`: one segment per 5 %, green → yellow → red.

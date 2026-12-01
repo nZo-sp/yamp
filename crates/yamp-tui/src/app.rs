@@ -11,6 +11,7 @@ use yamp_proto::{ApiError, EnqueuePosition, ErrorCode, Event, Method};
 
 use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
+use crate::mouse::{self, Hits, MouseAction};
 use crate::notice::{Level, Notice};
 use crate::state::{Conn, Store};
 use crate::views::download::Downloads;
@@ -31,7 +32,8 @@ fn resume_terminal(terminal: &mut DefaultTerminal) -> std::io::Result<()> {
     crossterm::execute!(
         std::io::stdout(),
         EnterAlternateScreen,
-        Clear(ClearType::All)
+        Clear(ClearType::All),
+        crossterm::event::EnableMouseCapture
     )?;
     *terminal = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
     Ok(())
@@ -166,6 +168,8 @@ pub struct App {
     pub started: std::time::Instant,
     /// The transport key last used and when; it shows pressed for [`FLASH`].
     pub flash: Option<(Button, std::time::Instant)>,
+    /// Clickable areas of the last frame.
+    pub hits: Hits,
 }
 
 impl App {
@@ -193,6 +197,7 @@ impl App {
             now: std::time::Instant::now(),
             started: std::time::Instant::now(),
             flash: None,
+            hits: Hits::default(),
         }
     }
 
@@ -243,6 +248,7 @@ impl App {
             if std::mem::take(&mut self.edit_lyrics) {
                 // Stop the input reader so it doesn't steal the editor's keys.
                 drop(input);
+                crate::set_mouse_capture(false);
                 ratatui::restore();
                 self.run_lyrics_editor().await;
                 resume_terminal(terminal)?;
@@ -287,9 +293,36 @@ impl App {
     fn on_term(&mut self, ev: TermEvent) -> bool {
         match ev {
             TermEvent::Key(key) if key.kind != KeyEventKind::Release => self.on_key(key),
+            TermEvent::Mouse(m) => self.on_mouse(m),
             TermEvent::Resize(..) => true,
             _ => false,
         }
+    }
+
+    /// Mouse over the areas of the last frame; ignored under the help, modals and the
+    /// quit prompt (they have no click areas and cover the view).
+    fn on_mouse(&mut self, ev: crossterm::event::MouseEvent) -> bool {
+        if self.help || !self.modals.is_empty() || self.quit_prompt.text().is_some() {
+            return false;
+        }
+        let Some(action) = mouse::action(&self.hits, self.store.status.as_ref(), ev) else {
+            return false;
+        };
+        match action {
+            MouseAction::Press(b, method) => self.press(b, method),
+            MouseAction::SetVolume(v) => {
+                let current = self
+                    .store
+                    .status
+                    .as_ref()
+                    .map_or(0, |s| i16::from(s.volume));
+                self.change_volume(i16::from(v) - current);
+            }
+            MouseAction::ChangeVolume(d) => self.change_volume(d),
+            MouseAction::Seek(ms) => self.seek_to(ms),
+            MouseAction::Switch(v) => self.switch_view(v),
+        }
+        true
     }
 
     fn on_key(&mut self, key: KeyEvent) -> bool {
@@ -595,19 +628,24 @@ impl App {
     }
 
     fn seek_by(&mut self, delta_ms: i64) {
-        let Some(status) = &mut self.store.status else {
+        let now = std::time::Instant::now();
+        let target = self.store.position_now(now).saturating_add_signed(delta_ms);
+        self.seek_to(target);
+    }
+
+    /// Seeks to `position_ms` (clamped to the duration), updating the local position at
+    /// once.
+    fn seek_to(&mut self, position_ms: u64) {
+        let Some(status) = &self.store.status else {
             return;
         };
         if status.song.is_none() {
             return;
         }
-        let duration = status.duration_ms;
-        let now = std::time::Instant::now();
-        let mut target = self.store.position_now(now).saturating_add_signed(delta_ms);
-        if let Some(d) = duration {
-            target = target.min(d);
-        }
-        self.store.set_position(target, now);
+        let target = status
+            .duration_ms
+            .map_or(position_ms, |d| position_ms.min(d));
+        self.store.set_position(target, std::time::Instant::now());
         self.command(Method::Seek {
             position_ms: target,
         });
@@ -1319,6 +1357,66 @@ mod tests {
         );
         assert!(r[5].contains("vol  65%"), "{}", r[5]);
         assert!(r[7].contains("Queue"), "{}", r[7]);
+    }
+
+    fn click(x: u16, y: u16) -> TermEvent {
+        TermEvent::Mouse(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        })
+    }
+
+    /// Column of the first `needle` in `row`.
+    fn col(row: &str, needle: &str) -> u16 {
+        let byte = row
+            .find(needle)
+            .unwrap_or_else(|| panic!("{needle} in {row}"));
+        ratatui::text::Span::raw(&row[..byte]).width() as u16
+    }
+
+    #[tokio::test]
+    async fn clicks_hit_what_was_drawn() {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(S::Playing, false));
+        app.store.position_at = Some(app.started);
+        app.now = app.started;
+        let r = rows(&render(&app, 80, 24));
+
+        assert!(app.on_term(click(col(&r[9], "⏭"), 9)));
+        assert_eq!(app.flash.unwrap().0, Button::Next);
+        // ▶ while playing: nothing.
+        assert!(!app.on_term(click(col(&r[9], "▶"), 9)));
+        // The 4th volume segment = 20 %; `+` = +5.
+        let seg = col(&r[6], "VOL ") + 4 + 3;
+        app.on_term(click(seg, 6));
+        assert_eq!(app.store.status.as_ref().unwrap().volume, 20);
+        app.on_term(click(col(&r[7], "+"), 7));
+        assert_eq!(app.store.status.as_ref().unwrap().volume, 25);
+        // The middle of the progress bar: about half of 10 s.
+        let bar = col(&r[6], "●");
+        let end = col(&r[6], " 0:00 /");
+        app.on_term(click(bar + (end - bar) / 2, 6));
+        let pos = app.store.status.as_ref().unwrap().position_ms;
+        assert!((4_500..=5_500).contains(&pos), "{pos}");
+        // Header tab.
+        app.on_term(click(col(&r[0], "Logs"), 0));
+        assert_eq!(app.view, View::Logs);
+        // Under the help overlay, clicks are ignored.
+        app.view = View::NowPlaying;
+        render(&app, 80, 24);
+        app.help = true;
+        assert!(!app.on_term(click(col(&r[0], "Library"), 0)));
+        assert_eq!(app.view, View::NowPlaying);
+
+        // Compact buttons are clickable too.
+        app.help = false;
+        app.flash = None;
+        let r = rows(&render(&app, 80, 20));
+        app.on_term(click(col(&r[5], "⏮"), 5));
+        assert_eq!(app.flash.unwrap().0, Button::Prev);
     }
 
     fn remote(id: &str) -> yamp_proto::RemoteTrack {

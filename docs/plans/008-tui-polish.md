@@ -35,7 +35,7 @@ All of spec 004 (P1–P9), `yamp-tui` only.
   drawing, key letter in the bottom border; ▶/⏸/↻ held by state; ~150 ms flash on key
   use); compact one-line keys under ~24 rows. Render tests for raised/pressed, held state,
   compact fallback.
-- [ ] 5. [M] Mouse: capture on in `lib.rs` (off on exit, around the editor, in a panic
+- [x] 5. [M] Mouse: capture on in `lib.rs` (off on exit, around the editor, in a panic
   hook); hit areas recorded during draw; click on button / volume segment / `−` `+` /
   progress bar / header tab, wheel over the volume bar. Tests for hit mapping → command.
 - [ ] 6. [S] Docs: `tui.md` (tick, mouse, gotchas), help + README mention mouse; manual

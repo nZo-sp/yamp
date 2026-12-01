@@ -22,6 +22,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Tabs};
 use yamp_proto::{Method, SongId};
 
 use crate::app::{App, Modal, View};
+use crate::mouse::Hit;
 use crate::notice::Level;
 use crate::state::Conn;
 
@@ -46,6 +47,7 @@ pub enum Action {
 }
 
 pub fn draw(f: &mut Frame, app: &App) {
+    app.hits.clear();
     let [header, main, bar] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
@@ -126,17 +128,31 @@ fn draw_header(f: &mut Frame, area: Rect, app: &App) {
         .status
         .as_ref()
         .is_some_and(|s| s.state == yamp_proto::PlaybackState::Playing);
-    let titles = View::ALL.iter().map(|v| match v {
-        View::NowPlaying if playing => format!("{} ♪", v.title()),
-        _ => v.title().to_string(),
-    });
-    let tabs = Tabs::new(titles)
+    let titles: Vec<String> = View::ALL
+        .iter()
+        .map(|v| match v {
+            View::NowPlaying if playing => format!("{} ♪", v.title()),
+            _ => v.title().to_string(),
+        })
+        .collect();
+    let tabs = Tabs::new(titles.clone())
         .select(View::ALL.iter().position(|v| *v == app.view))
         .highlight_style(Style::new().bold().reversed())
         .divider("│");
     let [name, tabs_area] =
         Layout::horizontal([Constraint::Length(6), Constraint::Min(0)]).areas(area);
     f.render_widget(Span::raw(" yamp").bold().fg(Color::Cyan), name);
+    // `Tabs` draws each title with one cell of padding on each side and a 1-cell divider
+    // between; a tab's click area is the title with its padding.
+    let mut x = tabs_area.x;
+    for (v, title) in View::ALL.iter().zip(titles.iter()) {
+        let w = Span::raw(title.as_str()).width() as u16 + 2;
+        app.hits.push(
+            Rect::new(x, area.y, w, 1).intersection(tabs_area),
+            Hit::Tab(*v),
+        );
+        x = x.saturating_add(w + 1);
+    }
     f.render_widget(tabs, tabs_area);
 }
 
