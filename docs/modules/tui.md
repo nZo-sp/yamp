@@ -22,6 +22,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `song.rs`: `SongView` (detail, tag selection, add-tag prompt, lyrics format choice);
   `download.rs`: `Downloads` (provider picker, search results, job list; `on_key(key,
   &Store)` → `Action`);
+  `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, scroll state);
   `input.rs`: `Prompt<K>`, the one-line text input;
   `help.rs`: `KEYMAP` and the `?` overlay (two columns when they fit, else one).
 
@@ -59,6 +60,15 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   text is ignored, blank text deletes the lyrics, otherwise the footer asks plain/lrc
   (preselected: lrc if a line starts with a `[mm:ss` time tag).
 
+## Logs
+`App.logs` records, in memory only: every notice (`notify` logs it), connect and the first
+disconnect of a retry series, queue edits / rescans / download requests sent by this TUI
+(`App::describe` on each command), and the events download queued (a `download_progress`
+for a job not yet in `Store`), download finished and `library_changed`. The view follows
+the tail; `↑`/`k`/`g` scroll (stopping at the first full screen, which needs the height
+of the last draw, kept in a `Cell`), and scrolling back to the last entry follows again.
+While scrolled, dropping the oldest entry keeps the view on the same entries.
+
 ## Keymap
 View keys are tried first; keys a view ignores fall through to the global map, unless a
 prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
@@ -89,6 +99,8 @@ queue), `i` song detail, `R` rescan.
 Download: `/` search the provider (overrides the global `/`), `o` next provider, `w`
 switch pane (results/downloads), `↑↓`/`jk`, `g`/`G`. Results: `Enter`/`d` download.
 Downloads (newest first): `Enter` enqueue now, `a` end, `A` next, `i` song detail.
+
+Logs: `↑↓`/`jk` scroll, `g` top, `G` bottom (follow).
 
 Now playing: `i` opens the current song. Song: `Enter` enqueue now, `t` add tag, `d`/`Del`
 remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `J`/`K` or `PgUp`/`PgDn`

@@ -56,7 +56,7 @@ Design choices made here (spec left them to the plan, or settled with the user):
 - [x] 1. [M] Status bar (T1): `Notice` with level and expiry, `select!` timer branch;
   right side key hints from `KEYMAP` `hint` flags per context. Tests: expiry/replacement
   logic, hints for each view fit/truncate.
-- [ ] 2. [M] Logs tab (T2): `Log` ring buffer (500), UTC timestamps; entries for failed
+- [x] 2. [M] Logs tab (T2): `Log` ring buffer (500), UTC timestamps; entries for failed
   commands, daemon `error` events, connect/disconnect, download queued/finished/failed,
   `library_changed`, rescans and queue edits sent from this TUI, every notice. `Logs` view:
   `↑↓`/`jk`/`g`/`G`, follows the tail unless scrolled up. Tests: cap, follow/scroll.

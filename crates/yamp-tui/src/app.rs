@@ -7,7 +7,7 @@ use crossterm::event::{
 use futures_util::StreamExt;
 use ratatui::DefaultTerminal;
 use tokio::sync::mpsc::UnboundedReceiver;
-use yamp_proto::{ApiError, ErrorCode, Event, Method};
+use yamp_proto::{ApiError, EnqueuePosition, ErrorCode, Event, Method};
 
 use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
@@ -15,6 +15,7 @@ use crate::notice::{Level, Notice};
 use crate::state::{Conn, Store};
 use crate::views::download::Downloads;
 use crate::views::library::Library;
+use crate::views::logs::Logs;
 use crate::views::quit::{self, Answer, QuitPrompt};
 use crate::views::song::SongView;
 use crate::views::{self, Action};
@@ -81,10 +82,17 @@ pub enum View {
     Library,
     Song,
     Download,
+    Logs,
 }
 
 impl View {
-    pub const ALL: &[View] = &[View::NowPlaying, View::Library, View::Song, View::Download];
+    pub const ALL: &[View] = &[
+        View::NowPlaying,
+        View::Library,
+        View::Song,
+        View::Download,
+        View::Logs,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -92,6 +100,7 @@ impl View {
             View::Library => "Library",
             View::Song => "Song",
             View::Download => "Download",
+            View::Logs => "Logs",
         }
     }
 
@@ -117,6 +126,7 @@ pub struct App {
     pub library: Library,
     pub song: SongView,
     pub downloads: Downloads,
+    pub logs: Logs,
     /// The `?` overlay is shown; the next key closes it.
     pub help: bool,
     /// Set by `e` in the song view; the run loop hands the terminal to the editor.
@@ -144,6 +154,7 @@ impl App {
             library: Library::default(),
             song: SongView::default(),
             downloads: Downloads::default(),
+            logs: Logs::default(),
             help: false,
             edit_lyrics: false,
             connects: 0,
@@ -237,6 +248,7 @@ impl App {
             View::Library => self.library.on_key(key),
             View::Song => self.song.on_key(key),
             View::Download => self.downloads.on_key(key, &self.store),
+            View::Logs => self.logs.on_key(key),
         };
         match action {
             Action::Ignored if self.view_has_focus() => false,
@@ -247,7 +259,7 @@ impl App {
                     View::Library => self.fetch_library(),
                     View::Song => self.fetch_song(),
                     View::Download => self.search(),
-                    View::NowPlaying => {}
+                    View::NowPlaying | View::Logs => {}
                 }
                 true
             }
@@ -305,7 +317,7 @@ impl App {
     /// A text prompt is open: keys must not fall through to the global keymap.
     fn view_has_focus(&self) -> bool {
         match self.view {
-            View::NowPlaying => false,
+            View::NowPlaying | View::Logs => false,
             View::Library => self.library.has_focus(),
             View::Song => self.song.has_focus(),
             View::Download => self.downloads.has_focus(),
@@ -441,6 +453,7 @@ impl App {
 
     /// Shows `text` in the status bar, replacing the current message.
     fn notify(&mut self, level: Level, text: String) {
+        self.logs.push(level, text.clone());
         self.notice = Some(Notice::new(level, text, tokio::time::Instant::now()));
     }
 
@@ -470,9 +483,53 @@ impl App {
         }
     }
 
+    /// The log line for a command worth keeping (queue edits, rescans, downloads).
+    fn describe(&self, method: &Method) -> Option<String> {
+        let title = |i: usize| {
+            self.store
+                .queue
+                .songs
+                .get(i)
+                .map_or_else(|| format!("#{}", i + 1), |s| format!("\"{}\"", s.title))
+        };
+        Some(match method {
+            Method::QueueAdd {
+                songs,
+                tags,
+                position,
+            } => {
+                let what = match (songs, tags) {
+                    (Some(ids), _) => format!("{} song(s)", ids.len()),
+                    (None, Some(t)) => format!("tags `{t}`"),
+                    (None, None) => "nothing".into(),
+                };
+                let at = match position {
+                    EnqueuePosition::Now => "to play now",
+                    EnqueuePosition::Next => "next",
+                    EnqueuePosition::End => "at the end",
+                };
+                format!("queue: add {what} {at}")
+            }
+            Method::Play { tags: Some(t) } => format!("queue: replaced by tags `{t}`"),
+            Method::QueueClear {} => "queue: cleared".into(),
+            Method::QueueRemove { index } => format!("queue: remove {}", title(*index)),
+            Method::QueueMove { from, to } => {
+                format!("queue: move {} to #{}", title(*from), to + 1)
+            }
+            Method::Rescan {} => "library: rescan".into(),
+            Method::DownloadAdd { provider, id, .. } => {
+                format!("download: request {provider}:{id}")
+            }
+            _ => return None,
+        })
+    }
+
     /// Sends a command whose result is only used to report errors.
     fn command(&mut self, method: Method) {
         self.clear_info();
+        if let Some(text) = self.describe(&method) {
+            self.logs.push(Level::Info, text);
+        }
         let name = method.name();
         self.client.request(method, Tag::Command(name));
     }
@@ -480,6 +537,7 @@ impl App {
     fn on_client(&mut self, msg: ClientMsg<Tag>) -> bool {
         match msg {
             ClientMsg::Connected => {
+                self.logs.push(Level::Info, "connected".into());
                 self.store.conn = Conn::Connected;
                 self.connects += 1;
                 self.notice = None;
@@ -489,6 +547,11 @@ impl App {
                 }
             }
             ClientMsg::Disconnected { error, retry_in } => {
+                // Retries repeat this; log only the first one.
+                if !matches!(self.store.conn, Conn::Disconnected { .. }) {
+                    self.logs
+                        .push(Level::Error, format!("disconnected: {error}"));
+                }
                 self.store.conn = Conn::Disconnected { error, retry_in };
                 self.owns_daemon = false;
                 match self.quit_prompt {
@@ -509,6 +572,7 @@ impl App {
                 self.store.apply(Event::DownloadFailed(job));
             }
             ClientMsg::Event(ev) => {
+                self.log_event(&ev);
                 if let Event::SongUpdated(s) = &ev {
                     self.library.patch(s);
                     if self.song.id == Some(s.id) {
@@ -521,6 +585,23 @@ impl App {
             ClientMsg::Reply { tag, reply } => self.on_reply(tag, reply),
         }
         true
+    }
+
+    /// Log lines for events (errors and failed downloads are logged as notices).
+    fn log_event(&mut self, ev: &Event) {
+        let text = match ev {
+            Event::DownloadProgress(job) if !self.store.downloads.contains_key(&job.id) => {
+                format!("download queued: {}", job.track.title)
+            }
+            Event::DownloadFinished { job, .. } => format!(
+                "download finished: {} → {}",
+                job.track.title,
+                job.path.as_deref().unwrap_or("?")
+            ),
+            Event::LibraryChanged {} => "library changed".into(),
+            _ => return,
+        };
+        self.logs.push(Level::Info, text);
     }
 
     fn on_reply(&mut self, tag: Tag, reply: Reply) {
@@ -632,6 +713,34 @@ mod tests {
         assert_eq!(
             bar,
             " connected  next: queue is empty             i info  ? help "
+        );
+    }
+
+    #[tokio::test]
+    async fn logs_notices_queue_edits_and_connection_changes() {
+        let (mut app, _rx) = owning_app();
+        app.error("boom".into());
+        app.command(Method::QueueClear {});
+        app.command(Method::Next {});
+        app.command(Method::QueueRemove { index: 2 });
+        let gone = || ClientMsg::Disconnected {
+            error: "refused".into(),
+            retry_in: Duration::from_secs(1),
+        };
+        app.on_client(gone());
+        app.on_client(gone());
+        app.on_client(ClientMsg::Connected);
+        app.on_client(ClientMsg::Event(Event::LibraryChanged {}));
+        assert_eq!(
+            app.logs.texts(),
+            [
+                "boom",
+                "queue: cleared",
+                "queue: remove #3",
+                "disconnected: refused",
+                "connected",
+                "library changed",
+            ]
         );
     }
 

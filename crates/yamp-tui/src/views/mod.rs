@@ -4,6 +4,7 @@ pub mod download;
 mod help;
 mod input;
 pub mod library;
+pub mod logs;
 mod now_playing;
 pub mod quit;
 pub mod song;
@@ -52,6 +53,7 @@ pub fn draw(f: &mut Frame, app: &App) {
             View::Library => app.library.draw(f, main),
             View::Song => app.song.draw(f, main),
             View::Download => app.downloads.draw(f, main, &app.store),
+            View::Logs => app.logs.draw(f, main),
         }
     }
     draw_status_bar(f, bar, app);

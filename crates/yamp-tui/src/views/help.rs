@@ -81,6 +81,13 @@ pub const KEYMAP: &[Section] = &[
         ],
     ),
     (
+        "Logs",
+        &[
+            ("↑↓ jk", "scroll", Some("scroll")),
+            ("g G", "top / bottom (follow)", Some("top/follow")),
+        ],
+    ),
+    (
         "Prompts",
         &[
             ("⏎  Esc", "submit / cancel", Some("submit/cancel")),
@@ -117,7 +124,7 @@ pub fn hints(section: &str, width: usize) -> String {
 
 const KEY_WIDTH: usize = 16;
 /// Sections in the left column when there is room for two (the rest go right).
-const LEFT: &[&str] = &["Global", "Now playing", "Prompts"];
+const LEFT: &[&str] = &["Global", "Now playing", "Logs", "Prompts"];
 
 fn lines(sections: impl Iterator<Item = &'static Section>) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
