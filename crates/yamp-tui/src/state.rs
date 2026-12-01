@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use yamp_proto::{DownloadJob, Event, PlaybackState, Queue, Song, SongId, Status};
+use yamp_proto::{DownloadJob, Event, PlaybackState, Queue, SPECTRUM_BANDS, Song, SongId, Status};
 
 use crate::lrc::Lrc;
 
@@ -34,6 +34,76 @@ pub struct Store {
     /// Timed lyrics of the current song, when it has `lrc` lyrics (the app fetches them
     /// with `library.song`). Cleared when the current song changes.
     pub lyrics: Option<CurrentLyrics>,
+    /// The live spectrum (`spectrum` events), smoothed for drawing.
+    pub spectrum: SpectrumBars,
+}
+
+/// Without a `spectrum` frame for this long, the bars drop to zero (S8).
+pub const SPECTRUM_STALE: Duration = Duration::from_millis(300);
+/// How fast a band may fall, in levels (0..=255) per second; each frame falls by this over
+/// the subscribed rate, so 10 and 30 fps look alike.
+const SPECTRUM_FALL_PER_SEC: f32 = 425.0;
+
+/// The smoothed spectrum bands (S8): a band rises at once to a new frame's value and falls
+/// at most [`SPECTRUM_FALL_PER_SEC`] / `fps` per frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpectrumBars {
+    bands: [f32; SPECTRUM_BANDS],
+    /// When the last frame arrived.
+    pub last_frame: Option<Instant>,
+    /// The rate frames are expected at (the last `spectrum.subscribe` sent); scales the fall.
+    pub fps: u32,
+    /// The daemon answered `spectrum.subscribe` with `unknown_method` (S9); reset on connect.
+    pub unsupported: bool,
+}
+
+impl Default for SpectrumBars {
+    fn default() -> Self {
+        Self {
+            bands: [0.0; SPECTRUM_BANDS],
+            last_frame: None,
+            fps: 10,
+            unsupported: false,
+        }
+    }
+}
+
+impl SpectrumBars {
+    /// Takes in a frame received at `now`. Missing bands count as 0, extra ones are ignored.
+    pub fn push(&mut self, frame: &[u8], now: Instant) {
+        if !self.fresh(now) {
+            // After a gap the old shape is stale: start from zero, not from it.
+            self.bands = [0.0; SPECTRUM_BANDS];
+        }
+        let fall = SPECTRUM_FALL_PER_SEC / self.fps.max(1) as f32;
+        for (i, band) in self.bands.iter_mut().enumerate() {
+            let v = f32::from(frame.get(i).copied().unwrap_or(0));
+            *band = v.max(*band - fall).max(0.0);
+        }
+        self.last_frame = Some(now);
+    }
+
+    /// Whether a frame arrived within [`SPECTRUM_STALE`] of `now`.
+    pub fn fresh(&self, now: Instant) -> bool {
+        self.last_frame
+            .is_some_and(|t| now.saturating_duration_since(t) < SPECTRUM_STALE)
+    }
+
+    /// The bands to draw at `now` (0..=255); all 0 once frames stopped coming.
+    pub fn levels(&self, now: Instant) -> [u8; SPECTRUM_BANDS] {
+        if !self.fresh(now) {
+            return [0; SPECTRUM_BANDS];
+        }
+        self.bands.map(|b| b.round().clamp(0.0, 255.0) as u8)
+    }
+
+    /// Forgets the bands and the fallback flag (a new connection).
+    pub fn reset(&mut self) {
+        *self = Self {
+            fps: self.fps,
+            ..Self::default()
+        };
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +123,7 @@ impl Default for Store {
             library_rev: 0,
             position_at: None,
             lyrics: None,
+            spectrum: SpectrumBars::default(),
         }
     }
 }
@@ -149,8 +220,7 @@ impl Store {
             }
             // Shown by the app; nothing to store.
             Event::Error { .. } => {}
-            // Not drawn yet (plan 010 task 5).
-            Event::Spectrum { .. } => {}
+            Event::Spectrum { bands } => self.spectrum.push(&bands, now),
         }
         let current = self.current_song().map(|s| s.id);
         if self
@@ -350,6 +420,46 @@ mod tests {
         st.downloaded_songs.insert(1, 42);
         st.apply(snapshot());
         assert!(st.downloaded_songs.is_empty() && st.downloads.is_empty());
+    }
+
+    #[test]
+    fn spectrum_rises_at_once_falls_by_rate_and_goes_stale() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut b = SpectrumBars::default();
+        assert_eq!(b.levels(t0), [0; SPECTRUM_BANDS], "no frame yet");
+        b.push(&[200, 50], t0);
+        let l = b.levels(t0);
+        assert_eq!((l[0], l[1], l[2]), (200, 50, 0));
+        // 10 fps: a band falls at most 42.5 per frame; a higher value rises at once.
+        b.push(&[0, 100], t0 + ms(100));
+        let l = b.levels(t0 + ms(100));
+        assert_eq!((l[0], l[1]), (158, 100));
+        // 30 fps: a third of that per frame.
+        b.fps = 30;
+        b.push(&[0, 100], t0 + ms(133));
+        assert_eq!(b.levels(t0 + ms(133))[0], 143);
+        // No frame for 300 ms: all zero, and the next frame starts from zero.
+        assert_eq!(b.levels(t0 + ms(433)), [0; SPECTRUM_BANDS]);
+        b.push(&[10], t0 + ms(500));
+        assert_eq!(b.levels(t0 + ms(500))[..2], [10, 0]);
+        // A reset keeps the rate but forgets the rest.
+        b.unsupported = true;
+        b.reset();
+        assert_eq!((b.fps, b.unsupported, b.last_frame), (30, false, None));
+    }
+
+    #[test]
+    fn spectrum_events_feed_the_bars() {
+        let t0 = Instant::now();
+        let mut st = Store::default();
+        st.apply_at(
+            Event::Spectrum {
+                bands: vec![7; SPECTRUM_BANDS],
+            },
+            t0,
+        );
+        assert_eq!(st.spectrum.levels(t0), [7; SPECTRUM_BANDS]);
     }
 
     #[test]

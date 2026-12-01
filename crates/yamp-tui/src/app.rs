@@ -88,10 +88,15 @@ pub enum Tag {
     CurrentLyrics(SongId),
     /// `library.fetch_lyrics` from the song modal.
     LyricsFetch,
+    /// `spectrum.subscribe`: an `unknown_method` reply marks the daemon as too old (S9).
+    Spectrum,
 }
 
 const VOLUME_STEP: u8 = 5;
 const SEEK_STEP_MS: u64 = 5_000;
+/// The spectrum rates `r` and the visualizer's `◂`/`▸` step through (S6); the first is
+/// the default.
+pub const SPECTRUM_RATES: [u32; 3] = [10, 20, 30];
 /// How long to wait for the `daemon.shutdown` reply before quitting anyway.
 const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -178,6 +183,13 @@ pub struct App {
     pub flash: Option<(Button, std::time::Instant)>,
     /// Clickable areas of the last frame.
     pub hits: Hits,
+    /// The main area (between header and status bar) of the last frame; decides whether
+    /// Now playing has the full layout, so whether to subscribe to the spectrum.
+    pub main_area: std::cell::Cell<ratatui::layout::Rect>,
+    /// The chosen spectrum rate, one of [`SPECTRUM_RATES`] (kept only while the TUI runs).
+    pub spectrum_fps: u32,
+    /// The last `spectrum.subscribe` sent: (fps, connect count).
+    spectrum_sent: Option<(u32, u64)>,
 }
 
 impl App {
@@ -207,6 +219,9 @@ impl App {
             started: std::time::Instant::now(),
             flash: None,
             hits: Hits::default(),
+            main_area: std::cell::Cell::default(),
+            spectrum_fps: SPECTRUM_RATES[0],
+            spectrum_sent: None,
         }
     }
 
@@ -224,6 +239,8 @@ impl App {
             if dirty {
                 self.now = std::time::Instant::now();
                 terminal.draw(|f| views::draw(f, &self))?;
+                // After the draw: the layout it used decides the subscription.
+                self.sync_spectrum();
             }
             next_frame = match next_frame {
                 _ if !self.animating() => None,
@@ -542,6 +559,41 @@ impl App {
         true
     }
 
+    /// The spectrum rate this TUI wants now (S7): the chosen rate while Now playing is
+    /// shown in the full layout, else 0. Always 0 for a daemon without spectrum.
+    pub fn wanted_spectrum_fps(&self) -> u32 {
+        let shown =
+            self.view == View::NowPlaying && !views::now_playing::compact(self.main_area.get());
+        if shown && !self.store.spectrum.unsupported {
+            self.spectrum_fps
+        } else {
+            0
+        }
+    }
+
+    /// Sends `spectrum.subscribe` when the wanted rate changed or after a (re)connect.
+    fn sync_spectrum(&mut self) {
+        if self.store.conn != Conn::Connected || self.store.spectrum.unsupported {
+            return;
+        }
+        let fps = self.wanted_spectrum_fps();
+        // The daemon's rate for this connection: the last one sent on it, else 0 (a new
+        // connection starts unsubscribed).
+        let current = match self.spectrum_sent {
+            Some((f, c)) if c == self.connects => f,
+            _ => 0,
+        };
+        if fps == current {
+            return;
+        }
+        self.spectrum_sent = Some((fps, self.connects));
+        if fps > 0 {
+            self.store.spectrum.fps = fps;
+        }
+        self.client
+            .request(Method::SpectrumSubscribe { fps }, Tag::Spectrum);
+    }
+
     fn fetch_song(&mut self) {
         let Some(id) = self.song.id else { return };
         let song = &mut self.song;
@@ -774,6 +826,7 @@ impl App {
                 self.connects += 1;
                 self.notice = None;
                 self.owns_daemon = false;
+                self.store.spectrum.reset();
                 if self.owned_pid.is_some() {
                     self.client.request(Method::DaemonInfo {}, Tag::DaemonInfo);
                 }
@@ -934,6 +987,15 @@ impl App {
             Tag::LyricsFetch => match reply.and_then(parse::<yamp_proto::LyricsFetch>) {
                 Ok(r) => self.info(fetch_message(&r).into()),
                 Err(e) => self.error(format!("lyrics: {}", e.message)),
+            },
+            Tag::Spectrum => match reply {
+                Err(e) if e.code == ErrorCode::UnknownMethod => {
+                    self.store.spectrum.unsupported = true;
+                }
+                // Not connected: the next connect subscribes again.
+                Err(e) if e.code == ErrorCode::Unavailable => {}
+                Err(e) => self.error(format!("spectrum: {}", e.message)),
+                Ok(_) => {}
             },
             Tag::LibraryPage(_)
             | Tag::SongDetail(_)
@@ -1721,6 +1783,56 @@ mod tests {
         assert!(row_with(&rows, " Lyrics ").is_none());
         let (_, q) = row_with(&rows, "Queue (1)").unwrap();
         assert!(q.starts_with("╭ Queue (1)"), "full width: {q}");
+    }
+
+    #[tokio::test]
+    async fn spectrum_subscription_follows_view_layout_and_connection() {
+        use ratatui::layout::Rect;
+        let (mut app, _rx) = owning_app();
+        app.connects = 1;
+        let full = Rect::new(0, 1, 80, 30);
+        // Nothing drawn yet (0×0 counts as compact): nothing to send.
+        app.sync_spectrum();
+        assert_eq!(app.spectrum_sent, None);
+
+        app.main_area.set(full);
+        assert_eq!(app.wanted_spectrum_fps(), 10);
+        app.sync_spectrum();
+        assert_eq!(app.spectrum_sent, Some((10, 1)));
+        app.spectrum_fps = 30;
+        app.sync_spectrum();
+        assert_eq!(app.spectrum_sent, Some((30, 1)));
+        assert_eq!(app.store.spectrum.fps, 30, "the fall follows the rate");
+
+        // Compact layout or another view: off.
+        app.main_area.set(Rect::new(0, 1, 80, 20));
+        app.sync_spectrum();
+        assert_eq!(app.spectrum_sent, Some((0, 1)));
+        app.main_area.set(full);
+        app.switch_view(View::Library);
+        assert_eq!(app.wanted_spectrum_fps(), 0);
+        app.sync_spectrum();
+        assert_eq!(app.spectrum_sent, Some((0, 1)));
+
+        // A reconnect: nothing to turn off, but the rate is sent again once wanted.
+        app.on_client(ClientMsg::Connected);
+        app.sync_spectrum();
+        assert_eq!(app.spectrum_sent, Some((0, 1)));
+        app.switch_view(View::NowPlaying);
+        app.sync_spectrum();
+        assert_eq!(app.spectrum_sent, Some((30, 2)));
+
+        // An older daemon: remember it, stop asking until the next connect.
+        let old = Err(ApiError::new(ErrorCode::UnknownMethod, "unknown method"));
+        app.on_reply(Tag::Spectrum, old);
+        assert!(app.store.spectrum.unsupported);
+        assert_eq!(app.wanted_spectrum_fps(), 0);
+        app.sync_spectrum();
+        assert_eq!(app.spectrum_sent, Some((30, 2)));
+        app.on_client(ClientMsg::Connected);
+        assert!(!app.store.spectrum.unsupported);
+        app.sync_spectrum();
+        assert_eq!(app.spectrum_sent, Some((30, 3)));
     }
 
     #[test]

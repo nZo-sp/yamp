@@ -154,7 +154,7 @@ const PANEL_WIDTH: u16 = 4 + SEGMENTS as u16;
 const LYRICS_SIDE_MIN_WIDTH: u16 = 80;
 
 /// Whether the player box uses the compact layout in a main area of this size.
-fn compact(area: Rect) -> bool {
+pub fn compact(area: Rect) -> bool {
     area.height < FULL_MIN_HEIGHT || area.width < FULL_MIN_WIDTH
 }
 

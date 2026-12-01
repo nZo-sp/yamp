@@ -57,6 +57,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     ])
     .areas(f.area());
     draw_header(f, header, app);
+    app.main_area.set(main);
     if app.store.status.is_none() {
         f.render_widget(Paragraph::new("waiting for the daemon…").dim(), main);
     } else {

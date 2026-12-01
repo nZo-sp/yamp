@@ -43,7 +43,7 @@ control, and the fallback for older daemons.
   `interval` only while subscribed **and** Playing, sends `spectrum` when `bands()` returns
   `Some`. ws tests: subscribe → frames while playing, `fps: 0` → none, bad fps → `invalid_params`,
   other clients get none.
-- [ ] 5. [M] TUI data: `Store` spectrum state (64 smoothed bands, last frame time,
+- [x] 5. [M] TUI data: `Store` spectrum state (64 smoothed bands, last frame time,
   `unsupported` per connection); fall per frame scaled by rate; bars → 0 after 300 ms
   without frames (frame tick). `App.spectrum_fps` (10/20/30, default 10) and the
   subscription sync (full-layout Now playing visible → rate, else 0; resend on connect and on
