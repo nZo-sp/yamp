@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 use yamp_proto::{DownloadJob, Event, PlaybackState, Queue, Song, SongId, Status};
 
+use crate::lrc::Lrc;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Conn {
     Connecting,
@@ -29,6 +31,15 @@ pub struct Store {
     /// When `status.position_ms` was last set, so the position can be estimated between
     /// the daemon's `position` events (see [`Store::position_now`]).
     pub position_at: Option<Instant>,
+    /// Timed lyrics of the current song, when it has `lrc` lyrics (the app fetches them
+    /// with `library.song`). Cleared when the current song changes.
+    pub lyrics: Option<CurrentLyrics>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurrentLyrics {
+    pub song: SongId,
+    pub lrc: Lrc,
 }
 
 impl Default for Store {
@@ -41,6 +52,7 @@ impl Default for Store {
             downloaded_songs: BTreeMap::new(),
             library_rev: 0,
             position_at: None,
+            lyrics: None,
         }
     }
 }
@@ -137,6 +149,14 @@ impl Store {
             }
             // Shown by the app; nothing to store.
             Event::Error { .. } => {}
+        }
+        let current = self.current_song().map(|s| s.id);
+        if self
+            .lyrics
+            .as_ref()
+            .is_some_and(|l| Some(l.song) != current)
+        {
+            self.lyrics = None;
         }
     }
 

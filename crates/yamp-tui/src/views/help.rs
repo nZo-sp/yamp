@@ -71,6 +71,7 @@ pub const KEYMAP: &[Section] = &[
             ("↑↓ jk", "select tag", None),
             ("t  d", "add / remove tag", Some("tag +/-")),
             ("e", "edit lyrics in $EDITOR", Some("lyrics")),
+            ("F", "fetch lyrics (lrclib.net)", Some("fetch")),
             (
                 "E",
                 "edit title / artist / album / year / genre",

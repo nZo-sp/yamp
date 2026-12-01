@@ -44,7 +44,7 @@ All of spec 005 (L1–L11).
   request, error → retried on next play, setting off → no request.
 - [x] 5. [S] TUI `lrc.rs` parser (L10) + `line_at(position_ms)`. Table tests (formats,
   multi-stamp, offset, tags, unsorted input).
-- [ ] 6. [L] TUI: current-song lyrics in `Store` (refresh on `track_changed` and on
+- [x] 6. [L] TUI: current-song lyrics in `Store` (refresh on `track_changed` and on
   `song_updated` for the current id); Now playing split / stacked layout with the rolling,
   centred, highlighted panel (L9); song modal `F` fetch + status message + source label;
   keymap/help. Render tests for split, stacked, compact (no lyrics), no-lrc (queue only).

@@ -42,6 +42,8 @@ pub enum Action {
     EditLyrics,
     /// Send `library.update_song`; the reply says whether the file was written.
     EditSong(Method),
+    /// Send `library.fetch_lyrics` for this song; the reply goes to the status bar.
+    FetchLyrics(SongId),
     /// Show a message in the status bar.
     Notice(Level, String),
 }

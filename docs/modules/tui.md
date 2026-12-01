@@ -31,11 +31,16 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   equalizer, LED volume `VOL ■■□…` with `−`/`+` under the first/last segment), and a row
   of tape-deck keys (`Button`: raised = bold border, pressed = lit face; ▶/⏸/↻ held by
   the state, any key flashes pressed for `FLASH` after use). Compact layout (6 rows,
-  one-line buttons) when the main area is under 22 rows or 62 columns;
+  one-line buttons) when the main area is under 22 rows or 62 columns. With
+  `Store.lyrics` (timed lyrics) and the full layout, the area below the box splits: lyrics
+  panel left, queue right (50/50), or stacked (lyrics on top, 33 %) under 80 columns
+  (`draw_lyrics`: current line yellow bold in the middle row, `♪` for a blank one, others
+  dim, centred; before the first stamp line 0 sits in the middle, unhighlighted). Compact
+  layout: no lyrics;
   `anim.rs`: pure functions of the frame clock: equalizer, icon pulse/blink, marquee;
   `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
-  prompt, lyrics format choice, metadata form);
+  prompt, lyrics format choice, metadata form; lyrics header `(lrc|plain · yours|lrclib)`);
   `meta_form.rs`: `MetaForm` (title/artist/album/year/genre fields; submit → the
   `library.update_song` with only the changed, trimmed fields, `""`/year `0` clears;
   empty title and years outside 1-9999 are rejected locally);
@@ -92,6 +97,15 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   while connected can be enqueued. A snapshot clears both (job ids restart with the
   daemon). A `download_failed` event is also shown in the status
   bar.
+- Current song's lyrics (L11): `sync_views` requests `library.song` for the current song
+  (`Tag::CurrentLyrics(id)`) when `lyrics_loaded_for` ≠ (song, connect count); a
+  `song_updated` for the current song resets it. The reply sets `Store.lyrics` only if that
+  song is still current and its lyrics are `lrc` with at least one stamp (else `None`).
+  `Store::apply` clears `lyrics` as soon as the current song changes.
+- Lyrics fetch: `F` in the song modal → `Action::FetchLyrics` → `library.fetch_lyrics`
+  (`Tag::LyricsFetch`); the reply goes to the status bar (`fetch_message`: "lyrics found
+  (timed|plain)", "no lyrics found", "instrumental", "kept your lyrics"); the modal
+  refreshes from `song_updated` (sent only when the lyrics changed).
 - Lyrics editing: `e` sets a flag; the run loop drops the `EventStream` (so its reader
   thread doesn't steal the editor's keys), turns mouse capture off, calls
   `ratatui::restore()`, awaits the editor
@@ -169,8 +183,8 @@ Now playing (queue cursor): `↑↓`/`jk`/`g`/`G` move, `Enter` jump (`player.ju
 to the current entry when the queue fills, then stays on its index (track changes don't
 move it) and is clamped when the queue shrinks (`QueueView::sync` after every event). Song modal: `Esc` close, `E` metadata form (`Tab`/`↑↓`/`S-Tab` field, `Enter` save,
 `Esc` cancel; a local error keeps the form open), `Enter` enqueue now, `t` add tag, `d`/`Del`
-remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `J`/`K` or `PgUp`/`PgDn`
-scroll lyrics.
+remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `F` fetch lyrics
+(lrclib.net), `J`/`K` or `PgUp`/`PgDn` scroll lyrics.
 Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status
 bar, which also shows daemon `error` events.
 

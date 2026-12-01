@@ -1,11 +1,12 @@
 //! Now playing (display window, equalizer, LED volume, tape-deck keys) above the queue, with a cursor over the
-//! queue for jump / remove / move.
+//! queue for jump / remove / move. A song with timed lyrics adds a rolling lyrics panel
+//! beside (or above) the queue.
 
 use std::cell::Cell;
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Flex, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
@@ -149,6 +150,9 @@ const SEGMENTS: usize = 20;
 /// The right panel: `VOL ` + the segments.
 const PANEL_WIDTH: u16 = 4 + SEGMENTS as u16;
 
+/// Narrower than this, the lyrics panel goes above the queue instead of beside it.
+const LYRICS_SIDE_MIN_WIDTH: u16 = 80;
+
 /// Whether the player box uses the compact layout in a main area of this size.
 fn compact(area: Rect) -> bool {
     area.height < FULL_MIN_HEIGHT || area.width < FULL_MIN_WIDTH
@@ -172,7 +176,43 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
             draw_full(f, inner, app, status);
         }
     }
+    let lyrics = app.store.lyrics.as_ref().filter(|_| !compact(area));
+    let Some(lyrics) = lyrics else {
+        draw_queue(f, queue, app);
+        return;
+    };
+    let [lyrics_area, queue] = if area.width >= LYRICS_SIDE_MIN_WIDTH {
+        Layout::horizontal([Constraint::Percentage(50); 2]).areas(queue)
+    } else {
+        Layout::vertical([Constraint::Percentage(33), Constraint::Min(0)]).areas(queue)
+    };
+    draw_lyrics(f, lyrics_area, &lyrics.lrc, app.store.position_now(app.now));
     draw_queue(f, queue, app);
+}
+
+/// The rolling lyrics (L9): the current line highlighted in the middle row. Before the
+/// first stamp the first line sits there, not highlighted.
+fn draw_lyrics(f: &mut Frame, area: Rect, lrc: &crate::lrc::Lrc, position_ms: u64) {
+    let block = super::block().title(" Lyrics ");
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let current = lrc.line_at(position_ms);
+    let middle = i64::from(inner.height / 2);
+    let first = current.unwrap_or(0) as i64 - middle;
+    let lines = (0..i64::from(inner.height)).map(|row| {
+        let i = first + row;
+        let Some(l) = usize::try_from(i).ok().and_then(|i| lrc.lines().get(i)) else {
+            return Line::default();
+        };
+        if Some(i as usize) == current {
+            let text = if l.text.is_empty() { "♪" } else { &l.text };
+            Line::styled(text.to_string(), Style::new().fg(Color::Yellow).bold())
+        } else {
+            Line::from(l.text.clone()).dim()
+        }
+    });
+    let p = Paragraph::new(lines.collect::<Vec<_>>()).alignment(Alignment::Center);
+    f.render_widget(p, inner);
 }
 
 /// Boombox: display window and equalizer + volume panel side by side, keys below.

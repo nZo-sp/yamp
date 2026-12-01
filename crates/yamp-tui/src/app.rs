@@ -8,13 +8,13 @@ use crossterm::event::{
 use futures_util::StreamExt;
 use ratatui::DefaultTerminal;
 use tokio::sync::mpsc::UnboundedReceiver;
-use yamp_proto::{ApiError, EnqueuePosition, ErrorCode, Event, Method};
+use yamp_proto::{ApiError, EnqueuePosition, ErrorCode, Event, Method, SongId};
 
 use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
 use crate::mouse::{self, Hits, MouseAction};
 use crate::notice::{Level, Notice};
-use crate::state::{Conn, Store};
+use crate::state::{Conn, CurrentLyrics, Store};
 use crate::views::download::Downloads;
 use crate::views::library::Library;
 use crate::views::logs::Logs;
@@ -84,6 +84,10 @@ pub enum Tag {
     FindRemote(u64),
     /// Is this remote hit (id) in the library? For this library generation.
     InLibrary(u64, String),
+    /// `library.song` for the current song's timed lyrics.
+    CurrentLyrics(SongId),
+    /// `library.fetch_lyrics` from the song modal.
+    LyricsFetch,
 }
 
 const VOLUME_STEP: u8 = 5;
@@ -153,6 +157,9 @@ pub struct App {
     edit_lyrics: bool,
     /// Number of successful connects; data fetched under an older count is refetched.
     connects: u64,
+    /// The current song's lyrics were requested for (song, connect count); `None` forces
+    /// a fetch (`song_updated` for the current song).
+    lyrics_loaded_for: Option<(SongId, u64)>,
     /// Pid of the daemon this process started, if any (see the quit prompt).
     owned_pid: Option<u32>,
     /// The connected daemon is the one we started (checked with `daemon.info` on every
@@ -190,6 +197,7 @@ impl App {
             help: false,
             edit_lyrics: false,
             connects: 0,
+            lyrics_loaded_for: None,
             owned_pid,
             owns_daemon: false,
             quit_prompt: QuitPrompt::Hidden,
@@ -387,6 +395,12 @@ impl App {
                 self.client.request(m, Tag::SongEdit);
                 true
             }
+            Action::FetchLyrics(id) => {
+                self.info("fetching lyrics…".into());
+                self.client
+                    .request(Method::FetchLyrics { id }, Tag::LyricsFetch);
+                true
+            }
             Action::Notice(level, text) => {
                 self.notify(level, text);
                 true
@@ -491,6 +505,13 @@ impl App {
         }
         let key = Some((self.store.library_rev, self.connects));
         let mut dirty = false;
+        if let Some(id) = self.store.current_song().map(|s| s.id)
+            && self.lyrics_loaded_for != Some((id, self.connects))
+        {
+            self.lyrics_loaded_for = Some((id, self.connects));
+            self.client
+                .request(Method::Song { id }, Tag::CurrentLyrics(id));
+        }
         if self.modals.last() == Some(&Modal::Song)
             && self.song.id.is_some()
             && self.song.loaded_for != key
@@ -791,6 +812,9 @@ impl App {
                         // Tags or lyrics changed: refetch the detail.
                         self.song.loaded_for = None;
                     }
+                    if self.store.current_song().is_some_and(|c| c.id == s.id) {
+                        self.lyrics_loaded_for = None;
+                    }
                 }
                 self.store.apply(ev);
                 self.queue_view.sync(&self.store.queue);
@@ -893,12 +917,44 @@ impl App {
                     self.search.mark(id, page.songs.first().map(|s| s.id));
                 }
             }
+            Tag::CurrentLyrics(id) => {
+                // A failure just shows no lyrics; a stale reply (song changed) is dropped.
+                if self.store.current_song().is_some_and(|s| s.id == id)
+                    && let Ok(detail) = reply.and_then(parse::<yamp_proto::SongDetail>)
+                {
+                    self.store.lyrics = detail
+                        .lyrics
+                        .filter(|l| l.format == yamp_proto::LyricsFormat::Lrc)
+                        .map(|l| crate::lrc::Lrc::parse(&l.text))
+                        .filter(|lrc| !lrc.is_empty())
+                        .map(|lrc| CurrentLyrics { song: id, lrc });
+                }
+            }
+            // The modal refreshes from the `song_updated` event (only sent on a change).
+            Tag::LyricsFetch => match reply.and_then(parse::<yamp_proto::LyricsFetch>) {
+                Ok(r) => self.info(fetch_message(&r).into()),
+                Err(e) => self.error(format!("lyrics: {}", e.message)),
+            },
             Tag::LibraryPage(_)
             | Tag::SongDetail(_)
             | Tag::FindLibrary(_)
             | Tag::FindRemote(_)
             | Tag::InLibrary(..) => {}
         }
+    }
+}
+
+/// The status bar text for a `library.fetch_lyrics` reply (L11).
+fn fetch_message(r: &yamp_proto::LyricsFetch) -> &'static str {
+    use yamp_proto::{FetchResult, LyricsFormat};
+    match r.result {
+        FetchResult::Found => match r.detail.lyrics.as_ref().map(|l| l.format) {
+            Some(LyricsFormat::Lrc) => "lyrics found (timed)",
+            _ => "lyrics found (plain)",
+        },
+        FetchResult::NotFound => "no lyrics found",
+        FetchResult::Instrumental => "instrumental",
+        FetchResult::Kept => "kept your lyrics",
     }
 }
 
@@ -1551,5 +1607,138 @@ mod tests {
         app.on_client(ClientMsg::Event(Event::SongUpdated(song(1))));
         assert!(app.sync_views());
         assert!(app.song.loading);
+    }
+
+    // ---- lyrics (spec 005) ----
+
+    fn lyrics_detail(id: i64, text: &str, format: yamp_proto::LyricsFormat) -> Reply {
+        let mut d = detail(id);
+        d.lyrics = Some(yamp_proto::Lyrics {
+            text: text.into(),
+            format,
+            source: yamp_proto::LyricsSource::Lrclib,
+        });
+        Ok(serde_json::to_value(d).unwrap())
+    }
+
+    const LRC: &str = "[ti:x]\n[00:01.00]one\n[00:02.00]two\n[00:03.00]three";
+
+    /// Playing song 1 (with `LRC`) at 2.5 s, queue = [song 1].
+    fn lyrics_app() -> (App, UnboundedReceiver<ClientMsg<Tag>>) {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, rx) = owning_app();
+        app.store.status = Some(playing_status(S::Playing, false));
+        app.store.queue = yamp_proto::Queue {
+            current: Some(0),
+            songs: vec![song(1)],
+        };
+        app.store.position_at = Some(app.started);
+        app.now = app.started + Duration::from_millis(2500);
+        app.on_reply(
+            Tag::CurrentLyrics(1),
+            lyrics_detail(1, LRC, yamp_proto::LyricsFormat::Lrc),
+        );
+        (app, rx)
+    }
+
+    #[tokio::test]
+    async fn current_lyrics_are_fetched_and_follow_the_song() {
+        use yamp_proto::LyricsFormat as F;
+        let (mut app, _rx) = lyrics_app();
+        assert_eq!(app.store.lyrics.as_ref().unwrap().lrc.lines().len(), 3);
+        // One request per song and connect; `song_updated` for it asks again.
+        app.sync_views();
+        assert_eq!(app.lyrics_loaded_for, Some((1, app.connects)));
+        app.on_client(ClientMsg::Event(Event::SongUpdated(song(2))));
+        assert_eq!(app.lyrics_loaded_for, Some((1, app.connects)));
+        app.on_client(ClientMsg::Event(Event::SongUpdated(song(1))));
+        assert_eq!(app.lyrics_loaded_for, None);
+        // Plain lyrics or a stale reply show nothing / change nothing.
+        app.on_reply(Tag::CurrentLyrics(1), lyrics_detail(1, "words", F::Plain));
+        assert!(app.store.lyrics.is_none());
+        app.on_reply(Tag::CurrentLyrics(2), lyrics_detail(2, LRC, F::Lrc));
+        assert!(app.store.lyrics.is_none());
+        app.on_reply(Tag::CurrentLyrics(1), lyrics_detail(1, LRC, F::Lrc));
+        assert!(app.store.lyrics.is_some());
+        // Another song: cleared at once.
+        app.on_client(ClientMsg::Event(Event::TrackChanged {
+            index: Some(1),
+            song: Some(song(2)),
+            duration_ms: None,
+        }));
+        assert!(app.store.lyrics.is_none());
+    }
+
+    fn row_with<'a>(rows: &'a [String], needle: &str) -> Option<(usize, &'a String)> {
+        rows.iter().enumerate().find(|(_, r)| r.contains(needle))
+    }
+
+    #[tokio::test]
+    async fn lyrics_panel_split_beside_the_queue() {
+        let (app, _rx) = lyrics_app();
+        let buf = render(&app, 90, 30);
+        let rows = rows(&buf);
+        let (y, title) = row_with(&rows, " Lyrics ").expect("lyrics panel");
+        assert!(title.contains("Queue (1)"), "side by side: {title}");
+        // `two` (2 s) is current, highlighted, in the middle row of the panel.
+        let (ty, line) = row_with(&rows, "two").unwrap();
+        let x = line.chars().position(|c| c == 't').unwrap() as u16;
+        assert_eq!(buf[(x, ty as u16)].fg, ratatui::style::Color::Yellow);
+        let inner_h = rows.len() - 1 - y - 1 - 1; // minus bar, top and bottom border
+        assert_eq!(ty, y + 1 + inner_h / 2, "{rows:#?}");
+        assert!(rows[ty - 1].contains("one") && rows[ty + 1].contains("three"));
+        assert!(!rows.iter().any(|r| r.contains("[ti")));
+    }
+
+    #[tokio::test]
+    async fn lyrics_panel_stacks_on_narrow_and_hides_on_compact() {
+        let (mut app, _rx) = lyrics_app();
+        let rows = rows(&render(&app, 70, 30));
+        let (ly, lrow) = row_with(&rows, " Lyrics ").expect("lyrics panel");
+        let (qy, _) = row_with(&rows, "Queue (1)").unwrap();
+        assert!(ly < qy, "lyrics above the queue");
+        assert!(!lrow.contains("Queue"));
+
+        // Compact player box: no lyrics.
+        let rows = super::tests::rows(&render(&app, 90, 15));
+        assert!(row_with(&rows, " Lyrics ").is_none());
+        assert!(row_with(&rows, "Queue (1)").is_some());
+
+        // Before the first stamp: first line shown, not highlighted.
+        app.now = app.started + Duration::from_millis(500);
+        let buf = render(&app, 90, 30);
+        let rows = super::tests::rows(&buf);
+        let (y, line) = row_with(&rows, "one").unwrap();
+        let x = line.chars().position(|c| c == 'o').unwrap() as u16;
+        assert_ne!(buf[(x, y as u16)].fg, ratatui::style::Color::Yellow);
+    }
+
+    #[tokio::test]
+    async fn no_timed_lyrics_shows_only_the_queue() {
+        let (mut app, _rx) = lyrics_app();
+        app.store.lyrics = None;
+        let rows = rows(&render(&app, 90, 30));
+        assert!(row_with(&rows, " Lyrics ").is_none());
+        let (_, q) = row_with(&rows, "Queue (1)").unwrap();
+        assert!(q.starts_with("╭ Queue (1)"), "full width: {q}");
+    }
+
+    #[test]
+    fn fetch_messages() {
+        use yamp_proto::{FetchResult as R, LyricsFormat as F};
+        let msg = |result, format: Option<F>| {
+            let mut d = detail(1);
+            d.lyrics = format.map(|format| yamp_proto::Lyrics {
+                text: "x".into(),
+                format,
+                source: yamp_proto::LyricsSource::Lrclib,
+            });
+            fetch_message(&yamp_proto::LyricsFetch { result, detail: d })
+        };
+        assert_eq!(msg(R::Found, Some(F::Lrc)), "lyrics found (timed)");
+        assert_eq!(msg(R::Found, Some(F::Plain)), "lyrics found (plain)");
+        assert_eq!(msg(R::NotFound, None), "no lyrics found");
+        assert_eq!(msg(R::Instrumental, None), "instrumental");
+        assert_eq!(msg(R::Kept, Some(F::Plain)), "kept your lyrics");
     }
 }

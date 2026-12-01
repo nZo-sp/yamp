@@ -6,7 +6,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph, Wrap};
-use yamp_proto::{EnqueuePosition, LyricsFormat, Method, SongDetail, SongId};
+use yamp_proto::{EnqueuePosition, LyricsFormat, LyricsSource, Method, SongDetail, SongId};
 
 use super::input::{Prompt, PromptKey};
 use super::meta_form::{FormKey, MetaForm};
@@ -180,6 +180,7 @@ impl SongView {
                 });
             }
             KeyCode::Char('e') => return Action::EditLyrics,
+            KeyCode::Char('F') => return Action::FetchLyrics(id),
             KeyCode::Char('E') => self.form = Some(MetaForm::new(&detail.song)),
             KeyCode::Enter => {
                 return Action::Command(Method::QueueAdd {
@@ -267,12 +268,16 @@ impl SongView {
                     LyricsFormat::Plain => "plain",
                     LyricsFormat::Lrc => "lrc",
                 };
-                (format!(" Lyrics ({fmt}) "), l.text.as_str())
+                let source = match l.source {
+                    LyricsSource::User => "yours",
+                    LyricsSource::Lrclib => "lrclib",
+                };
+                (format!(" Lyrics ({fmt} · {source}) "), l.text.as_str())
             }
             None => (" Lyrics ".to_string(), ""),
         };
         let lyrics = if text.is_empty() {
-            Paragraph::new(" none: e opens $EDITOR").dim()
+            Paragraph::new(" none: e opens $EDITOR · F fetches from lrclib").dim()
         } else {
             Paragraph::new(text)
                 .wrap(Wrap { trim: false })
@@ -301,7 +306,8 @@ impl SongView {
             f.render_widget(
                 Line::from(
                     " ⏎ play now · t add tag · d remove tag · ↑↓ select tag · \
-                     e edit lyrics · E edit metadata · J/K scroll lyrics · esc close",
+                     e edit lyrics · F fetch lyrics · E edit metadata · J/K scroll lyrics · \
+                     esc close",
                 )
                 .dim(),
                 footer,
@@ -389,6 +395,7 @@ mod tests {
                 tag: "rock".into()
             })
         );
+        assert_eq!(v.on_key(key(KeyCode::Char('F'))), Action::FetchLyrics(7));
     }
 
     #[test]
