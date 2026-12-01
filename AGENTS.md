@@ -98,7 +98,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-No active plan. Plans 001–002 are `done` (archived). Plans 003–004 are `draft`; next: activate 003.
+Active plan: 003 (`docs/plans/003-provider-ytdlp.md`). Plans 001–002 are `done` (archived); 004 is `draft`.
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -116,4 +116,5 @@ doc is deleted.
 | `docs/modules/library.md` | Library DB schema, tags/lyrics queries, scanner, tag expressions |
 | `docs/modules/audio.md` | Audio engine: decoder, resampler, node pipeline, outputs, flush/position logic |
 | `docs/modules/player.md` | Queue logic (commands, effects, edge-case choices), player actor |
+| `docs/modules/provider.md` | Provider trait, ProviderManager (download jobs), yt-dlp provider |
 | `docs/modules/yampd.md` | Daemon binary: config file, startup, shutdown |
