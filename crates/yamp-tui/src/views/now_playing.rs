@@ -1,14 +1,75 @@
-//! Now playing (song, progress, volume, loop) above the queue.
+//! Now playing (song, progress, volume, loop) above the queue, with a cursor over the
+//! queue for jump / remove / move.
 
+use std::cell::Cell;
+
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, LineGauge, List, ListItem, ListState, Paragraph};
-use yamp_proto::{PlaybackState, Song};
+use yamp_proto::{Method, PlaybackState, Queue, Song};
 
-use super::fmt_ms;
+use super::{Action, fmt_ms};
 use crate::app::App;
+
+/// The queue cursor. It starts on the current entry when the queue fills, then stays on
+/// its index (track changes don't move it), clamped when the queue shrinks.
+#[derive(Debug, Default)]
+pub struct QueueView {
+    /// `None` while the queue is empty.
+    pub cursor: Option<usize>,
+    /// The list's scroll offset at the last draw, so scrolling is stable.
+    offset: Cell<usize>,
+}
+
+impl QueueView {
+    /// Call after every queue change.
+    pub fn sync(&mut self, queue: &Queue) {
+        let len = queue.songs.len();
+        self.cursor = match self.cursor {
+            _ if len == 0 => None,
+            None => Some(queue.current.unwrap_or(0).min(len - 1)),
+            Some(c) => Some(c.min(len - 1)),
+        };
+    }
+
+    pub fn on_key(&mut self, key: KeyEvent, queue: &Queue) -> Action {
+        let Some(c) = self.cursor else {
+            return Action::Ignored;
+        };
+        let last = queue.songs.len().saturating_sub(1);
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => self.cursor = Some(c.saturating_sub(1)),
+            KeyCode::Down | KeyCode::Char('j') => self.cursor = Some((c + 1).min(last)),
+            KeyCode::Char('g') => self.cursor = Some(0),
+            KeyCode::Char('G') => self.cursor = Some(last),
+            KeyCode::Enter => return Action::Command(Method::Jump { index: c }),
+            KeyCode::Char('d') | KeyCode::Delete => {
+                return Action::Command(Method::QueueRemove { index: c });
+            }
+            // Move the entry; the cursor goes with it (the `queue_changed` event confirms).
+            KeyCode::Char('J') if c < last => {
+                self.cursor = Some(c + 1);
+                return Action::Command(Method::QueueMove { from: c, to: c + 1 });
+            }
+            KeyCode::Char('K') if c > 0 => {
+                self.cursor = Some(c - 1);
+                return Action::Command(Method::QueueMove { from: c, to: c - 1 });
+            }
+            KeyCode::Char('J' | 'K') => {}
+            KeyCode::Char('i') => {
+                return queue
+                    .songs
+                    .get(c)
+                    .map_or(Action::Ignored, |s| Action::Open(s.id));
+            }
+            _ => return Action::Ignored,
+        }
+        Action::Redraw
+    }
+}
 
 pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     let [top, queue] = Layout::vertical([Constraint::Length(6), Constraint::Min(0)]).areas(area);
@@ -95,10 +156,23 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App) {
         return;
     }
     let width = queue.songs.len().to_string().len();
+    let accent = Style::new().fg(Color::Green).bold();
     let items = queue.songs.iter().enumerate().map(|(i, s)| {
+        let playing = queue.current == Some(i);
+        let marker = if playing {
+            Span::styled("▶", accent)
+        } else {
+            Span::raw(" ")
+        };
+        let title = if playing {
+            Span::styled(s.title.clone(), accent)
+        } else {
+            Span::raw(s.title.clone())
+        };
         let mut spans = vec![
+            marker,
             Span::raw(format!(" {:>width$}  ", i + 1)).dim(),
-            Span::raw(s.title.clone()),
+            title,
         ];
         if let Some(a) = &s.artist {
             spans.push(Span::raw(format!(" — {a}")).dim());
@@ -111,11 +185,100 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App) {
         }
         ListItem::new(Line::from(spans))
     });
+    // Selected = reversed, on top of the playing style when it is the same row.
     let list = List::new(items)
         .block(block)
-        .highlight_style(Style::new().fg(Color::Green).bold())
-        .highlight_symbol("▶");
-    // Selecting the current entry keeps it in view.
-    let mut state = ListState::default().with_selected(queue.current);
+        .highlight_style(Style::new().reversed());
+    let qv = &app.queue_view;
+    let mut state = ListState::default()
+        .with_offset(qv.offset.get())
+        .with_selected(qv.cursor);
     f.render_stateful_widget(list, area, &mut state);
+    qv.offset.set(state.offset());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyModifiers;
+
+    fn key(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
+
+    fn queue(n: i64, current: Option<usize>) -> Queue {
+        Queue {
+            current,
+            songs: (1..=n)
+                .map(|id| Song {
+                    id,
+                    path: format!("{id}.mp3"),
+                    title: format!("song {id}"),
+                    artist: None,
+                    album: None,
+                    duration_ms: None,
+                    year: None,
+                    genre: None,
+                    missing: false,
+                    tags: vec![],
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn cursor_starts_on_current_stays_put_and_clamps() {
+        let mut v = QueueView::default();
+        v.sync(&queue(0, None));
+        assert_eq!(v.cursor, None);
+        v.sync(&queue(5, Some(3)));
+        assert_eq!(v.cursor, Some(3));
+        // Track change: the cursor stays.
+        v.sync(&queue(5, Some(4)));
+        assert_eq!(v.cursor, Some(3));
+        // Shrink: clamped.
+        v.sync(&queue(2, Some(0)));
+        assert_eq!(v.cursor, Some(1));
+        // Emptied, then refilled: back on the current entry.
+        v.sync(&queue(0, None));
+        v.sync(&queue(3, None));
+        assert_eq!(v.cursor, Some(0));
+    }
+
+    #[test]
+    fn keys_move_the_cursor_and_send_queue_methods() {
+        let q = queue(3, Some(0));
+        let mut v = QueueView::default();
+        v.sync(&q);
+        assert_eq!(v.on_key(key(KeyCode::Up), &q), Action::Redraw);
+        assert_eq!(v.cursor, Some(0));
+        v.on_key(key(KeyCode::Char('j')), &q);
+        assert_eq!(
+            v.on_key(key(KeyCode::Enter), &q),
+            Action::Command(Method::Jump { index: 1 })
+        );
+        assert_eq!(
+            v.on_key(key(KeyCode::Delete), &q),
+            Action::Command(Method::QueueRemove { index: 1 })
+        );
+        assert_eq!(v.on_key(key(KeyCode::Char('i')), &q), Action::Open(2));
+        assert_eq!(
+            v.on_key(key(KeyCode::Char('J')), &q),
+            Action::Command(Method::QueueMove { from: 1, to: 2 })
+        );
+        assert_eq!(v.cursor, Some(2));
+        // Already last: nothing to send.
+        assert_eq!(v.on_key(key(KeyCode::Char('J')), &q), Action::Redraw);
+        assert_eq!(
+            v.on_key(key(KeyCode::Char('K')), &q),
+            Action::Command(Method::QueueMove { from: 2, to: 1 })
+        );
+        assert_eq!(v.cursor, Some(1));
+        v.on_key(key(KeyCode::Char('G')), &q);
+        assert_eq!(v.cursor, Some(2));
+        v.on_key(key(KeyCode::Char('g')), &q);
+        assert_eq!(v.cursor, Some(0));
+        // Global keys fall through.
+        assert_eq!(v.on_key(key(KeyCode::Char('n')), &q), Action::Ignored);
+    }
 }

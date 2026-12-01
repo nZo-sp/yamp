@@ -17,7 +17,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
   `Action` (what a view asks the app to do), header tabs, status bar, `fmt_ms`;
-  `now_playing.rs`: song, progress gauge, volume/loop, queue with the current entry marked;
+  `now_playing.rs`: song, progress gauge, volume/loop, queue (playing entry `▶` + green,
+  `QueueView` cursor reversed; both combine on one row);
   `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
   `song.rs`: `SongView` (detail, tag selection, add-tag prompt, lyrics format choice);
   `download.rs`: `Downloads` (provider picker, search results, job list; `on_key(key,
@@ -102,7 +103,11 @@ Downloads (newest first): `Enter` enqueue now, `a` end, `A` next, `i` song detai
 
 Logs: `↑↓`/`jk` scroll, `g` top, `G` bottom (follow).
 
-Now playing: `i` opens the current song. Song: `Enter` enqueue now, `t` add tag, `d`/`Del`
+Now playing (queue cursor): `↑↓`/`jk`/`g`/`G` move, `Enter` jump (`player.jump`),
+`d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
+`queue_changed` event confirms), `i` opens the selected entry's song. The cursor is set
+to the current entry when the queue fills, then stays on its index (track changes don't
+move it) and is clamped when the queue shrinks (`QueueView::sync` after every event). Song: `Enter` enqueue now, `t` add tag, `d`/`Del`
 remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `J`/`K` or `PgUp`/`PgDn`
 scroll lyrics.
 Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status

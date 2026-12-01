@@ -60,7 +60,7 @@ Design choices made here (spec left them to the plan, or settled with the user):
   commands, daemon `error` events, connect/disconnect, download queued/finished/failed,
   `library_changed`, rescans and queue edits sent from this TUI, every notice. `Logs` view:
   `↑↓`/`jk`/`g`/`G`, follows the tail unless scrolled up. Tests: cap, follow/scroll.
-- [ ] 3. [M] Queue selection (T3): cursor in Now playing (starts on the current entry,
+- [x] 3. [M] Queue selection (T3): cursor in Now playing (starts on the current entry,
   scrolls into view, stays put on track change, clamped on shrink); styles playing `▶` +
   accent, selected reversed, combined. `Enter` jump, `d`/`Del` remove, `J`/`K` move
   down/up (cursor follows). Tests: cursor rules, the sent methods.

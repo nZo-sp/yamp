@@ -36,7 +36,13 @@ pub const KEYMAP: &[Section] = &[
     ),
     (
         "Now playing",
-        &[("i", "current song details", Some("info"))],
+        &[
+            ("↑↓ jk  g G", "select a queue entry", None),
+            ("⏎", "play the selected entry", Some("play")),
+            ("d  Del", "remove it from the queue", Some("remove")),
+            ("J  K", "move it down / up", Some("move")),
+            ("i", "its song details", Some("info")),
+        ],
     ),
     (
         "Library",
@@ -221,7 +227,7 @@ mod tests {
         );
         assert_eq!(hints("Library", 33), "⏎ a A play/end/next  / t x filter");
         assert_eq!(hints("Library", 5), "");
-        assert_eq!(hints("Now playing", 14), "i info  ? help");
+        assert_eq!(hints("Now playing", 22), "⏎ play  d Del remove");
     }
 
     #[test]

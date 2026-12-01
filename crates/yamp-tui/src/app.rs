@@ -16,6 +16,7 @@ use crate::state::{Conn, Store};
 use crate::views::download::Downloads;
 use crate::views::library::Library;
 use crate::views::logs::Logs;
+use crate::views::now_playing::QueueView;
 use crate::views::quit::{self, Answer, QuitPrompt};
 use crate::views::song::SongView;
 use crate::views::{self, Action};
@@ -127,6 +128,7 @@ pub struct App {
     pub song: SongView,
     pub downloads: Downloads,
     pub logs: Logs,
+    pub queue_view: QueueView,
     /// The `?` overlay is shown; the next key closes it.
     pub help: bool,
     /// Set by `e` in the song view; the run loop hands the terminal to the editor.
@@ -155,6 +157,7 @@ impl App {
             song: SongView::default(),
             downloads: Downloads::default(),
             logs: Logs::default(),
+            queue_view: QueueView::default(),
             help: false,
             edit_lyrics: false,
             connects: 0,
@@ -238,13 +241,7 @@ impl App {
             return true;
         }
         let action = match self.view {
-            View::NowPlaying => match key.code {
-                KeyCode::Char('i') => self
-                    .store
-                    .current_song()
-                    .map_or(Action::Ignored, |s| Action::Open(s.id)),
-                _ => Action::Ignored,
-            },
+            View::NowPlaying => self.queue_view.on_key(key, &self.store.queue),
             View::Library => self.library.on_key(key),
             View::Song => self.song.on_key(key),
             View::Download => self.downloads.on_key(key, &self.store),
@@ -581,6 +578,7 @@ impl App {
                     }
                 }
                 self.store.apply(ev);
+                self.queue_view.sync(&self.store.queue);
             }
             ClientMsg::Reply { tag, reply } => self.on_reply(tag, reply),
         }
@@ -712,7 +710,7 @@ mod tests {
         let bar: String = (0..60).map(|x| buf[(x, 4)].symbol()).collect();
         assert_eq!(
             bar,
-            " connected  next: queue is empty             i info  ? help "
+            " connected  next: queue is empty       ⏎ play  d Del remove "
         );
     }
 

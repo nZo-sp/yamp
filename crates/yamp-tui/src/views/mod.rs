@@ -5,7 +5,7 @@ mod help;
 mod input;
 pub mod library;
 pub mod logs;
-mod now_playing;
+pub mod now_playing;
 pub mod quit;
 pub mod song;
 
