@@ -98,7 +98,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active plan: `docs/plans/012-lyrics-sync.md` (spec 008). Plans 001–011 are `done` (archived).
+No active plan. Plans 001–012 are `done` (archived).
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -114,7 +114,7 @@ doc is deleted.
 | `docs/specs/006-live-spectrum.md` | Live spectrum: sink tap, FFT bands, `spectrum.subscribe`, TUI equalizer + big visualizer |
 | `docs/specs/007-stop-daemon.md` | `yamp --stop`, attached-TUI quit prompt (default no) |
 | `docs/specs/008-lyrics-sync.md` | Lyrics with mismatched duration: fallback hits, needs-sync flag, `[+T]`/`[-T]` gap tags |
-| `docs/plans/012-lyrics-sync.md` | Active: lyrics sync (fallback hits, needs-sync flag, `library.mark_lyrics_synced`, LRC gap tags, TUI `S`) |
+| `docs/plans/archive/012-lyrics-sync.md` | Done: lyrics sync (fallback hits, needs-sync flag, `library.mark_lyrics_synced`, LRC gap tags, TUI `S`); review notes list known limits |
 | `docs/plans/archive/011-stop-daemon.md` | Done: `yamp --stop`, attached-TUI quit prompt `[y/N]`; review notes list known limits |
 | `docs/plans/archive/010-live-spectrum.md` | Done: spectrum analyzer + sink tap, `spectrum.subscribe` per WS connection, TUI live equalizer, big visualizer (`v`, `r`, `◂`/`▸`); review notes list known limits |
 | `docs/plans/archive/009-lyrics-fetch.md` | Done: LRCLIB client, lyrics source/checks, `library.fetch_lyrics`, auto-fetch on play, TUI LRC parser + rolling lyrics panel, song modal `F`; review notes list known limits |

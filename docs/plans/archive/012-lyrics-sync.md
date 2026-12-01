@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/008-lyrics-sync.md
 depends_on: [docs/plans/archive/009-lyrics-fetch.md]
 ---
@@ -25,3 +25,9 @@ Spec 008: S1–S8.
 
 ## Review notes
 - S4: no `lyrics_missing` error code exists; `library.mark_lyrics_synced` on a song without lyrics returns `not_found` (library `Error::NoLyrics`).
+- Review: diff checked against S1–S8; all covered. Workspace tests and clippy clean.
+- Verified by unit, dispatch, HTTP and render tests; not checked by eye in a real terminal
+  and not against the real lrclib.net.
+- Known limits: the fallback picks the closest synced hit with no upper bound on the
+  duration gap (a very different version can win); gap tags are yamp-only LRC; songs checked
+  `not_found` before this change are only retried with `F`.
