@@ -1,0 +1,9 @@
+[package]
+name = "yamp-provider"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

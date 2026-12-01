@@ -1,0 +1,9 @@
+[package]
+name = "yamp-proto"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

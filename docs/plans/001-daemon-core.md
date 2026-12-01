@@ -20,7 +20,7 @@ shuffled through a dev entry point. No HTTP yet (that's plan 002).
 - `docs/modules/{library,audio,player,yampd}.md`
 
 ## Tasks
-- [ ] 1. [S] Workspace skeleton: root `Cargo.toml` with members `yamp-proto`, `yamp-library`, `yamp-audio`, `yamp-player`, `yamp-provider`, `yampd`, `yamp-tui` (empty lib/bin stubs), shared `[workspace.dependencies]`, release profile from the spec, `.gitignore`. Verify: `cargo build` and `cargo clippy` are clean.
+- [x] 1. [S] Workspace skeleton: root `Cargo.toml` with members `yamp-proto`, `yamp-library`, `yamp-audio`, `yamp-player`, `yamp-provider`, `yampd`, `yamp-tui` (empty lib/bin stubs), shared `[workspace.dependencies]`, release profile from the spec, `.gitignore`. Verify: `cargo build` and `cargo clippy` are clean.
 - [ ] 2. [M] `yampd` config: TOML at XDG paths (`library_path`, `bind`, `port`=7373, `db_path`, `volume`, `providers.ytdlp.subdir`), defaults written on first run, `tracing` logging, graceful shutdown on SIGINT/SIGTERM. Verify: unit tests for defaults/parse plus a manual run.
 - [ ] 3. [M] `yamp-library` DB: `rusqlite` bundled, migrations (`songs(id, rel_path UNIQUE, hash, size, mtime, title, artist, album, duration_ms, missing, added_at)`, `song_tags(song_id, tag)`, `lyrics(song_id PK, text, format)`), CRUD for tags/lyrics with normalization (trim, lowercase, reject `,` and `|`). Verify: unit tests on an in-memory DB.
 - [ ] 4. [M] Scanner: recursive walk filtered by extension, `lofty` metadata, xxh3 hash (size + first/last 1 MiB), skip unchanged mtime/size, reconcile new/moved/missing (D5). Verify: tests on temp dirs covering add, rename (keeps tags), delete (flagged missing) and re-add.
