@@ -72,6 +72,7 @@ pub const KEYMAP: &[Section] = &[
             ("t  d", "add / remove tag", Some("tag +/-")),
             ("e", "edit lyrics in $EDITOR", Some("lyrics")),
             ("J K  PgUp PgDn", "scroll lyrics", None),
+            ("Esc", "close", Some("close")),
         ],
     ),
     (
@@ -204,8 +205,12 @@ mod tests {
 
     #[test]
     fn every_view_has_hints_that_fit() {
-        for v in crate::app::View::ALL {
-            let title = v.title();
+        let modals = ["Song"];
+        for title in crate::app::View::ALL
+            .iter()
+            .map(|v| v.title())
+            .chain(modals)
+        {
             assert!(
                 KEYMAP.iter().any(|s| s.0 == title),
                 "no KEYMAP section for {title}"

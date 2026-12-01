@@ -81,25 +81,24 @@ const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 pub enum View {
     NowPlaying,
     Library,
-    Song,
     Download,
     Logs,
 }
 
+/// A popup drawn over the view; it gets keys before the view. The song modal's state
+/// lives in `App::song` (there is only ever one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Modal {
+    Song,
+}
+
 impl View {
-    pub const ALL: &[View] = &[
-        View::NowPlaying,
-        View::Library,
-        View::Song,
-        View::Download,
-        View::Logs,
-    ];
+    pub const ALL: &[View] = &[View::NowPlaying, View::Library, View::Download, View::Logs];
 
     pub fn title(self) -> &'static str {
         match self {
             View::NowPlaying => "Now playing",
             View::Library => "Library",
-            View::Song => "Song",
             View::Download => "Download",
             View::Logs => "Logs",
         }
@@ -129,6 +128,8 @@ pub struct App {
     pub downloads: Downloads,
     pub logs: Logs,
     pub queue_view: QueueView,
+    /// Open modals, topmost last.
+    pub modals: Vec<Modal>,
     /// The `?` overlay is shown; the next key closes it.
     pub help: bool,
     /// Set by `e` in the song view; the run loop hands the terminal to the editor.
@@ -158,6 +159,7 @@ impl App {
             downloads: Downloads::default(),
             logs: Logs::default(),
             queue_view: QueueView::default(),
+            modals: Vec::new(),
             help: false,
             edit_lyrics: false,
             connects: 0,
@@ -240,23 +242,28 @@ impl App {
             self.help = false;
             return true;
         }
-        let action = match self.view {
-            View::NowPlaying => self.queue_view.on_key(key, &self.store.queue),
-            View::Library => self.library.on_key(key),
-            View::Song => self.song.on_key(key),
-            View::Download => self.downloads.on_key(key, &self.store),
-            View::Logs => self.logs.on_key(key),
+        let modal = self.modals.last().copied();
+        let action = match (modal, self.view) {
+            (Some(Modal::Song), _) => self.song.on_key(key),
+            (None, View::NowPlaying) => self.queue_view.on_key(key, &self.store.queue),
+            (None, View::Library) => self.library.on_key(key),
+            (None, View::Download) => self.downloads.on_key(key, &self.store),
+            (None, View::Logs) => self.logs.on_key(key),
         };
         match action {
-            Action::Ignored if self.view_has_focus() => false,
+            Action::Ignored if self.has_focus() => false,
+            Action::Ignored if modal.is_some() && key.code == KeyCode::Esc => {
+                self.modals.pop();
+                true
+            }
             Action::Ignored => self.global_key(key),
             Action::Redraw => true,
             Action::Fetch => {
-                match self.view {
-                    View::Library => self.fetch_library(),
-                    View::Song => self.fetch_song(),
-                    View::Download => self.search(),
-                    View::NowPlaying | View::Logs => {}
+                match (modal, self.view) {
+                    (Some(Modal::Song), _) => self.fetch_song(),
+                    (None, View::Library) => self.fetch_library(),
+                    (None, View::Download) => self.search(),
+                    (None, View::NowPlaying | View::Logs) => {}
                 }
                 true
             }
@@ -265,8 +272,7 @@ impl App {
                 true
             }
             Action::Open(id) => {
-                self.song.open(id);
-                self.view = View::Song;
+                self.open_song(id);
                 true
             }
             Action::EditLyrics => {
@@ -274,6 +280,20 @@ impl App {
                 false
             }
         }
+    }
+
+    /// Shows `id` in the song modal (opening it if needed).
+    fn open_song(&mut self, id: yamp_proto::SongId) {
+        self.song.open(id);
+        if self.modals.last() != Some(&Modal::Song) {
+            self.modals.push(Modal::Song);
+        }
+    }
+
+    /// Switches the view behind the modals; they close.
+    fn switch_view(&mut self, view: View) {
+        self.modals.clear();
+        self.view = view;
     }
 
     /// `q` / C-c: quit, or ask first if we started the connected daemon.
@@ -304,20 +324,24 @@ impl App {
 
     /// The `KEYMAP` section whose hints the status bar shows.
     pub fn hint_context(&self) -> &'static str {
-        if self.view_has_focus() {
+        if self.has_focus() {
             "Prompts"
         } else {
-            self.view.title()
+            match self.modals.last() {
+                Some(Modal::Song) => "Song",
+                None => self.view.title(),
+            }
         }
     }
 
-    /// A text prompt is open: keys must not fall through to the global keymap.
-    fn view_has_focus(&self) -> bool {
-        match self.view {
-            View::NowPlaying | View::Logs => false,
-            View::Library => self.library.has_focus(),
-            View::Song => self.song.has_focus(),
-            View::Download => self.downloads.has_focus(),
+    /// A text prompt (of the top modal, else the view) is open: keys must not fall
+    /// through to the global keymap.
+    fn has_focus(&self) -> bool {
+        match (self.modals.last(), self.view) {
+            (Some(Modal::Song), _) => self.song.has_focus(),
+            (None, View::NowPlaying | View::Logs) => false,
+            (None, View::Library) => self.library.has_focus(),
+            (None, View::Download) => self.downloads.has_focus(),
         }
     }
 
@@ -344,18 +368,23 @@ impl App {
             return false;
         }
         let key = Some((self.store.library_rev, self.connects));
+        let mut dirty = false;
+        if self.modals.last() == Some(&Modal::Song)
+            && self.song.id.is_some()
+            && self.song.loaded_for != key
+        {
+            self.fetch_song();
+            dirty = true;
+        }
         match self.view {
             View::Library if self.library.loaded_for != key => self.fetch_library(),
-            View::Song if self.song.id.is_some() && self.song.loaded_for != key => {
-                self.fetch_song();
-            }
             View::Download if self.downloads.loaded_for != Some(self.connects) => {
                 // The snapshot has no jobs; events keep them current after this.
                 self.downloads.loaded_for = Some(self.connects);
                 self.client.request(Method::Providers {}, Tag::Providers);
                 self.client.request(Method::Downloads {}, Tag::Jobs);
             }
-            _ => return false,
+            _ => return dirty,
         }
         true
     }
@@ -409,11 +438,11 @@ impl App {
             KeyCode::Right => self.seek_by(SEEK_STEP_MS as i64),
             KeyCode::Left => self.seek_by(-(SEEK_STEP_MS as i64)),
             KeyCode::Char('/') => {
-                self.view = View::Library;
+                self.switch_view(View::Library);
                 self.library.open_search();
             }
-            KeyCode::Tab => self.view = self.view.next(),
-            KeyCode::BackTab => self.view = self.view.prev(),
+            KeyCode::Tab => self.switch_view(self.view.next()),
+            KeyCode::BackTab => self.switch_view(self.view.prev()),
             _ => return false,
         }
         true
@@ -815,5 +844,134 @@ mod tests {
         // Not ours any more (until `daemon.info` says so): quit without asking.
         app.on_key(key(KeyCode::Char('q')));
         assert!(app.quit);
+    }
+
+    fn song(id: i64) -> yamp_proto::Song {
+        yamp_proto::Song {
+            id,
+            path: format!("{id}.mp3"),
+            title: format!("song {id}"),
+            artist: None,
+            album: None,
+            duration_ms: None,
+            year: None,
+            genre: None,
+            missing: false,
+            tags: vec!["live".into()],
+        }
+    }
+
+    fn detail(id: i64) -> yamp_proto::SongDetail {
+        yamp_proto::SongDetail {
+            song: song(id),
+            lyrics: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn song_modal_opens_from_each_view_and_esc_closes() {
+        let (mut app, _rx) = owning_app();
+        // Now playing: the queue cursor's entry.
+        app.store.queue = yamp_proto::Queue {
+            current: Some(0),
+            songs: vec![song(1), song(2)],
+        };
+        app.queue_view.sync(&app.store.queue);
+        app.on_key(key(KeyCode::Char('i')));
+        assert_eq!(
+            (app.modals.as_slice(), app.song.id),
+            (&[Modal::Song][..], Some(1))
+        );
+        assert!(app.sync_views(), "the detail is fetched");
+        assert!(app.song.loading);
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.modals.is_empty());
+        assert_eq!(app.view, View::NowPlaying);
+
+        // Library: the selected row.
+        app.on_key(key(KeyCode::Tab));
+        app.library.set_page(yamp_proto::SongPage {
+            songs: vec![song(5)],
+            total: 1,
+        });
+        app.on_key(key(KeyCode::Char('i')));
+        assert_eq!((app.modals.len(), app.song.id), (1, Some(5)));
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!((app.modals.len(), app.view), (0, View::Library));
+
+        // Download: a job finished while connected.
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.view, View::Download);
+        let job = yamp_proto::DownloadJob {
+            id: 1,
+            provider: "ytdlp".into(),
+            track: yamp_proto::RemoteTrack {
+                id: "x".into(),
+                title: "x".into(),
+                uploader: None,
+                duration_ms: None,
+                url: None,
+            },
+            state: yamp_proto::DownloadState::Done,
+            progress: Default::default(),
+            path: None,
+            error: None,
+        };
+        app.store.set_downloads(vec![job.clone()]);
+        app.store.apply(Event::DownloadFinished {
+            job: Box::new(job),
+            song: Some(song(9)),
+        });
+        app.on_key(key(KeyCode::Char('w')));
+        app.on_key(key(KeyCode::Char('i')));
+        assert_eq!((app.modals.len(), app.song.id), (1, Some(9)));
+        assert_eq!(app.hint_context(), "Song");
+        // Switching views closes the modal.
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!((app.modals.len(), app.view), (0, View::Logs));
+    }
+
+    #[tokio::test]
+    async fn modal_gets_keys_before_the_view_and_global_map() {
+        let (mut app, _rx) = owning_app();
+        app.view = View::Library;
+        app.library.set_page(yamp_proto::SongPage {
+            songs: vec![song(1), song(2)],
+            total: 2,
+        });
+        app.on_key(key(KeyCode::Char('i')));
+        app.song.set_detail(detail(1));
+        // `j` moves the tag selection, not the library row.
+        app.on_key(key(KeyCode::Char('j')));
+        assert_eq!(app.library.selected, 0);
+        // The tag prompt takes every key, including `q` and `Esc`.
+        app.on_key(key(KeyCode::Char('t')));
+        assert_eq!(app.hint_context(), "Prompts");
+        app.on_key(key(KeyCode::Char('q')));
+        assert!(!app.quit);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.modals.len(), 1, "Esc closed the prompt, not the modal");
+        // Keys the modal ignores reach the global map.
+        app.on_key(key(KeyCode::Char('?')));
+        assert!(app.help);
+        app.on_key(key(KeyCode::Char('x')));
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.modals.is_empty());
+
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 12)).unwrap();
+        app.store.status = Some(yamp_proto::Status {
+            state: yamp_proto::PlaybackState::Stopped,
+            current: None,
+            song: None,
+            position_ms: 0,
+            duration_ms: None,
+            volume: 50,
+            loop_on: false,
+        });
+        app.on_key(key(KeyCode::Char('i')));
+        t.draw(|f| views::draw(f, &app)).unwrap();
+        let buf = t.backend().buffer();
+        let row: String = (0..60).map(|x| buf[(x, 2)].symbol()).collect();
+        assert!(row.contains("Song (Esc closes)"), "{row}");
     }
 }

@@ -172,10 +172,10 @@ impl SongView {
 
     pub fn draw(&self, f: &mut Frame, area: Rect) {
         let Some(d) = &self.detail else {
-            let msg = if self.id.is_some() {
+            let msg = if self.loading {
                 " loading…"
             } else {
-                " no song open: press i on a song in the library (or in now playing)"
+                " no details"
             };
             f.render_widget(Paragraph::new(msg).dim(), area);
             return;
@@ -187,11 +187,17 @@ impl SongView {
         ])
         .areas(area);
         let s = &d.song;
-        let mut info = vec![s.artist.clone(), s.album.clone(), s.duration_ms.map(fmt_ms)]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ");
+        let mut info = vec![
+            s.artist.clone(),
+            s.album.clone(),
+            s.year.map(|y| y.to_string()),
+            s.genre.clone(),
+            s.duration_ms.map(fmt_ms),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
         if info.is_empty() {
             info = "unknown artist".into();
         }
@@ -264,7 +270,7 @@ impl SongView {
             f.render_widget(
                 Line::from(
                     " ⏎ play now · t add tag · d remove tag · ↑↓ select tag · \
-                     e edit lyrics · J/K scroll lyrics",
+                     e edit lyrics · J/K scroll lyrics · esc close",
                 )
                 .dim(),
                 footer,

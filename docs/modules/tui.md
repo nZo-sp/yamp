@@ -9,8 +9,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `ratatui::init()`/`restore()`. `owned_pid` = pid of a daemon this process started.
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror) and `Conn`.
-- `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (tab order), `Tag` (what a
-  reply is for).
+- `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (tab order: Now playing,
+  Library, Download, Logs), `Modal` (popups over the view), `Tag` (what a reply is for).
 - `crates/yamp-tui/src/notice.rs`: `Notice { text, level: Info | Error, until }`, the
   status bar's message; errors expire after `ERROR_TTL` (5 s).
 - `crates/yamp-tui/src/editor.rs`: `edit(text, ext)` runs `$VISUAL`/`$EDITOR` (default
@@ -20,7 +20,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `now_playing.rs`: song, progress gauge, volume/loop, queue (playing entry `▶` + green,
   `QueueView` cursor reversed; both combine on one row);
   `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
-  `song.rs`: `SongView` (detail, tag selection, add-tag prompt, lyrics format choice);
+  `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
+  prompt, lyrics format choice);
   `download.rs`: `Downloads` (provider picker, search results, job list; `on_key(key,
   &Store)` → `Action`);
   `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, scroll state);
@@ -44,7 +45,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - Library page: fetched with `library.songs` (page size 100) when the view is shown and its
   `loaded_for` (library revision, connect count) is out of date, or when the filter/page
   changes. Replies carry a generation (`Tag::LibraryPage`); stale ones are dropped.
-- Song view: `library.song` fetched the same way (`Tag::SongDetail`), and again on a
+- Song modal: `library.song` fetched (while it is the top modal) the same way (`Tag::SongDetail`), and again on a
   `song_updated` for that id (tag/lyrics edits come back as events, not from replies).
   `song_updated` also patches the shown library page.
 - Download view: `providers.list` and `downloads.list` are fetched when the view is shown
@@ -70,14 +71,22 @@ the tail; `↑`/`k`/`g` scroll (stopping at the first full screen, which needs t
 of the last draw, kept in a `Cell`), and scrolling back to the last entry follows again.
 While scrolled, dropping the oldest entry keeps the view on the same entries.
 
+## Modals
+`App.modals` is a stack (topmost last) of `Modal`s drawn over the view (`views::popup`:
+a bordered box with a 2/1-cell margin). The song modal's state is `App.song` (one at a
+time). `i` on a queue entry, library row or finished download opens it (`Action::Open`,
+`App::open_song`). Keys go to the top modal instead of the view; an `Esc` the modal
+ignores (no prompt open) pops it; switching views (`Tab`, `S-Tab`, `/`) closes all
+modals. The status bar hints use the top modal's `KEYMAP` section.
+
 ## Keymap
-View keys are tried first; keys a view ignores fall through to the global map, unless a
-prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
+The top modal's keys (else the view's) are tried first; keys it ignores fall through to
+the global map, unless a prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
 `Ctrl-U`/`Ctrl-W` delete).
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
 ±5 s, `L` loop, `s` stop, `C` clear queue, `/` library search (from any view),
-`Tab`/`Shift-Tab` switch view, `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
+`Tab`/`Shift-Tab` switch view (closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
 
 ## Quit prompt
@@ -105,9 +114,9 @@ Logs: `↑↓`/`jk` scroll, `g` top, `G` bottom (follow).
 
 Now playing (queue cursor): `↑↓`/`jk`/`g`/`G` move, `Enter` jump (`player.jump`),
 `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
-`queue_changed` event confirms), `i` opens the selected entry's song. The cursor is set
+`queue_changed` event confirms), `i` opens the selected entry's song (modal). The cursor is set
 to the current entry when the queue fills, then stays on its index (track changes don't
-move it) and is clamped when the queue shrinks (`QueueView::sync` after every event). Song: `Enter` enqueue now, `t` add tag, `d`/`Del`
+move it) and is clamped when the queue shrinks (`QueueView::sync` after every event). Song modal: `Esc` close, `Enter` enqueue now, `t` add tag, `d`/`Del`
 remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `J`/`K` or `PgUp`/`PgDn`
 scroll lyrics.
 Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status
@@ -118,13 +127,14 @@ Left: connection state, then the quit prompt or the current `Notice` (`App::info
 `App::error`; a newer one replaces the older). Errors are red and expire after 5 s through
 a `select!` branch that sleeps until `notice.until` (no timer while no error is shown);
 info stays until replaced, and a new command clears it. Right: key hints for
-`App::hint_context()` (a focused prompt → `Prompts`, else the view's title), built by
+`App::hint_context()` (a focused prompt → `Prompts`, else the top modal's section, else
+the view's title), built by
 `help::hints` from the `KEYMAP` entries with a hint label, then `? help`; whole entries
 are dropped from the right when the message leaves too little room.
 
 ## Invariants / gotchas
 - The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` (which also
-  feeds the status bar hints) and this doc. Change them together. Every `View::title`
+  feeds the status bar hints) and this doc. Change them together. Every `View::title` (and modal: `Song`)
   must name a `KEYMAP` section (tested).
 - Volume and seek update `Store` optimistically before the request, so repeated keys add
   up; the daemon's event then confirms or corrects the value.

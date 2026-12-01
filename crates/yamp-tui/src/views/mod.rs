@@ -10,14 +10,14 @@ pub mod quit;
 pub mod song;
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Tabs};
+use ratatui::widgets::{Block, Clear, Paragraph, Tabs};
 
 use yamp_proto::{Method, SongId};
 
-use crate::app::{App, View};
+use crate::app::{App, Modal, View};
 use crate::notice::Level;
 use crate::state::Conn;
 
@@ -51,15 +51,33 @@ pub fn draw(f: &mut Frame, app: &App) {
         match app.view {
             View::NowPlaying => now_playing::draw(f, main, app),
             View::Library => app.library.draw(f, main),
-            View::Song => app.song.draw(f, main),
             View::Download => app.downloads.draw(f, main, &app.store),
             View::Logs => app.logs.draw(f, main),
+        }
+        for modal in &app.modals {
+            match modal {
+                Modal::Song => {
+                    let inner = popup(f, main, " Song (Esc closes) ");
+                    app.song.draw(f, inner);
+                }
+            }
         }
     }
     draw_status_bar(f, bar, app);
     if app.help {
         help::draw(f, main);
     }
+}
+
+/// Clears a box over `area` (2-cell margin left/right, 1 top/bottom), draws its border
+/// and returns the inside.
+fn popup(f: &mut Frame, area: Rect, title: &str) -> Rect {
+    let r = area.inner(Margin::new(2, 1));
+    let block = Block::bordered().title(title.to_string());
+    let inner = block.inner(r);
+    f.render_widget(Clear, r);
+    f.render_widget(block, r);
+    inner
 }
 
 fn draw_header(f: &mut Frame, area: Rect, app: &App) {

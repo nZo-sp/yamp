@@ -26,10 +26,12 @@ Design choices made here (spec left them to the plan, or settled with the user):
 - **Queue cursor (T3)**: an index into `Store.queue`, clamped when the queue shrinks; it
   stays put on `track_changed`. `J`/`K` send `queue.move` and move the cursor with the
   entry optimistically (the `queue_changed` event confirms).
-- **Modals (T4, T5)**: `App.modal: Option<Modal>` (`Song(SongView)`, `Search(SearchView)`),
-  drawn over the view; keys go to the modal first, then the global map (except while a
-  text field has focus). `i` inside the search modal stacks the song modal on top
-  (`Esc` returns to search): a small stack `Vec<Modal>`, max depth 2.
+- **Modals (T4, T5)**: `App.modals: Vec<Modal>` (`Song`, `Search`; topmost last, max
+  depth 2), drawn over the view. The modal state stays in `App` fields (`song`, later
+  `search`): there is only ever one of each. Keys go to the top modal first, then the
+  global map (except while a text field has focus); `Esc` the modal ignores pops it.
+  Switching views (`Tab`, `/`) closes all modals. `i` inside the search modal stacks the
+  song modal on top (`Esc` returns to search).
 - **Song edit (T4, M4)**: inline form in the song modal (user choice): fields title /
   artist / album / year / genre, `Tab`/`↑↓` move, `Enter` saves (`library.update_song`
   with only the changed fields), `Esc` cancels. `file_written: false` → the warning goes to
@@ -64,7 +66,7 @@ Design choices made here (spec left them to the plan, or settled with the user):
   scrolls into view, stays put on track change, clamped on shrink); styles playing `▶` +
   accent, selected reversed, combined. `Enter` jump, `d`/`Del` remove, `J`/`K` move
   down/up (cursor follows). Tests: cursor rules, the sent methods.
-- [ ] 4. [L] Song modal (T4): the Song tab becomes a modal over any view; tabs: Now
+- [x] 4. [L] Song modal (T4): the Song tab becomes a modal over any view; tabs: Now
   playing, Library, Download, Logs. `i` from library row, queue entry, finished download;
   `Esc` closes. Existing keys (tags, lyrics editor, enqueue) keep working inside it; modal
   key routing and drawing; shows year/genre. Tests: open/close from each view, routing.
