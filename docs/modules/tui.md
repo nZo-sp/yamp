@@ -27,6 +27,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   empty title and years outside 1-9999 are rejected locally);
   `download.rs`: `Downloads` (provider picker, search results, job list; `on_key(key,
   &Store)` → `Action`);
+  `search.rs`: `Search` (the search modal: query field, provider choice, library and
+  remote hits, in-library markers; `on_key` → `Action`);
   `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, scroll state);
   `input.rs`: `Prompt<K>`, the one-line text input;
   `help.rs`: `KEYMAP` and the `?` overlay (two columns when they fit, else one).
@@ -51,6 +53,14 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - Song modal: `library.song` fetched (while it is the top modal) the same way (`Tag::SongDetail`), and again on a
   `song_updated` for that id (tag/lyrics edits come back as events, not from replies).
   `song_updated` also patches the shown library page.
+- Search modal: a submitted query (`Action::Fetch`, `App::find`) sends `library.songs {q,
+  limit: 10}` (`Tag::FindLibrary(lib_generation)`) and `providers.search {limit: 10}` on
+  the chosen provider (`Tag::FindRemote(remote_generation)`); each section fills in when
+  its reply arrives, stale generations are dropped. For each remote hit a
+  `library.songs {q: "[<id>]", limit: 1}` lookup (`Tag::InLibrary(lib_generation, id)`)
+  sets or clears its `✓` marker. While the modal is open, a library change or reconnect
+  reruns the library part and the lookups (new `lib_generation`), not the remote search;
+  `providers.list` is fetched once per connect.
 - Download view: `providers.list` and `downloads.list` are fetched when the view is shown
   after each connect (the snapshot carries no jobs); `Store::set_downloads` replaces the
   jobs, events keep them live. Searches use `Tag::Search(generation)`; `downloads.add` is a
@@ -82,9 +92,12 @@ modal shows the new values once the `song_updated` event triggers a refetch.
 
 ## Modals
 `App.modals` is a stack (topmost last) of `Modal`s drawn over the view (`views::popup`:
-a bordered box with a 2/1-cell margin). The song modal's state is `App.song` (one at a
-time). `i` on a queue entry, library row or finished download opens it (`Action::Open`,
-`App::open_song`). Keys go to the top modal instead of the view; an `Esc` the modal
+a bordered box with a 2/1-cell margin). Each modal's state is an `App` field (`song`, `search`;
+one of each). `i` on a queue entry, library row, finished download or search hit opens
+the song modal (`Action::Open`, `App::open_song`), stacked on the search modal if that is
+open (`Esc` returns to it). `/` (global) closes all modals and opens the search modal with
+its query field focused; `Esc` in that field closes the modal if nothing was searched
+yet (`Search::on_key` returns `Ignored` so the app pops it). Keys go to the top modal instead of the view; an `Esc` the modal
 ignores (no prompt open) pops it; switching views (`Tab`, `S-Tab`, `/`) closes all
 modals. The status bar hints use the top modal's `KEYMAP` section.
 
@@ -94,7 +107,7 @@ the global map, unless a prompt is open (then the prompt takes every key: `Enter
 `Ctrl-U`/`Ctrl-W` delete).
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
-±5 s, `L` loop, `s` stop, `C` clear queue, `/` library search (from any view),
+±5 s, `L` loop, `s` stop, `C` clear queue, `/` search modal (from any view),
 `Tab`/`Shift-Tab` switch view (closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
 
@@ -112,12 +125,18 @@ quit (see *Quit prompt*).
   prompt.
 
 Library: `↑↓`/`jk`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue now, `a` end,
-`A` next, `/` search, `t` tag expression, `x` clear both, `P` play tags (replaces the
+`A` next, `f` text filter, `t` tag expression, `x` clear both, `P` play tags (replaces the
 queue), `i` song detail, `R` rescan.
 
 Download: `/` search the provider (overrides the global `/`), `o` next provider, `w`
 switch pane (results/downloads), `↑↓`/`jk`, `g`/`G`. Results: `Enter`/`d` download.
 Downloads (newest first): `Enter` enqueue now, `a` end, `A` next, `i` song detail.
+
+Search modal: `/` edit the query, `o` next provider (searches again), `↑↓`/`jk`/`g`/`G`
+over the library hits then the remote hits. Library hit or `✓` remote hit: `Enter` play
+now, `a` end, `A` next, `i` song modal. Other remote hit: `Enter`/`a`/`A` `downloads.add`
+with `enqueue` now/end/next, `d` download only. `Esc` closes. The cursor stays on a moved-to
+remote hit when library hits arrive later; on the top row it stays on the top row.
 
 Logs: `↑↓`/`jk` scroll, `g` top, `G` bottom (follow).
 
@@ -144,7 +163,7 @@ are dropped from the right when the message leaves too little room.
 
 ## Invariants / gotchas
 - The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` (which also
-  feeds the status bar hints) and this doc. Change them together. Every `View::title` (and `Song`, `Song form`)
+  feeds the status bar hints) and this doc. Change them together. Every `View::title` (and `Song`, `Song form`, `Search`)
   must name a `KEYMAP` section (tested).
 - Volume and seek update `Store` optimistically before the request, so repeated keys add
   up; the daemon's event then confirms or corrects the value.

@@ -94,10 +94,10 @@ impl Library {
         self.prompt.is_some()
     }
 
-    pub fn open_search(&mut self) {
+    pub fn open_filter(&mut self) {
         self.prompt = Some(Prompt::new(
             PromptKind::Search,
-            "search",
+            "filter",
             self.query.clone(),
         ));
     }
@@ -163,7 +163,7 @@ impl Library {
                 self.loaded_for = None;
                 return Action::Fetch;
             }
-            KeyCode::Char('/') => self.open_search(),
+            KeyCode::Char('f') => self.open_filter(),
             KeyCode::Char('t') => {
                 self.prompt = Some(Prompt::new(PromptKind::Tags, "tags", self.tags.clone()));
             }
@@ -218,7 +218,7 @@ impl Library {
             Some(p) => p.draw(f, footer),
             None => f.render_widget(
                 Line::from(
-                    " ⏎ play now · a add · A add next · i details · / search · t tags · x clear · \
+                    " ⏎ play now · a add · A add next · i details · f filter · t tags · x clear · \
                      P play tags · [ ] page · R rescan",
                 )
                 .dim(),
@@ -239,7 +239,7 @@ impl Library {
         let pages = total.div_ceil(u64::from(PAGE_SIZE)).max(1);
         let page = u64::from(self.offset / PAGE_SIZE) + 1;
         let mut spans = vec![
-            Span::raw(" search: "),
+            Span::raw(" filter: "),
             value(&self.query),
             Span::raw("   tags: "),
             value(&self.tags),
@@ -338,7 +338,7 @@ mod tests {
         let mut lib = with_page(300, 3);
         lib.offset = PAGE_SIZE;
         lib.loaded_for = Some((0, 1));
-        lib.on_key(key(KeyCode::Char('/')));
+        lib.on_key(key(KeyCode::Char('f')));
         assert!(lib.has_focus());
         // Keys go to the prompt, not the list.
         type_str(&mut lib, "jazz");
@@ -362,7 +362,7 @@ mod tests {
             }
         );
 
-        lib.on_key(key(KeyCode::Char('/')));
+        lib.on_key(key(KeyCode::Char('f')));
         type_str(&mut lib, "zzz");
         assert_eq!(lib.on_key(key(KeyCode::Esc)), Action::Redraw);
         assert_eq!(lib.query, "jazz");
@@ -396,6 +396,8 @@ mod tests {
         assert_eq!(lib.selected, 2);
         // Unknown keys fall through to the global keymap.
         assert_eq!(lib.on_key(key(KeyCode::Char(' '))), Action::Ignored);
+        // `/` is the global search modal.
+        assert_eq!(lib.on_key(key(KeyCode::Char('/'))), Action::Ignored);
     }
 
     #[test]

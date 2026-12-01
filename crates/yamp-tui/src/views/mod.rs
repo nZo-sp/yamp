@@ -8,6 +8,7 @@ pub mod logs;
 pub mod meta_form;
 pub mod now_playing;
 pub mod quit;
+pub mod search;
 pub mod song;
 
 use ratatui::Frame;
@@ -64,6 +65,10 @@ pub fn draw(f: &mut Frame, app: &App) {
                 Modal::Song => {
                     let inner = popup(f, main, " Song (Esc closes) ");
                     app.song.draw(f, inner);
+                }
+                Modal::Search => {
+                    let inner = popup(f, main, " Search (Esc closes) ");
+                    app.search.draw(f, inner);
                 }
             }
         }

@@ -24,7 +24,7 @@ pub const KEYMAP: &[Section] = &[
             ("L", "toggle loop", None),
             ("s", "stop", None),
             ("C", "clear queue", None),
-            ("/", "search the library", None),
+            ("/", "search the library and the provider", None),
             ("Tab  S-Tab", "switch view", None),
             ("?", "this help", None),
             (
@@ -55,8 +55,8 @@ pub const KEYMAP: &[Section] = &[
                 Some("play/end/next"),
             ),
             (
-                "/  t  x",
-                "search / tag expression / clear both",
+                "f  t  x",
+                "text filter / tag expression / clear both",
                 Some("filter"),
             ),
             ("P", "play tags (replaces the queue)", Some("play tags")),
@@ -90,6 +90,22 @@ pub const KEYMAP: &[Section] = &[
                 Some("save/cancel"),
             ),
             ("C-u  C-w", "clear / delete word", None),
+        ],
+    ),
+    (
+        "Search",
+        &[
+            ("/", "edit the query (⏎ searches)", Some("query")),
+            ("o", "next provider (searches again)", Some("provider")),
+            ("↑↓ jk  g G", "move", None),
+            (
+                "⏎  a  A",
+                "play now / end / next (remote: after download)",
+                Some("play/end/next"),
+            ),
+            ("d", "remote: download only", Some("download")),
+            ("i", "library or ✓ hit: song details", Some("info")),
+            ("Esc", "close", Some("close")),
         ],
     ),
     (
@@ -148,7 +164,7 @@ pub fn hints(section: &str, width: usize) -> String {
 
 const KEY_WIDTH: usize = 16;
 /// Sections in the left column when there is room for two (the rest go right).
-const LEFT: &[&str] = &["Global", "Now playing", "Logs", "Prompts"];
+const LEFT: &[&str] = &["Global", "Now playing", "Search", "Logs", "Prompts"];
 
 fn lines(sections: impl Iterator<Item = &'static Section>) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
@@ -222,7 +238,7 @@ mod tests {
 
     #[test]
     fn every_view_has_hints_that_fit() {
-        let modals = ["Song", "Song form"];
+        let modals = ["Song", "Song form", "Search"];
         for title in crate::app::View::ALL
             .iter()
             .map(|v| v.title())
@@ -245,9 +261,9 @@ mod tests {
     fn hints_truncate_whole_entries_from_the_right() {
         assert_eq!(
             hints("Library", 500),
-            "⏎ a A play/end/next  / t x filter  P play tags  i info  R rescan  ? help"
+            "⏎ a A play/end/next  f t x filter  P play tags  i info  R rescan  ? help"
         );
-        assert_eq!(hints("Library", 33), "⏎ a A play/end/next  / t x filter");
+        assert_eq!(hints("Library", 33), "⏎ a A play/end/next  f t x filter");
         assert_eq!(hints("Library", 5), "");
         assert_eq!(hints("Now playing", 22), "⏎ play  d Del remove");
     }

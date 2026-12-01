@@ -73,7 +73,7 @@ Design choices made here (spec left them to the plan, or settled with the user):
 - [x] 5. [M] Song metadata form (T4, M4): `E` opens the inline form; sends only changed
   fields; empty title rejected locally; `file_written: false` warning to status + log; the
   modal refreshes on `song_updated`. Tests: changed-fields diff, year parsing, warning.
-- [ ] 6. [L] Search modal (T5): `/` from any view (Library filter → `f`); one field; on
+- [x] 6. [L] Search modal (T5): `/` from any view (Library filter → `f`); one field; on
   submit parallel library + remote searches (10 each, generations), two sections filling
   in as replies arrive; `o` cycles provider; per-hit in-library lookup and marker; library
   hit `Enter`/`a`/`A`/`i`; remote hit `Enter`/`a`/`A`/`d` via `downloads.add enqueue`, `i`

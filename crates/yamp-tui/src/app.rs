@@ -18,6 +18,7 @@ use crate::views::library::Library;
 use crate::views::logs::Logs;
 use crate::views::now_playing::QueueView;
 use crate::views::quit::{self, Answer, QuitPrompt};
+use crate::views::search::Search;
 use crate::views::song::SongView;
 use crate::views::{self, Action};
 
@@ -71,6 +72,12 @@ pub enum Tag {
     Shutdown,
     /// `library.update_song` from the song modal's form.
     SongEdit,
+    /// The search modal's library hits for this library generation.
+    FindLibrary(u64),
+    /// The search modal's remote hits for this remote generation.
+    FindRemote(u64),
+    /// Is this remote hit (id) in the library? For this library generation.
+    InLibrary(u64, String),
 }
 
 const VOLUME_STEP: u8 = 5;
@@ -87,11 +94,12 @@ pub enum View {
     Logs,
 }
 
-/// A popup drawn over the view; it gets keys before the view. The song modal's state
-/// lives in `App::song` (there is only ever one).
+/// A popup drawn over the view; it gets keys before the view. Each modal's state lives
+/// in an `App` field (`song`, `search`): there is only ever one of each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modal {
     Song,
+    Search,
 }
 
 impl View {
@@ -127,6 +135,7 @@ pub struct App {
     pub view: View,
     pub library: Library,
     pub song: SongView,
+    pub search: Search,
     pub downloads: Downloads,
     pub logs: Logs,
     pub queue_view: QueueView,
@@ -158,6 +167,7 @@ impl App {
             view: View::NowPlaying,
             library: Library::default(),
             song: SongView::default(),
+            search: Search::default(),
             downloads: Downloads::default(),
             logs: Logs::default(),
             queue_view: QueueView::default(),
@@ -247,6 +257,7 @@ impl App {
         let modal = self.modals.last().copied();
         let action = match (modal, self.view) {
             (Some(Modal::Song), _) => self.song.on_key(key),
+            (Some(Modal::Search), _) => self.search.on_key(key),
             (None, View::NowPlaying) => self.queue_view.on_key(key, &self.store.queue),
             (None, View::Library) => self.library.on_key(key),
             (None, View::Download) => self.downloads.on_key(key, &self.store),
@@ -263,6 +274,7 @@ impl App {
             Action::Fetch => {
                 match (modal, self.view) {
                     (Some(Modal::Song), _) => self.fetch_song(),
+                    (Some(Modal::Search), _) => self.find(),
                     (None, View::Library) => self.fetch_library(),
                     (None, View::Download) => self.search(),
                     (None, View::NowPlaying | View::Logs) => {}
@@ -299,6 +311,13 @@ impl App {
         if self.modals.last() != Some(&Modal::Song) {
             self.modals.push(Modal::Song);
         }
+    }
+
+    /// `/`: the search modal, alone, with its query field focused.
+    fn open_search(&mut self) {
+        self.modals.clear();
+        self.modals.push(Modal::Search);
+        self.search.open();
     }
 
     /// Switches the view behind the modals; they close.
@@ -342,6 +361,7 @@ impl App {
         } else {
             match self.modals.last() {
                 Some(Modal::Song) => "Song",
+                Some(Modal::Search) => "Search",
                 None => self.view.title(),
             }
         }
@@ -352,6 +372,7 @@ impl App {
     fn has_focus(&self) -> bool {
         match (self.modals.last(), self.view) {
             (Some(Modal::Song), _) => self.song.has_focus(),
+            (Some(Modal::Search), _) => self.search.has_focus(),
             (None, View::NowPlaying | View::Logs) => false,
             (None, View::Library) => self.library.has_focus(),
             (None, View::Download) => self.downloads.has_focus(),
@@ -389,6 +410,17 @@ impl App {
             self.fetch_song();
             dirty = true;
         }
+        if self.modals.contains(&Modal::Search) {
+            if self.search.providers_for != Some(self.connects) {
+                self.search.providers_for = Some(self.connects);
+                self.client.request(Method::Providers {}, Tag::Providers);
+            }
+            // New songs (a finished download) can change the hits and markers.
+            if !self.search.query.is_empty() && self.search.loaded_for != key {
+                self.find_in_library();
+                dirty = true;
+            }
+        }
         match self.view {
             View::Library if self.library.loaded_for != key => self.fetch_library(),
             View::Download if self.downloads.loaded_for != Some(self.connects) => {
@@ -425,6 +457,49 @@ impl App {
         }
     }
 
+    /// Runs the search modal's query against the library and the current provider.
+    fn find(&mut self) {
+        self.clear_info();
+        self.find_in_library();
+        let s = &mut self.search;
+        s.remote_generation += 1;
+        match s.remote_method() {
+            Ok(method) => {
+                s.remote_loading = true;
+                s.remote_error = None;
+                self.client
+                    .request(method, Tag::FindRemote(s.remote_generation));
+            }
+            Err(e) => {
+                s.remote_loading = false;
+                s.remote.clear();
+                s.remote_error = Some(e.to_string());
+            }
+        }
+    }
+
+    /// The library part of the search modal, and the in-library lookups of the remote
+    /// hits (both under a new library generation).
+    fn find_in_library(&mut self) {
+        let s = &mut self.search;
+        s.lib_generation += 1;
+        s.lib_loading = true;
+        s.loaded_for = Some((self.store.library_rev, self.connects));
+        self.client
+            .request(s.library_method(), Tag::FindLibrary(s.lib_generation));
+        self.lookup_remote_hits();
+    }
+
+    fn lookup_remote_hits(&mut self) {
+        let s = &self.search;
+        for t in &s.remote {
+            self.client.request(
+                Search::lookup_method(&t.id),
+                Tag::InLibrary(s.lib_generation, t.id.clone()),
+            );
+        }
+    }
+
     fn fetch_library(&mut self) {
         let lib = &mut self.library;
         lib.generation += 1;
@@ -450,10 +525,7 @@ impl App {
             KeyCode::Char('-') => self.change_volume(-(VOLUME_STEP as i16)),
             KeyCode::Right => self.seek_by(SEEK_STEP_MS as i64),
             KeyCode::Left => self.seek_by(-(SEEK_STEP_MS as i64)),
-            KeyCode::Char('/') => {
-                self.switch_view(View::Library);
-                self.library.open_search();
-            }
+            KeyCode::Char('/') => self.open_search(),
             KeyCode::Tab => self.switch_view(self.view.next()),
             KeyCode::BackTab => self.switch_view(self.view.prev()),
             _ => return false,
@@ -556,8 +628,18 @@ impl App {
                 format!("queue: move {} to #{}", title(*from), to + 1)
             }
             Method::Rescan {} => "library: rescan".into(),
-            Method::DownloadAdd { provider, id, .. } => {
-                format!("download: request {provider}:{id}")
+            Method::DownloadAdd {
+                provider,
+                id,
+                enqueue,
+            } => {
+                let then = match enqueue {
+                    None => "",
+                    Some(EnqueuePosition::Now) => ", then play it",
+                    Some(EnqueuePosition::Next) => ", then add it next",
+                    Some(EnqueuePosition::End) => ", then add it at the end",
+                };
+                format!("download: request {provider}:{id}{then}")
             }
             _ => return None,
         })
@@ -614,6 +696,7 @@ impl App {
                 self.log_event(&ev);
                 if let Event::SongUpdated(s) = &ev {
                     self.library.patch(s);
+                    self.search.patch(s);
                     if self.song.id == Some(s.id) {
                         // Tags or lyrics changed: refetch the detail.
                         self.song.loaded_for = None;
@@ -671,8 +754,11 @@ impl App {
                     }
                 }
             }
-            Tag::Providers => match reply.and_then(parse) {
-                Ok(providers) => self.downloads.set_providers(providers),
+            Tag::Providers => match reply.and_then(parse::<Vec<yamp_proto::ProviderInfo>>) {
+                Ok(providers) => {
+                    self.search.set_providers(providers.clone());
+                    self.downloads.set_providers(providers);
+                }
                 Err(e) => self.error(format!("providers: {}", e.message)),
             },
             Tag::Jobs => match reply.and_then(parse) {
@@ -703,7 +789,36 @@ impl App {
                 )),
                 Err(e) => self.error(format!("edit: {}", e.message)),
             },
-            Tag::LibraryPage(_) | Tag::SongDetail(_) | Tag::Search(_) => {}
+            Tag::FindLibrary(generation) if generation == self.search.lib_generation => {
+                self.search.lib_loading = false;
+                match reply.and_then(parse::<yamp_proto::SongPage>) {
+                    Ok(page) => self.search.set_library(page.songs),
+                    Err(e) => self.error(format!("search: {}", e.message)),
+                }
+            }
+            Tag::FindRemote(generation) if generation == self.search.remote_generation => {
+                let s = &mut self.search;
+                s.remote_loading = false;
+                match reply.and_then(parse) {
+                    Ok(tracks) => {
+                        s.set_remote(tracks);
+                        self.lookup_remote_hits();
+                    }
+                    Err(e) => s.remote_error = Some(e.message),
+                }
+            }
+            Tag::InLibrary(generation, id) if generation == self.search.lib_generation => {
+                // A failed lookup just leaves the hit unmarked.
+                if let Ok(page) = reply.and_then(parse::<yamp_proto::SongPage>) {
+                    self.search.mark(id, page.songs.first().map(|s| s.id));
+                }
+            }
+            Tag::LibraryPage(_)
+            | Tag::SongDetail(_)
+            | Tag::Search(_)
+            | Tag::FindLibrary(_)
+            | Tag::FindRemote(_)
+            | Tag::InLibrary(..) => {}
         }
     }
 }
@@ -800,7 +915,7 @@ mod tests {
         assert_eq!(app.hint_context(), "Now playing");
         app.on_key(key(KeyCode::Tab));
         assert_eq!(app.hint_context(), "Library");
-        app.library.open_search();
+        app.library.open_filter();
         assert_eq!(app.hint_context(), "Prompts");
     }
 
@@ -996,6 +1111,91 @@ mod tests {
         let buf = t.backend().buffer();
         let row: String = (0..60).map(|x| buf[(x, 2)].symbol()).collect();
         assert!(row.contains("Song (Esc closes)"), "{row}");
+    }
+
+    fn remote(id: &str) -> yamp_proto::RemoteTrack {
+        yamp_proto::RemoteTrack {
+            id: id.into(),
+            title: id.into(),
+            uploader: None,
+            duration_ms: None,
+            url: None,
+        }
+    }
+
+    fn page(songs: Vec<yamp_proto::Song>) -> Reply {
+        let total = songs.len() as u64;
+        Ok(serde_json::to_value(yamp_proto::SongPage { songs, total }).unwrap())
+    }
+
+    #[tokio::test]
+    async fn search_modal_from_any_view_drops_stale_replies() {
+        let (mut app, _rx) = owning_app();
+        app.view = View::Logs;
+        app.on_key(key(KeyCode::Char('/')));
+        assert_eq!(app.modals, [Modal::Search]);
+        assert_eq!(app.hint_context(), "Prompts");
+        app.sync_views();
+        assert_eq!(app.search.providers_for, Some(app.connects));
+        app.on_reply(
+            Tag::Providers,
+            Ok(serde_json::json!([{"name": "ytdlp", "available": true}])),
+        );
+        for c in "lofi".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.hint_context(), "Search");
+        let (lib, rem) = (app.search.lib_generation, app.search.remote_generation);
+        assert!(app.search.lib_loading && app.search.remote_loading);
+
+        // Replies from an older search are dropped.
+        app.on_reply(Tag::FindLibrary(lib - 1), page(vec![song(1)]));
+        app.on_reply(
+            Tag::FindRemote(rem - 1),
+            Ok(serde_json::to_value(vec![remote("old")]).unwrap()),
+        );
+        assert!(app.search.library.is_empty() && app.search.remote.is_empty());
+
+        app.on_reply(
+            Tag::FindRemote(rem),
+            Ok(serde_json::to_value(vec![remote("a"), remote("b")]).unwrap()),
+        );
+        app.on_reply(Tag::FindLibrary(lib), page(vec![song(1)]));
+        assert_eq!(app.search.library.len(), 1);
+        assert_eq!(app.search.remote.len(), 2);
+        // In-library lookups: only the current generation marks.
+        app.on_reply(Tag::InLibrary(lib - 1, "a".into()), page(vec![song(5)]));
+        app.on_reply(Tag::InLibrary(lib, "b".into()), page(vec![song(6)]));
+        app.on_reply(Tag::InLibrary(lib, "a".into()), page(vec![]));
+        assert_eq!(
+            app.search.in_library,
+            std::collections::HashMap::from([("b".to_string(), 6)])
+        );
+
+        // A library change reruns the library part (new generation).
+        app.on_client(ClientMsg::Event(Event::LibraryChanged {}));
+        assert!(app.sync_views());
+        assert_eq!(app.search.lib_generation, lib + 1);
+        assert_eq!(app.search.remote_generation, rem);
+
+        // `i` on a marked hit stacks the song modal; Esc goes back to the search.
+        app.on_key(key(KeyCode::Char('G')));
+        app.on_key(key(KeyCode::Char('i')));
+        assert_eq!(app.modals, [Modal::Search, Modal::Song]);
+        assert_eq!(app.song.id, Some(6));
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.modals, [Modal::Search]);
+        // A remote download request from the modal is logged.
+        app.on_key(key(KeyCode::Char('k')));
+        app.on_key(key(KeyCode::Char('a')));
+        assert_eq!(
+            app.logs.texts().last(),
+            Some(&"download: request ytdlp:a, then add it at the end")
+        );
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.modals.is_empty());
+        assert_eq!(app.view, View::Logs);
     }
 
     #[tokio::test]
