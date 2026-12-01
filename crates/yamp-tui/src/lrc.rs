@@ -3,6 +3,10 @@
 //! Supported: `[mm:ss]`, `[mm:ss.x]`, `[mm:ss.xx]`, `[mm:ss.xxx]` stamps, several stamps
 //! on one line, `[offset:±ms]` (positive = lyrics come earlier). Other `[tag:…]` lines and
 //! lines without a stamp are ignored. Lines are sorted by time; empty text is kept.
+//!
+//! Gap tags (spec 008, S5): a line starting with `[+T]` or `[-T]` (`T` = `mm:ss(.f)` or
+//! `hh:mm:ss(.f)`) shifts every stamp on later lines by ±T; tags add up; the rest of the
+//! line is ignored.
 
 /// One timed line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,9 +24,18 @@ pub struct Lrc {
 impl Lrc {
     pub fn parse(text: &str) -> Self {
         let mut offset: i64 = 0;
+        let mut shift: i64 = 0;
         let mut raw: Vec<(i64, String)> = Vec::new();
         for line in text.lines() {
             let mut rest = line.trim();
+            if let Some(gap) = rest
+                .strip_prefix('[')
+                .and_then(|r| r.split_once(']'))
+                .and_then(|(inner, _)| parse_gap(inner))
+            {
+                shift += gap;
+                continue;
+            }
             let mut stamps = Vec::new();
             while let Some(inner_end) = rest.strip_prefix('[').and_then(|r| r.find(']')) {
                 let inner = &rest[1..=inner_end];
@@ -41,7 +54,7 @@ impl Lrc {
                 rest = &rest[inner_end + 2..];
             }
             let text = rest.trim();
-            raw.extend(stamps.into_iter().map(|t| (t, text.to_string())));
+            raw.extend(stamps.into_iter().map(|t| (t + shift, text.to_string())));
         }
         let mut lines: Vec<LrcLine> = raw
             .into_iter()
@@ -69,6 +82,25 @@ impl Lrc {
             .partition_point(|l| l.time_ms <= position_ms)
             .checked_sub(1)
     }
+}
+
+/// `+T` / `-T` with `T` = `mm:ss(.f{1,3})` or `hh:mm:ss(.f{1,3})` → signed milliseconds.
+fn parse_gap(s: &str) -> Option<i64> {
+    let (sign, t) = match s.as_bytes().first()? {
+        b'+' => (1, &s[1..]),
+        b'-' => (-1, &s[1..]),
+        _ => return None,
+    };
+    let ms = match t.split_once(':') {
+        Some((h, rest)) if rest.contains(':') => {
+            if h.is_empty() || !h.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            h.parse::<i64>().ok()? * 3_600_000 + parse_stamp(rest)?
+        }
+        _ => parse_stamp(t)?,
+    };
+    Some(sign * ms)
 }
 
 /// `mm:ss`, `mm:ss.f`, `mm:ss.ff`, `mm:ss.fff` → milliseconds.
@@ -155,6 +187,63 @@ mod tests {
         assert_eq!(times(&l), [(0, "a"), (1500, "b")]);
         let l = Lrc::parse("[00:01.00]a\n[offset:-250]");
         assert_eq!(times(&l), [(1250, "a")]);
+    }
+
+    #[test]
+    fn gap_tags_shift_later_lines_and_add_up() {
+        let l = Lrc::parse(
+            "[00:01.00]before
+[+00:05.00]
+[00:12.00]first
+[00:15.00]second
+[-00:02.00] ignored text
+[01:00.00]bridge",
+        );
+        assert_eq!(
+            times(&l),
+            [
+                (1000, "before"),
+                (17_000, "first"),
+                (20_000, "second"),
+                (63_000, "bridge")
+            ]
+        );
+    }
+
+    #[test]
+    fn gap_tag_formats() {
+        for (tag, ms) in [
+            ("[+00:00:5.00]", 5000),
+            ("[+01:00:00]", 3_600_000),
+            ("[+0:3]", 3000),
+            ("[+00:01.5]", 1500),
+            ("[-00:00.250]", -250),
+        ] {
+            let l = Lrc::parse(&format!(
+                "{tag}
+[00:10.00]x"
+            ));
+            assert_eq!(times(&l), [((10_000 + ms) as u64, "x")], "{tag}");
+        }
+        // not gap tags: the line is ignored and nothing shifts
+        for bad in ["[+]", "[+aa:00]", "[+1:2:3:4]", "[*00:01]", "[+00:01.1234]"] {
+            let l = Lrc::parse(&format!(
+                "{bad}
+[00:10.00]x"
+            ));
+            assert_eq!(times(&l), [(10_000, "x")], "{bad}");
+        }
+    }
+
+    #[test]
+    fn gap_and_offset_combine_and_clamp() {
+        let l = Lrc::parse(
+            "[offset:1000]
+[-00:05.00]
+[00:03.00]a
+[00:10.00]b",
+        );
+        assert_eq!(times(&l), [(0, "a"), (4000, "b")]);
     }
 
     #[test]
