@@ -11,6 +11,7 @@ pub mod now_playing;
 pub mod quit;
 pub mod search;
 pub mod song;
+mod spectrum;
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;

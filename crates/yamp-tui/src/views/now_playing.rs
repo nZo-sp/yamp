@@ -245,7 +245,13 @@ fn draw_full(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     ])
     .areas(panel);
     if app.store.current_song().is_some() {
-        let lines = anim::equalizer(eq.width, eq.height, status.state, app.anim_time());
+        // The real spectrum (S4); the fake animation for a daemon without one (S9).
+        let lines = if app.store.spectrum.unsupported {
+            anim::equalizer(eq.width, eq.height, status.state, app.anim_time())
+        } else {
+            let bands = app.store.spectrum.levels(app.now);
+            super::spectrum::equalizer(&bands, eq.width, eq.height, status.state)
+        };
         f.render_widget(Paragraph::new(lines), eq);
     }
     f.render_widget(led_volume(status.volume), vol);
@@ -274,6 +280,7 @@ fn draw_compact(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     let [title, eq] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(EQ_WIDTH + 1)]).areas(title);
     f.render_widget(title_line(app, status, title.width), title);
+    // The compact layout doesn't subscribe to the spectrum (S7): fake animation.
     if app.store.current_song().is_some() {
         let lines = anim::equalizer(EQ_WIDTH, eq.height, status.state, app.anim_time());
         f.render_widget(Paragraph::new(lines), eq);

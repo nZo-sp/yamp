@@ -48,7 +48,7 @@ control, and the fallback for older daemons.
   without frames (frame tick). `App.spectrum_fps` (10/20/30, default 10) and the
   subscription sync (full-layout Now playing visible → rate, else 0; resend on connect and on
   change; `unknown_method` reply → `unsupported`). Tests for smoothing and the sync rule.
-- [ ] 6. [M] TUI small widget: the 2-row equalizer draws real bands (max per column group,
+- [x] 6. [M] TUI small widget: the 2-row equalizer draws real bands (max per column group,
   `▁▂▃▄▅▆▇█`), flat when paused, hidden when stopped; fake animation when `unsupported`.
   Render tests.
 - [ ] 7. [M] TUI big visualizer: `v` toggles it in the full layout (replaces lyrics/queue),

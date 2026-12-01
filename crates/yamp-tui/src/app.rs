@@ -1401,6 +1401,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn small_equalizer_draws_the_live_spectrum() {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(S::Playing, false));
+        app.now = app.started;
+        // The equalizer: rows 3-4 of the panel (columns 54-77 at 80 wide).
+        let eq = |app: &App| -> Vec<String> {
+            let r = rows(&render(app, 80, 24));
+            r[3..5]
+                .iter()
+                .map(|l| l.chars().skip(54).take(24).collect())
+                .collect()
+        };
+        let full = "█".repeat(24);
+        // No frame yet: flat bars.
+        assert_eq!(eq(&app), [" ".repeat(24), "▁".repeat(24)]);
+        app.store.spectrum.push(&[255; 64], app.now);
+        assert_eq!(eq(&app), [full.clone(), full.clone()]);
+        // Frames stopped coming: back to flat on the frame tick.
+        app.now += crate::state::SPECTRUM_STALE;
+        assert_eq!(eq(&app)[1], "▁".repeat(24));
+        // An older daemon: the fake animation instead.
+        app.store.spectrum.push(&[255; 64], app.now);
+        app.store.spectrum.unsupported = true;
+        let fake = eq(&app);
+        assert_ne!(fake, [full.clone(), full]);
+        assert!(!fake[1].contains(' '), "{fake:?}");
+    }
+
+    #[tokio::test]
     async fn boombox_holds_keys_by_state() {
         use yamp_proto::PlaybackState as S;
         let (mut app, _rx) = owning_app();
