@@ -6,7 +6,10 @@ mod meta;
 mod scan;
 mod tags;
 
-pub use db::{Library, Lyrics, LyricsFormat, NewSong, Song, SongId, SongQuery, normalize_tag};
+pub use db::{
+    Library, Lyrics, LyricsCheck, LyricsFormat, LyricsSource, NewSong, Song, SongId, SongQuery,
+    normalize_tag,
+};
 pub use handle::LibraryHandle;
 pub use meta::{FileState, MetaEdit, write_meta};
 pub use scan::{AUDIO_EXTENSIONS, ScanReport, scan};

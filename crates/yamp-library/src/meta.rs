@@ -119,7 +119,7 @@ pub fn write_meta(path: &Path, edit: &MetaEdit) -> Result<FileState> {
 mod tests {
     use super::*;
     use crate::scan::tests::wav;
-    use crate::{Library, LyricsFormat, scan};
+    use crate::{Library, LyricsFormat, LyricsSource, scan};
     use std::fs;
 
     fn edit() -> MetaEdit {
@@ -239,7 +239,8 @@ mod tests {
             .unwrap()
             .id;
         lib.add_tag(id, "rock").unwrap();
-        lib.set_lyrics(id, "words", LyricsFormat::Plain).unwrap();
+        lib.set_lyrics(id, "words", LyricsFormat::Plain, LyricsSource::User)
+            .unwrap();
 
         // Changed content (new tags) and a new name: the hash no longer matches.
         write_meta(&old, &edit()).unwrap();

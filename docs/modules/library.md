@@ -24,7 +24,11 @@ expressions.
   file value; an empty override (`''`, year `0`) clears the field (title falls back to the
   file value). Every read of songs goes through it; writes go to `songs`.
 - `song_tags(song_id, tag)`, PK on both, index on `tag`, cascade on song delete.
-- `lyrics(song_id PK, text, format IN ('plain','lrc'))`, cascade on song delete.
+- `lyrics(song_id PK, text, format IN ('plain','lrc'), source IN ('user','lrclib'))`, cascade
+  on song delete. Rows from before migration 3 are `user`.
+- `lyrics_checks(song_id PK, checked_at, result IN ('found','not_found','instrumental'))`:
+  the song's lyrics were looked up (spec 005); cascade on song delete. Deleting the lyrics
+  keeps the check. Moves keep both (same song id).
 
 ## Public interface
 - `Library::open(path)` (creates parent dir, WAL mode, 5 s busy timeout, so several
@@ -41,8 +45,9 @@ expressions.
   trims and rejects an empty title or a year outside 0..=9999 (`Error::InvalidEdit`).
 - `write_meta(path, &MetaEdit) -> FileState`: sets/removes fields in the file's primary tag
   (created if absent; other fields and tags kept). Failure → `Error::Meta`.
-- Lyrics: `lyrics(id)`, `set_lyrics(id, text, format)`; blank text deletes.
-- Types: `Song` (effective metadata incl. `year`, `genre`), `NewSong`, `SongId`, `Lyrics`, `LyricsFormat` (`as_str`/`parse`), `SongQuery`,
+- Lyrics: `lyrics(id)`, `set_lyrics(id, text, format, source)`; blank text deletes.
+  `lyrics_check(id) -> Option<LyricsCheck>`, `set_lyrics_check(id, check)` (replaces, stamps now).
+- Types: `Song` (effective metadata incl. `year`, `genre`), `NewSong`, `SongId`, `Lyrics` (`text`, `format`, `source`), `LyricsFormat`, `LyricsSource`, `LyricsCheck` (each `as_str`/`parse`), `SongQuery`,
   `ScanReport` (`changed()`), `TagExpr` (`parse`/`FromStr`, `clauses()`, `Display`).
 - `normalize_tag(&str)`: trim + lowercase; rejects empty, `,` and `|`.
 - Playback queries: `matching_ids(&TagExpr)`, `all_playable_ids()`; both skip missing songs

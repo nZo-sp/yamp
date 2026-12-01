@@ -27,7 +27,7 @@ All of spec 005 (L1–L11).
   instrumental, error classes: network/5xx/429 = `Failed`). Unit tests for best-hit choice
   on JSON fixtures; tests against a local axum stub server for get/404→search/5xx; an
   `#[ignore]` real lookup.
-- [ ] 2. [S] `yamp-library`: migration (`source` column default `user`, `lyrics_checks`),
+- [x] 2. [S] `yamp-library`: migration (`source` column default `user`, `lyrics_checks`),
   `LyricsSource`, `set_lyrics(id, text, format, source)`, `lyrics_check(id)`,
   `set_lyrics_check(id, result)`. Tests: migration of an old DB, cascade, move keeps both.
 - [ ] 3. [S] `yamp-proto`: `Lyrics.source` (default `user`), `LyricsFetch`/`FetchResult`,

@@ -325,7 +325,7 @@ pub(crate) fn content_hash(path: &Path) -> std::io::Result<u64> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::LyricsFormat;
+    use crate::{LyricsCheck, LyricsFormat, LyricsSource};
     use std::fs;
 
     /// Writes a tiny valid 16-bit mono WAV; `seed` makes the content unique.
@@ -469,7 +469,9 @@ pub(crate) mod tests {
         scan(&mut lib, root).unwrap();
         let id = lib.song_by_path("old.wav").unwrap().unwrap().id;
         lib.add_tag(id, "rock").unwrap();
-        lib.set_lyrics(id, "words", LyricsFormat::Plain).unwrap();
+        lib.set_lyrics(id, "words", LyricsFormat::Plain, LyricsSource::User)
+            .unwrap();
+        lib.set_lyrics_check(id, LyricsCheck::Found).unwrap();
 
         fs::create_dir(root.join("moved")).unwrap();
         fs::rename(root.join("old.wav"), root.join("moved/new.wav")).unwrap();
@@ -481,6 +483,7 @@ pub(crate) mod tests {
         assert!(!s.missing);
         assert_eq!(lib.tags(id).unwrap(), vec!["rock"]);
         assert!(lib.lyrics(id).unwrap().is_some());
+        assert_eq!(lib.lyrics_check(id).unwrap(), Some(LyricsCheck::Found));
         assert_eq!(lib.songs().unwrap().len(), 2);
     }
 

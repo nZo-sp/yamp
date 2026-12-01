@@ -63,6 +63,17 @@ SELECT id, rel_path, hash, size, mtime,
        NULLIF(COALESCE(genre_override, genre), '') AS genre
 FROM songs;
 "#,
+    r#"
+ALTER TABLE lyrics ADD COLUMN source TEXT NOT NULL DEFAULT 'user'
+    CHECK (source IN ('user', 'lrclib'));
+
+-- One row per song whose lyrics were looked up (spec 005, L4).
+CREATE TABLE lyrics_checks (
+    song_id    INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
+    checked_at INTEGER NOT NULL,
+    result     TEXT NOT NULL CHECK (result IN ('found', 'not_found', 'instrumental'))
+);
+"#,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -145,10 +156,62 @@ impl LyricsFormat {
     }
 }
 
+/// Who wrote the lyrics: the user (API/TUI) or a fetch from LRCLIB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricsSource {
+    User,
+    Lrclib,
+}
+
+impl LyricsSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Lrclib => "lrclib",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "user" => Some(Self::User),
+            "lrclib" => Some(Self::Lrclib),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lyrics {
     pub text: String,
     pub format: LyricsFormat,
+    pub source: LyricsSource,
+}
+
+/// The stored answer of a lyrics lookup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricsCheck {
+    Found,
+    NotFound,
+    Instrumental,
+}
+
+impl LyricsCheck {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Found => "found",
+            Self::NotFound => "not_found",
+            Self::Instrumental => "instrumental",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "found" => Some(Self::Found),
+            "not_found" => Some(Self::NotFound),
+            "instrumental" => Some(Self::Instrumental),
+            _ => None,
+        }
+    }
 }
 
 /// Trims and lowercases a tag. Rejects empty tags and tags containing `,` or `|`
@@ -537,34 +600,68 @@ impl Library {
 
     pub fn lyrics(&self, id: SongId) -> Result<Option<Lyrics>> {
         self.ensure_song(id)?;
-        let row: Option<(String, String)> = self
+        let row: Option<(String, String, String)> = self
             .conn
             .query_row(
-                "SELECT text, format FROM lyrics WHERE song_id = ?1",
+                "SELECT text, format, source FROM lyrics WHERE song_id = ?1",
                 [id.0],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        Ok(row.map(|(text, f)| Lyrics {
+        Ok(row.map(|(text, f, src)| Lyrics {
             text,
-            // The CHECK constraint guarantees a known value.
+            // The CHECK constraints guarantee known values.
             format: LyricsFormat::parse(&f).unwrap_or(LyricsFormat::Plain),
+            source: LyricsSource::parse(&src).unwrap_or(LyricsSource::User),
         }))
     }
 
     /// Sets the lyrics of a song. Empty (whitespace-only) text deletes them.
-    pub fn set_lyrics(&self, id: SongId, text: &str, format: LyricsFormat) -> Result<()> {
+    pub fn set_lyrics(
+        &self,
+        id: SongId,
+        text: &str,
+        format: LyricsFormat,
+        source: LyricsSource,
+    ) -> Result<()> {
         self.ensure_song(id)?;
         if text.trim().is_empty() {
             self.conn
                 .execute("DELETE FROM lyrics WHERE song_id = ?1", [id.0])?;
         } else {
             self.conn.execute(
-                "INSERT INTO lyrics (song_id, text, format) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(song_id) DO UPDATE SET text = excluded.text, format = excluded.format",
-                params![id.0, text, format.as_str()],
+                "INSERT INTO lyrics (song_id, text, format, source) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(song_id) DO UPDATE SET text = excluded.text,
+                     format = excluded.format, source = excluded.source",
+                params![id.0, text, format.as_str(), source.as_str()],
             )?;
         }
+        Ok(())
+    }
+
+    /// The stored lookup answer, if the song's lyrics were ever looked up.
+    pub fn lyrics_check(&self, id: SongId) -> Result<Option<LyricsCheck>> {
+        self.ensure_song(id)?;
+        let r: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT result FROM lyrics_checks WHERE song_id = ?1",
+                [id.0],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(r.and_then(|r| LyricsCheck::parse(&r)))
+    }
+
+    /// Records a lookup answer (replaces an older one), stamped with the current time.
+    pub fn set_lyrics_check(&self, id: SongId, check: LyricsCheck) -> Result<()> {
+        self.ensure_song(id)?;
+        self.conn.execute(
+            "INSERT INTO lyrics_checks (song_id, checked_at, result) VALUES (?1, ?2, ?3)
+             ON CONFLICT(song_id) DO UPDATE SET checked_at = excluded.checked_at,
+                 result = excluded.result",
+            params![id.0, now_secs(), check.as_str()],
+        )?;
         Ok(())
     }
 }
@@ -736,19 +833,83 @@ pub(crate) mod tests {
         let lib = Library::open_in_memory().unwrap();
         let a = lib.insert_song(&new_song("a.mp3")).unwrap();
         assert_eq!(lib.lyrics(a).unwrap(), None);
-        lib.set_lyrics(a, "la la", LyricsFormat::Plain).unwrap();
-        lib.set_lyrics(a, "[00:01.00]la", LyricsFormat::Lrc)
+        lib.set_lyrics(a, "la la", LyricsFormat::Plain, LyricsSource::Lrclib)
+            .unwrap();
+        assert_eq!(lib.lyrics(a).unwrap().unwrap().source, LyricsSource::Lrclib);
+        lib.set_lyrics(a, "[00:01.00]la", LyricsFormat::Lrc, LyricsSource::User)
             .unwrap();
         assert_eq!(
             lib.lyrics(a).unwrap(),
             Some(Lyrics {
                 text: "[00:01.00]la".into(),
-                format: LyricsFormat::Lrc
+                format: LyricsFormat::Lrc,
+                source: LyricsSource::User,
             })
         );
-        lib.set_lyrics(a, "  ", LyricsFormat::Plain).unwrap();
+        lib.set_lyrics(a, "  ", LyricsFormat::Plain, LyricsSource::User)
+            .unwrap();
         assert_eq!(lib.lyrics(a).unwrap(), None);
-        assert!(lib.set_lyrics(SongId(7), "x", LyricsFormat::Plain).is_err());
+        assert!(
+            lib.set_lyrics(SongId(7), "x", LyricsFormat::Plain, LyricsSource::User)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn lyrics_checks() {
+        let lib = Library::open_in_memory().unwrap();
+        let a = lib.insert_song(&new_song("a.mp3")).unwrap();
+        assert_eq!(lib.lyrics_check(a).unwrap(), None);
+        lib.set_lyrics_check(a, LyricsCheck::NotFound).unwrap();
+        assert_eq!(lib.lyrics_check(a).unwrap(), Some(LyricsCheck::NotFound));
+        lib.set_lyrics_check(a, LyricsCheck::Instrumental).unwrap();
+        assert_eq!(
+            lib.lyrics_check(a).unwrap(),
+            Some(LyricsCheck::Instrumental)
+        );
+        // deleting the lyrics keeps the check
+        lib.set_lyrics(a, "", LyricsFormat::Plain, LyricsSource::User)
+            .unwrap();
+        assert_eq!(
+            lib.lyrics_check(a).unwrap(),
+            Some(LyricsCheck::Instrumental)
+        );
+        assert!(matches!(
+            lib.set_lyrics_check(SongId(9), LyricsCheck::Found),
+            Err(Error::SongNotFound(_))
+        ));
+        assert!(matches!(
+            lib.lyrics_check(SongId(9)),
+            Err(Error::SongNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn migrates_a_version_2_db_with_lyrics() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lib.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.execute_batch(MIGRATIONS[1]).unwrap();
+            conn.pragma_update(None, "user_version", 2).unwrap();
+            conn.execute(
+                "INSERT INTO songs (rel_path, hash, size, mtime, title, duration_ms, added_at)
+                 VALUES ('a.mp3', 1, 2, 3, 'T', 1000, 4)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO lyrics (song_id, text, format) VALUES (1, 'old', 'plain')",
+                [],
+            )
+            .unwrap();
+        }
+        let lib = Library::open(&path).unwrap();
+        let id = lib.song_by_path("a.mp3").unwrap().unwrap().id;
+        let l = lib.lyrics(id).unwrap().unwrap();
+        assert_eq!((l.text.as_str(), l.source), ("old", LyricsSource::User));
+        assert_eq!(lib.lyrics_check(id).unwrap(), None);
     }
 
     #[test]
@@ -756,14 +917,20 @@ pub(crate) mod tests {
         let lib = Library::open_in_memory().unwrap();
         let a = lib.insert_song(&new_song("a.mp3")).unwrap();
         lib.add_tag(a, "x").unwrap();
-        lib.set_lyrics(a, "t", LyricsFormat::Plain).unwrap();
+        lib.set_lyrics(a, "t", LyricsFormat::Plain, LyricsSource::User)
+            .unwrap();
+        lib.set_lyrics_check(a, LyricsCheck::Found).unwrap();
         lib.conn
             .execute("DELETE FROM songs WHERE id = ?1", [a.0])
             .unwrap();
         assert!(lib.all_tags().unwrap().is_empty());
         let n: i64 = lib
             .conn
-            .query_row("SELECT COUNT(*) FROM lyrics", [], |r| r.get(0))
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM lyrics) + (SELECT COUNT(*) FROM lyrics_checks)",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(n, 0);
     }

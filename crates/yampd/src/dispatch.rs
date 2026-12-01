@@ -224,8 +224,10 @@ impl Dispatcher {
                     proto::LyricsFormat::Plain => yamp_library::LyricsFormat::Plain,
                     proto::LyricsFormat::Lrc => yamp_library::LyricsFormat::Lrc,
                 };
-                self.edit_song(id, move |lib, id| lib.set_lyrics(id, &text, format))
-                    .await?;
+                self.edit_song(id, move |lib, id| {
+                    lib.set_lyrics(id, &text, format, yamp_library::LyricsSource::User)
+                })
+                .await?;
                 json(self.song_detail(SongId(id)).await?)
             }
             Method::UpdateSong {
