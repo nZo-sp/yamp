@@ -1,10 +1,11 @@
 //! `yampd`: the yamp player daemon.
 
 mod config;
-// TODO(002 task 3): drop the allow once the HTTP server calls `dispatch`.
-#[allow(dead_code)]
 mod dispatch;
+mod http;
 mod settings;
+#[cfg(test)]
+mod testutil;
 
 use anyhow::{Context, Result, bail};
 use tracing_subscriber::EnvFilter;
@@ -67,6 +68,17 @@ async fn run(config: Config, paths: Paths, args: Args) -> Result<()> {
     let settings = SettingsStore::new(config.clone(), paths.config_file.clone(), paths.home);
     let daemon = Dispatcher::new(player.clone(), library, settings);
 
+    // Bind before the scan so a busy port fails fast.
+    let addr = std::net::SocketAddr::new(config.bind, config.port);
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .with_context(|| format!("binding {addr}"))?;
+    tracing::info!("listening on http://{addr}");
+    let (stop_server, server_stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(http::serve(listener, daemon.clone(), async {
+        let _ = server_stopped.await;
+    }));
+
     // The scan runs on its own connection and thread (see `Dispatcher::rescan`).
     let (d, dev_play) = (daemon.clone(), args.dev_play);
     tokio::spawn(async move {
@@ -87,6 +99,7 @@ async fn run(config: Config, paths: Paths, args: Args) -> Result<()> {
 
     shutdown_signal().await;
     tracing::info!("shutting down");
+    let _ = stop_server.send(());
     // Bounded: shutdown must not hang on a busy actor. Dropping the engine stops audio anyway.
     let stop = player.send(Command::Stop);
     if tokio::time::timeout(std::time::Duration::from_secs(2), stop)
@@ -94,6 +107,12 @@ async fn run(config: Config, paths: Paths, args: Args) -> Result<()> {
         .is_err()
     {
         tracing::warn!("player did not stop in time");
+    }
+    // Open connections (WebSockets) may keep the server busy; don't wait for long.
+    match tokio::time::timeout(std::time::Duration::from_secs(1), server).await {
+        Ok(Ok(Err(e))) => tracing::warn!("http server: {e}"),
+        Ok(_) => {}
+        Err(_) => tracing::debug!("http server still had open connections"),
     }
     if let Err(e) = daemon.settings().flush() {
         tracing::warn!("saving settings: {e:#}");

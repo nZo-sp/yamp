@@ -112,6 +112,7 @@ doc is deleted.
 | `docs/plans/003-provider-ytdlp.md` | Provider trait/manager, yt-dlp search/download |
 | `docs/plans/004-tui.md` | TUI client |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
+| `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |
 | `docs/modules/library.md` | Library DB schema, tags/lyrics queries, scanner, tag expressions |
 | `docs/modules/audio.md` | Audio engine: decoder, resampler, node pipeline, outputs, flush/position logic |
 | `docs/modules/player.md` | Queue logic (commands, effects, edge-case choices), player actor |

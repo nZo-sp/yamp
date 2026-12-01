@@ -55,6 +55,7 @@ impl Dispatcher {
     }
 
     /// Library and song events (player events come from [`PlayerHandle::subscribe`]).
+    #[allow(dead_code)] // TODO(002 task 4): used by /ws
     pub fn subscribe(&self) -> broadcast::Receiver<proto::Event> {
         self.0.events.subscribe()
     }
@@ -240,6 +241,7 @@ impl Dispatcher {
         Ok(proto::Queue { current, songs })
     }
 
+    #[allow(dead_code)] // TODO(002 task 4): used by /ws
     pub async fn snapshot(&self) -> ApiResult<proto::Snapshot> {
         let st = self.player_state().await?;
         let (ids, current, song) = (st.songs.clone(), st.current, st.current);

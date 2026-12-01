@@ -1,0 +1,62 @@
+//! Test fixtures: a daemon (dispatcher, player on a null output, library) over a temp
+//! folder of generated WAVs.
+
+use std::path::Path;
+
+use yamp_audio::StreamSpec;
+use yamp_audio::testutil::write_wav;
+use yamp_library::{Library, LibraryHandle};
+use yamp_player::{OutputKind, PlayerConfig};
+
+use crate::config::Config;
+use crate::dispatch::Dispatcher;
+use crate::settings::SettingsStore;
+
+pub struct TestDaemon {
+    /// Holds `music/`, `lib.db` and `config.toml`.
+    pub dir: tempfile::TempDir,
+    pub d: Dispatcher,
+}
+
+/// Writes a 30 s WAV at `dir/name` (creating parent dirs).
+pub fn wav(dir: &Path, name: &str) {
+    let path = dir.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    // Long enough that no song ends during a test. The length varies with the name so
+    // files hash differently (equal hashes look like moves to the scanner).
+    let salt: u32 = name.bytes().map(u32::from).sum();
+    write_wav(&path, 8_000, 1, 8_000 * 30 + salt);
+}
+
+/// A daemon whose library (already scanned) holds `songs` (paths under `music/`).
+pub async fn daemon(songs: &[&str]) -> TestDaemon {
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    std::fs::create_dir(&music).unwrap();
+    for s in songs {
+        wav(&music, s);
+    }
+    let config = Config {
+        library_path: music.clone(),
+        db_path: dir.path().join("lib.db"),
+        ..Config::default()
+    };
+    let library = LibraryHandle::spawn(Library::open(&config.db_path).unwrap()).unwrap();
+    let player = yamp_player::spawn(
+        PlayerConfig {
+            library_root: music,
+            volume: config.volume,
+            output: OutputKind::Null(StreamSpec::new(48_000, 2)),
+        },
+        library.clone(),
+    )
+    .unwrap();
+    let settings = SettingsStore::new(
+        config,
+        dir.path().join("config.toml"),
+        dir.path().to_path_buf(),
+    );
+    let d = Dispatcher::new(player, library, settings);
+    d.rescan().await.unwrap();
+    TestDaemon { dir, d }
+}

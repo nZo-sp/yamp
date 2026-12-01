@@ -1,0 +1,329 @@
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+use super::*;
+use crate::testutil::{TestDaemon, daemon};
+
+struct App {
+    _t: TestDaemon,
+    app: Router,
+}
+
+async fn app(songs: &[&str]) -> App {
+    let t = daemon(songs).await;
+    let app = router(t.d.clone());
+    App { _t: t, app }
+}
+
+impl App {
+    /// Sends a request with `Host: localhost:7373` plus `headers`.
+    async fn send(
+        &self,
+        verb: &str,
+        uri: &str,
+        body: &str,
+        headers: &[(&str, &str)],
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder().method(verb).uri(uri);
+        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
+            req = req.header(header::HOST, "localhost:7373");
+        }
+        for (k, v) in headers {
+            if !v.is_empty() {
+                req = req.header(*k, *v);
+            }
+        }
+        let resp = self
+            .app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_owned())).unwrap())
+            .await
+            .unwrap();
+        let status = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let v = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, v)
+    }
+
+    async fn call(&self, verb: &str, uri: &str, body: Value) -> (StatusCode, Value) {
+        let body = if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        };
+        self.send(verb, uri, &body, &[]).await
+    }
+
+    async fn ok(&self, verb: &str, uri: &str, body: Value) -> Value {
+        let (status, v) = self.call(verb, uri, body).await;
+        assert_eq!(status, StatusCode::OK, "{verb} {uri}: {v}");
+        v
+    }
+
+    async fn err(&self, verb: &str, uri: &str, body: Value) -> (StatusCode, String) {
+        let (status, v) = self.call(verb, uri, body).await;
+        let code = v["error"]["code"].as_str().unwrap_or_else(|| panic!("{v}"));
+        assert!(v["error"]["message"].is_string());
+        (status, code.to_owned())
+    }
+
+    async fn id(&self, path: &str) -> i64 {
+        let v = self
+            .ok("GET", &format!("/library/songs?q={path}"), Value::Null)
+            .await;
+        v["songs"][0]["id"].as_i64().unwrap()
+    }
+}
+
+fn e(status: u16, code: &str) -> (StatusCode, String) {
+    (StatusCode::from_u16(status).unwrap(), code.to_owned())
+}
+
+#[tokio::test]
+async fn every_route_is_reachable() {
+    let a = app(&["a.wav"]).await;
+    let id = a.id("a.wav").await;
+    for r in ROUTES {
+        let uri = r
+            .path
+            .replace("{id}", &id.to_string())
+            .replace("{tag}", "rock");
+        let body = r.example.unwrap_or("");
+        let (status, v) = a.send(r.verb.as_str(), &uri, body, &[]).await;
+        let routed = status != StatusCode::METHOD_NOT_ALLOWED
+            && !v["error"]["message"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("no such endpoint"));
+        assert!(routed, "{} {}: {status} {v}", r.verb.as_str(), r.path);
+    }
+}
+
+#[tokio::test]
+async fn player_routes() {
+    let a = app(&["a.wav", "b.wav"]).await;
+    let v = a.ok("GET", "/status", Value::Null).await;
+    assert_eq!(v["state"], "stopped");
+    let v = a.ok("POST", "/player/play", Value::Null).await;
+    assert_eq!(v["state"], "playing");
+    assert_eq!(v["current"], 0);
+    let v = a.ok("POST", "/player/next", json!({})).await;
+    assert_eq!(v["current"], 1);
+    let v = a.ok("POST", "/player/pause", Value::Null).await;
+    assert_eq!(v["state"], "paused");
+    let v = a.ok("POST", "/player/toggle", Value::Null).await;
+    assert_eq!(v["state"], "playing");
+    let v = a
+        .ok("POST", "/player/seek", json!({"position_ms": 1000}))
+        .await;
+    assert_eq!(v["position_ms"], 1000);
+    let v = a.ok("POST", "/player/volume", json!({"volume": 40})).await;
+    assert_eq!(v["volume"], 40);
+    let v = a.ok("POST", "/player/loop", Value::Null).await;
+    assert_eq!(v["loop"], true);
+    let v = a
+        .ok("POST", "/player/loop", json!({"enabled": false}))
+        .await;
+    assert_eq!(v["loop"], false);
+    let v = a.ok("POST", "/player/prev", Value::Null).await;
+    assert_eq!(v["state"], "playing");
+    let v = a.ok("POST", "/player/stop", Value::Null).await;
+    assert_eq!(v["state"], "stopped");
+
+    assert_eq!(
+        a.err("POST", "/player/seek", Value::Null).await,
+        e(400, "invalid_params")
+    );
+    assert_eq!(
+        a.err("POST", "/player/volume", json!({"volume": "x"}))
+            .await,
+        e(400, "invalid_params")
+    );
+    assert_eq!(
+        a.err("POST", "/player/volume", json!({"volume": 101}))
+            .await,
+        e(400, "invalid_params")
+    );
+    assert_eq!(
+        a.err("POST", "/player/play", json!({"tags": "jazz"})).await,
+        e(422, "no_match")
+    );
+    assert_eq!(
+        a.err("POST", "/player/next", json!({"bogus": 1})).await,
+        e(400, "invalid_params")
+    );
+}
+
+#[tokio::test]
+async fn queue_routes() {
+    let a = app(&["a.wav", "b.wav"]).await;
+    let id = a.id("b.wav").await;
+    let v = a
+        .ok("POST", "/queue", json!({"songs": [id], "position": "now"}))
+        .await;
+    assert_eq!(v["current"], 0);
+    assert_eq!(v["songs"][0]["id"], id);
+    let v = a.ok("GET", "/queue", Value::Null).await;
+    assert_eq!(v["songs"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        a.err("POST", "/queue", json!({"tags": "nope"})).await,
+        e(422, "no_match")
+    );
+    assert_eq!(
+        a.err("POST", "/queue", json!({"songs": [999]})).await,
+        e(404, "not_found")
+    );
+    let v = a.ok("DELETE", "/queue", Value::Null).await;
+    assert_eq!(v, json!({"current": null, "songs": []}));
+}
+
+#[tokio::test]
+async fn library_routes() {
+    let a = app(&["x/a.wav", "x/b.wav", "y/c.wav"]).await;
+    let v = a
+        .ok("GET", "/library/songs?limit=1&q=x%2F", Value::Null)
+        .await;
+    assert_eq!(v["total"], 2);
+    assert_eq!(v["songs"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        a.err("GET", "/library/songs?limit=abc", Value::Null).await,
+        e(400, "invalid_params")
+    );
+    assert_eq!(
+        a.err("GET", "/library/songs?bogus=1", Value::Null).await,
+        e(400, "invalid_params")
+    );
+
+    let id = a.id("x/a.wav").await;
+    let v = a
+        .ok("GET", &format!("/library/songs/{id}"), Value::Null)
+        .await;
+    assert_eq!(
+        (v["path"].as_str(), &v["lyrics"]),
+        (Some("x/a.wav"), &Value::Null)
+    );
+    assert_eq!(
+        a.err("GET", "/library/songs/999", Value::Null).await,
+        e(404, "not_found")
+    );
+    assert_eq!(
+        a.err("GET", "/library/songs/abc", Value::Null).await,
+        e(400, "invalid_params")
+    );
+
+    let tags = format!("/library/songs/{id}/tags");
+    let v = a.ok("PUT", &tags, json!({"tags": ["Rock", "live"]})).await;
+    assert_eq!(v["tags"], json!(["live", "rock"]));
+    // Path segments are percent-decoded.
+    let v = a
+        .ok("POST", &format!("{tags}/Hip%20Hop"), Value::Null)
+        .await;
+    assert_eq!(v["tags"], json!(["hip hop", "live", "rock"]));
+    let v = a.ok("DELETE", &format!("{tags}/rock"), Value::Null).await;
+    assert_eq!(v["tags"], json!(["hip hop", "live"]));
+    assert_eq!(
+        a.err("POST", &format!("{tags}/a%7Cb"), Value::Null).await,
+        e(400, "invalid_params")
+    );
+    assert_eq!(
+        a.err("PUT", &tags, Value::Null).await,
+        e(400, "invalid_params")
+    );
+
+    let v = a
+        .ok(
+            "PUT",
+            &format!("/library/songs/{id}/lyrics"),
+            json!({"text": "hello"}),
+        )
+        .await;
+    assert_eq!(v["lyrics"], json!({"text": "hello", "format": "plain"}));
+
+    let v = a.ok("GET", "/library/songs?tags=live", Value::Null).await;
+    assert_eq!(v["total"], 1);
+    let v = a.ok("GET", "/library/tags", Value::Null).await;
+    assert_eq!(
+        v,
+        json!([{"tag": "hip hop", "count": 1}, {"tag": "live", "count": 1}])
+    );
+    let v = a.ok("POST", "/library/rescan", Value::Null).await;
+    assert_eq!(v["unchanged"], 3);
+}
+
+#[tokio::test]
+async fn settings_routes() {
+    let a = app(&[]).await;
+    let v = a.ok("GET", "/settings", Value::Null).await;
+    assert_eq!(v["port"], 7373);
+    let v = a.ok("PUT", "/settings", json!({"volume": 12})).await;
+    assert_eq!(v["volume"], 12);
+    assert_eq!(a.ok("GET", "/status", Value::Null).await["volume"], 12);
+    assert_eq!(
+        a.err("PUT", "/settings", json!({"port": 1})).await,
+        e(400, "invalid_params")
+    );
+}
+
+#[tokio::test]
+async fn bad_bodies_and_unknown_routes() {
+    let a = app(&[]).await;
+    let (status, v) = a.send("POST", "/player/seek", "[1]", &[]).await;
+    assert_eq!(
+        (status.as_u16(), &v["error"]["code"]),
+        (400, &json!("invalid_request"))
+    );
+    let (status, v) = a.send("POST", "/player/seek", "{oops", &[]).await;
+    assert_eq!(
+        (status.as_u16(), &v["error"]["code"]),
+        (400, &json!("invalid_request"))
+    );
+    // No content type needed (curl -d sends form encoding).
+    let (status, _) = a
+        .send(
+            "POST",
+            "/player/volume",
+            r#"{"volume": 5}"#,
+            &[("content-type", "application/x-www-form-urlencoded")],
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert_eq!(
+        a.err("GET", "/nope", Value::Null).await,
+        e(404, "not_found")
+    );
+    let (status, _) = a.send("GET", "/player/play", "", &[]).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn guard_rejects_foreign_host_and_origin() {
+    let a = app(&[]).await;
+    for headers in [
+        vec![("host", "evil.com")],
+        vec![("host", "evil.com:7373")],
+        vec![("host", "")],
+        vec![("origin", "http://evil.com")],
+        vec![("origin", "null")],
+    ] {
+        for uri in ["/status", "/nope"] {
+            let (status, v) = a.send("GET", uri, "", &headers).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{headers:?} {uri}");
+            assert_eq!(v["error"]["code"], "forbidden");
+        }
+    }
+    for headers in [
+        vec![("host", "127.0.0.1:7373")],
+        vec![("host", "[::1]:7373")],
+        vec![("origin", "http://localhost:7373")],
+    ] {
+        let (status, _) = a.send("GET", "/status", "", &headers).await;
+        assert_eq!(status, StatusCode::OK, "{headers:?}");
+    }
+}

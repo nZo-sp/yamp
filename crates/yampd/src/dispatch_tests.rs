@@ -1,14 +1,11 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use yamp_audio::StreamSpec;
-use yamp_audio::testutil::write_wav;
-use yamp_player::{OutputKind, PlayerConfig};
 use yamp_proto::{ErrorCode, Event, PlaybackState, Queue, Settings, SongDetail, SongPage, Status};
 
 use super::*;
-use crate::config::Config;
+use crate::testutil::{TestDaemon, daemon, wav};
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -16,48 +13,10 @@ struct Fixture {
     events: broadcast::Receiver<proto::Event>,
 }
 
-fn wav(dir: &Path, name: &str) {
-    let path = dir.join(name);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    // Long enough that no song ends during a test. The length varies with the name so
-    // files hash differently (equal hashes look like moves to the scanner).
-    let salt: u32 = name.bytes().map(u32::from).sum();
-    write_wav(&path, 8_000, 1, 8_000 * 30 + salt);
-}
-
 async fn fixture(songs: &[&str]) -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let music = dir.path().join("music");
-    std::fs::create_dir(&music).unwrap();
-    for s in songs {
-        wav(&music, s);
-    }
-    let config = Config {
-        library_path: music.clone(),
-        db_path: dir.path().join("lib.db"),
-        ..Config::default()
-    };
-    let library = LibraryHandle::spawn(Library::open(&config.db_path).unwrap()).unwrap();
-    let player = yamp_player::spawn(
-        PlayerConfig {
-            library_root: music,
-            volume: config.volume,
-            output: OutputKind::Null(StreamSpec::new(48_000, 2)),
-        },
-        library.clone(),
-    )
-    .unwrap();
-    let settings = SettingsStore::new(
-        config,
-        dir.path().join("config.toml"),
-        dir.path().to_path_buf(),
-    );
-    let d = Dispatcher::new(player, library, settings);
+    let TestDaemon { dir, d } = daemon(songs).await;
     let events = d.subscribe();
-    d.rescan().await.unwrap();
-    let mut f = Fixture { dir, d, events };
-    f.drain();
-    f
+    Fixture { dir, d, events }
 }
 
 impl Fixture {

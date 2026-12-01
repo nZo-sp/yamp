@@ -1,0 +1,360 @@
+//! The REST route table: one entry per endpoint, mapped onto a [`yamp_proto::Method`] name.
+//! The router, the Markdown index and the OpenAPI document are all built from [`ROUTES`].
+
+// TODO(002 task 5): docs fields are read by the agent index; drop this then.
+#![allow(dead_code)]
+
+/// HTTP verb of a route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verb {
+    Get,
+    Post,
+    Put,
+    Delete,
+}
+
+impl Verb {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Delete => "DELETE",
+        }
+    }
+}
+
+/// Where a param comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum In {
+    Path,
+    Query,
+    /// A field of the JSON body object.
+    Body,
+}
+
+/// Param type. Path and query strings are converted to it; body fields are plain JSON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ty {
+    Int,
+    Bool,
+    Str,
+    IntList,
+    StrList,
+}
+
+#[derive(Debug)]
+pub struct Param {
+    pub name: &'static str,
+    pub loc: In,
+    pub ty: Ty,
+    pub required: bool,
+    pub doc: &'static str,
+}
+
+#[derive(Debug)]
+pub struct Route {
+    pub verb: Verb,
+    /// axum syntax: `/library/songs/{id}`.
+    pub path: &'static str,
+    /// The `yamp_proto::Method` name (also the WebSocket method).
+    pub method: &'static str,
+    pub summary: &'static str,
+    pub params: &'static [Param],
+    /// Example JSON body, for the docs.
+    pub example: Option<&'static str>,
+}
+
+impl Route {
+    pub fn has_body(&self) -> bool {
+        self.params.iter().any(|p| p.loc == In::Body)
+    }
+}
+
+const fn p(name: &'static str, loc: In, ty: Ty, required: bool, doc: &'static str) -> Param {
+    Param {
+        name,
+        loc,
+        ty,
+        required,
+        doc,
+    }
+}
+
+const ID: Param = p("id", In::Path, Ty::Int, true, "Song id.");
+const TAG: Param = p("tag", In::Path, Ty::Str, true, "Tag (trimmed, lowercased).");
+
+pub static ROUTES: &[Route] = &[
+    Route {
+        verb: Verb::Get,
+        path: "/status",
+        method: "status",
+        summary: "Player status: state, current song, position, volume, loop.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/player/play",
+        method: "player.play",
+        summary: "Play. Without tags: resume, or shuffle the whole library if the queue is empty. \
+                  With tags: replace the queue with the shuffled matches and play.",
+        params: &[p(
+            "tags",
+            In::Body,
+            Ty::Str,
+            false,
+            "Tag expression: `,` = AND, `|` = OR (binds tighter), e.g. `rock|metal,live`.",
+        )],
+        example: Some(r#"{"tags": "rock,chill"}"#),
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/player/pause",
+        method: "player.pause",
+        summary: "Pause.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/player/toggle",
+        method: "player.toggle",
+        summary: "Toggle between play and pause.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/player/stop",
+        method: "player.stop",
+        summary: "Stop and reset the position to 0 (the queue is kept).",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/player/next",
+        method: "player.next",
+        summary: "Next song (wraps to the start if loop is on, else stops at the end).",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/player/prev",
+        method: "player.prev",
+        summary: "Restart the song if more than 3 s in, else go to the previous song.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/player/seek",
+        method: "player.seek",
+        summary: "Seek to an absolute position in the current song.",
+        params: &[p(
+            "position_ms",
+            In::Body,
+            Ty::Int,
+            true,
+            "Position in ms (clamped to the song).",
+        )],
+        example: Some(r#"{"position_ms": 60000}"#),
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/player/volume",
+        method: "player.volume",
+        summary: "Set the volume.",
+        params: &[p("volume", In::Body, Ty::Int, true, "0..=100.")],
+        example: Some(r#"{"volume": 50}"#),
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/player/loop",
+        method: "player.loop",
+        summary: "Set loop mode, or toggle it without a body.",
+        params: &[p("enabled", In::Body, Ty::Bool, false, "Loop on/off.")],
+        example: Some(r#"{"enabled": true}"#),
+    },
+    Route {
+        verb: Verb::Get,
+        path: "/queue",
+        method: "queue.get",
+        summary: "The play queue and the current index.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/queue",
+        method: "queue.add",
+        summary: "Add songs (by id, in order) or tag matches (shuffled) to the queue. \
+                  With an empty queue, sets the queue and plays.",
+        params: &[
+            p(
+                "songs",
+                In::Body,
+                Ty::IntList,
+                false,
+                "Song ids (give this or `tags`).",
+            ),
+            p(
+                "tags",
+                In::Body,
+                Ty::Str,
+                false,
+                "Tag expression (give this or `songs`).",
+            ),
+            p(
+                "position",
+                In::Body,
+                Ty::Str,
+                false,
+                "`next` (after the current song), `end` (default) or `now` (after the current song, and play it).",
+            ),
+        ],
+        example: Some(r#"{"tags": "rock", "position": "next"}"#),
+    },
+    Route {
+        verb: Verb::Delete,
+        path: "/queue",
+        method: "queue.clear",
+        summary: "Stop and empty the queue.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Get,
+        path: "/library/songs",
+        method: "library.songs",
+        summary: "Search the library (missing songs included, flagged). Returns `{songs, total}`.",
+        params: &[
+            p(
+                "q",
+                In::Query,
+                Ty::Str,
+                false,
+                "Substring of title, artist, album or path.",
+            ),
+            p("tags", In::Query, Ty::Str, false, "Tag expression filter."),
+            p(
+                "limit",
+                In::Query,
+                Ty::Int,
+                false,
+                "Page size (default 100, max 1000).",
+            ),
+            p("offset", In::Query, Ty::Int, false, "Songs to skip."),
+        ],
+        example: None,
+    },
+    Route {
+        verb: Verb::Get,
+        path: "/library/songs/{id}",
+        method: "library.song",
+        summary: "One song with its tags and lyrics.",
+        params: &[ID],
+        example: None,
+    },
+    Route {
+        verb: Verb::Put,
+        path: "/library/songs/{id}/tags",
+        method: "library.set_tags",
+        summary: "Replace a song's tags.",
+        params: &[
+            ID,
+            p(
+                "tags",
+                In::Body,
+                Ty::StrList,
+                true,
+                "New tags (no `,` or `|`; trimmed, lowercased).",
+            ),
+        ],
+        example: Some(r#"{"tags": ["rock", "live"]}"#),
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/library/songs/{id}/tags/{tag}",
+        method: "library.add_tag",
+        summary: "Add one tag to a song.",
+        params: &[ID, TAG],
+        example: None,
+    },
+    Route {
+        verb: Verb::Delete,
+        path: "/library/songs/{id}/tags/{tag}",
+        method: "library.remove_tag",
+        summary: "Remove one tag from a song.",
+        params: &[ID, TAG],
+        example: None,
+    },
+    Route {
+        verb: Verb::Put,
+        path: "/library/songs/{id}/lyrics",
+        method: "library.set_lyrics",
+        summary: "Set a song's lyrics (blank text deletes them).",
+        params: &[
+            ID,
+            p("text", In::Body, Ty::Str, true, "Lyrics text."),
+            p(
+                "format",
+                In::Body,
+                Ty::Str,
+                false,
+                "`plain` (default) or `lrc`.",
+            ),
+        ],
+        example: Some(r#"{"text": "[00:12.00]First line", "format": "lrc"}"#),
+    },
+    Route {
+        verb: Verb::Get,
+        path: "/library/tags",
+        method: "library.tags",
+        summary: "Every tag in use with its song count.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/library/rescan",
+        method: "library.rescan",
+        summary: "Rescan the library folder; returns the scan report.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Get,
+        path: "/settings",
+        method: "settings.get",
+        summary: "Daemon settings.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Put,
+        path: "/settings",
+        method: "settings.set",
+        summary: "Change settings (only the given fields). A new library_path triggers a rescan.",
+        params: &[
+            p(
+                "library_path",
+                In::Body,
+                Ty::Str,
+                false,
+                "Absolute path of the music folder.",
+            ),
+            p(
+                "downloads_subdir",
+                In::Body,
+                Ty::Str,
+                false,
+                "Download folder, relative to library_path.",
+            ),
+            p("volume", In::Body, Ty::Int, false, "Volume, 0..=100."),
+        ],
+        example: Some(r#"{"library_path": "/home/me/Music"}"#),
+    },
+];

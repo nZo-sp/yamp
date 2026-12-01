@@ -9,16 +9,19 @@ dispatcher that every API call goes through.
   current-thread tokio runtime, `run()`, graceful shutdown on SIGINT/SIGTERM.
 - `crates/yampd/src/config.rs`: `Paths` (XDG resolution) and `Config` (TOML).
 - `crates/yampd/src/settings.rs`: `SettingsStore` (live config, `settings.set`, saving).
+- `crates/yampd/src/http/`: HTTP server (see `api.md`).
 - `crates/yampd/src/dispatch.rs`: `Dispatcher` (D2) and player/library → proto conversions;
   tests in `dispatch_tests.rs`.
 
 ## Startup
 1. Open the DB at `db_path`, move it to the library thread (`LibraryHandle`).
 2. Start the player on cpal; if no device opens, warn and use a null output (48 kHz stereo).
-3. Build the `Dispatcher`, then run `Dispatcher::rescan` in the background.
+3. Build the `Dispatcher`, bind `bind:port` (fails fast if busy) and spawn the HTTP server
+   (see `api.md`), then run `Dispatcher::rescan` in the background.
 4. `--dev-play`: once the scan is done, send `Play` (whole library shuffled). Player events are logged at `debug`,
    errors at `warn` (`RUST_LOG=debug` to follow playback).
-5. On SIGINT/SIGTERM: send `Stop` (2 s timeout), save a changed volume (`flush`), exit.
+5. On SIGINT/SIGTERM: stop accepting HTTP, send `Stop` (2 s timeout), wait ≤ 1 s for open
+   connections, save a changed volume (`flush`), exit.
 
 ## Dispatcher
 `Dispatcher` (cloneable, `Arc` inside) holds the `PlayerHandle`, `LibraryHandle`,

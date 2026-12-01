@@ -9,6 +9,9 @@ edition = "2024"
 [workspace.dependencies]
 # Added as crates start using them (cargo warns on unused ones).
 anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
 fastrand = "2"
 audioadapter-buffers = "5"
 cpal = "0.18"
