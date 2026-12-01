@@ -22,7 +22,7 @@ control, and the fallback for older daemons.
 - Docs: `docs/modules/{audio,player,proto,api,tui}.md`, `README.md`, `AGENTS.md`
 
 ## Tasks
-- [ ] 1. [M] `yamp-audio::spectrum`: pure `Analyzer` (rolling 2048-sample mono window,
+- [x] 1. [M] `yamp-audio::spectrum`: pure `Analyzer` (rolling 2048-sample mono window,
   Hann, `realfft`, 64 log bands 40 Hz–16 kHz, dB -70..0 → `u8`, bands above Nyquist 0,
   `clear()`); sample counter so callers can tell if new audio arrived. Tests: 1 kHz sine
   peaks in the right band, silence → all 0, band edges, Nyquist cut at low rates.

@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 audioadapter-buffers.workspace = true
 cpal.workspace = true
+realfft.workspace = true
 rtrb.workspace = true
 rubato.workspace = true
 symphonia.workspace = true

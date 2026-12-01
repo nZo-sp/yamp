@@ -8,6 +8,7 @@ mod engine;
 mod node;
 pub mod output;
 mod resample;
+pub mod spectrum;
 #[doc(hidden)]
 pub mod testutil;
 
