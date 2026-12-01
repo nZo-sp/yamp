@@ -7,17 +7,26 @@ use crossterm::event::{
 use futures_util::StreamExt;
 use ratatui::DefaultTerminal;
 use tokio::sync::mpsc::UnboundedReceiver;
-use yamp_proto::{Event, Method};
+use yamp_proto::{ApiError, ErrorCode, Event, Method};
 
 use crate::client::{Client, ClientMsg, Reply};
 use crate::state::{Conn, Store};
 use crate::views;
+use crate::views::library::{self, Library};
+
+/// Decodes a reply's result into its DTO.
+fn parse<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> Result<T, ApiError> {
+    serde_json::from_value(v)
+        .map_err(|e| ApiError::new(ErrorCode::Internal, format!("bad reply from daemon: {e}")))
+}
 
 /// What a request's reply is for.
 #[derive(Debug)]
 pub enum Tag {
     /// A command whose result isn't needed; only an error is shown.
     Command(&'static str),
+    /// A library page for this request generation.
+    LibraryPage(u64),
 }
 
 const VOLUME_STEP: u8 = 5;
@@ -27,14 +36,16 @@ const SEEK_STEP_MS: u64 = 5_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     NowPlaying,
+    Library,
 }
 
 impl View {
-    pub const ALL: &[View] = &[View::NowPlaying];
+    pub const ALL: &[View] = &[View::NowPlaying, View::Library];
 
     pub fn title(self) -> &'static str {
         match self {
             View::NowPlaying => "Now playing",
+            View::Library => "Library",
         }
     }
 
@@ -57,6 +68,9 @@ pub struct App {
     /// One-line message for the status bar (last command or daemon error).
     pub notice: Option<String>,
     pub view: View,
+    pub library: Library,
+    /// Number of successful connects; data fetched under an older count is refetched.
+    connects: u64,
     quit: bool,
 }
 
@@ -67,6 +81,8 @@ impl App {
             store: Store::default(),
             notice: None,
             view: View::NowPlaying,
+            library: Library::default(),
+            connects: 0,
             quit: false,
         }
     }
@@ -93,6 +109,7 @@ impl App {
                     None => anyhow::bail!("connection task ended"),
                 },
             };
+            dirty |= self.sync_views();
         }
         Ok(())
     }
@@ -111,7 +128,55 @@ impl App {
             self.quit = true;
             return false;
         }
-        self.global_key(key)
+        let action = match self.view {
+            View::NowPlaying => library::Action::Ignored,
+            View::Library => self.library.on_key(key),
+        };
+        match action {
+            library::Action::Ignored if self.view_has_focus() => false,
+            library::Action::Ignored => self.global_key(key),
+            library::Action::Redraw => true,
+            library::Action::Fetch => {
+                self.fetch_library();
+                true
+            }
+            library::Action::Command(m) => {
+                self.command(m);
+                true
+            }
+        }
+    }
+
+    /// A text prompt is open: keys must not fall through to the global keymap.
+    fn view_has_focus(&self) -> bool {
+        match self.view {
+            View::NowPlaying => false,
+            View::Library => self.library.has_focus(),
+        }
+    }
+
+    /// Starts fetches the current view needs (first show, library change, reconnect).
+    /// Returns whether anything changed on screen.
+    fn sync_views(&mut self) -> bool {
+        if self.store.conn != Conn::Connected || self.view != View::Library {
+            return false;
+        }
+        let key = (self.store.library_rev, self.connects);
+        if self.library.loaded_for == Some(key) {
+            return false;
+        }
+        self.fetch_library();
+        true
+    }
+
+    fn fetch_library(&mut self) {
+        let lib = &mut self.library;
+        lib.generation += 1;
+        lib.loading = true;
+        lib.loaded_for = Some((self.store.library_rev, self.connects));
+        let method = lib.page_method();
+        self.client
+            .request(method, Tag::LibraryPage(lib.generation));
     }
 
     /// Keys that work in every view (unless a text input has focus).
@@ -128,6 +193,10 @@ impl App {
             KeyCode::Char('-') => self.change_volume(-(VOLUME_STEP as i16)),
             KeyCode::Right => self.seek_by(SEEK_STEP_MS as i64),
             KeyCode::Left => self.seek_by(-(SEEK_STEP_MS as i64)),
+            KeyCode::Char('/') => {
+                self.view = View::Library;
+                self.library.open_search();
+            }
             KeyCode::Tab => self.view = self.view.next(),
             KeyCode::BackTab => self.view = self.view.prev(),
             _ => return false,
@@ -175,6 +244,7 @@ impl App {
         match msg {
             ClientMsg::Connected => {
                 self.store.conn = Conn::Connected;
+                self.connects += 1;
                 self.notice = None;
             }
             ClientMsg::Disconnected { error, retry_in } => {
@@ -194,6 +264,17 @@ impl App {
                     self.notice = Some(format!("{name}: {}", e.message));
                 }
             }
+            Tag::LibraryPage(generation) if generation == self.library.generation => {
+                self.library.loading = false;
+                match reply.and_then(parse) {
+                    Ok(page) => self.library.set_page(page),
+                    Err(e) => {
+                        // Leave `loaded_for` set so a bad filter isn't retried in a loop.
+                        self.notice = Some(format!("library: {}", e.message));
+                    }
+                }
+            }
+            Tag::LibraryPage(_) => {}
         }
     }
 }

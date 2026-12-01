@@ -1,5 +1,7 @@
 //! Rendering. Views only read the [`App`]; all changes go through the app's handlers.
 
+mod input;
+pub mod library;
 mod now_playing;
 
 use ratatui::Frame;
@@ -24,6 +26,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     } else {
         match app.view {
             View::NowPlaying => now_playing::draw(f, main, app),
+            View::Library => app.library.draw(f, main),
         }
     }
     draw_status_bar(f, bar, app);

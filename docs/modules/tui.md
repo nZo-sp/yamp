@@ -12,7 +12,9 @@ never starts it.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (tab order), `Tag` (what a
   reply is for).
 - `crates/yamp-tui/src/views/`: rendering. `mod.rs`: header tabs, status bar, `fmt_ms`;
-  `now_playing.rs`: song, progress gauge, volume/loop, queue with the current entry marked.
+  `now_playing.rs`: song, progress gauge, volume/loop, queue with the current entry marked;
+  `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
+  `input.rs`: `Prompt<K>`, the one-line text input.
 
 ## Data flow
 - `Client::spawn(url)` starts one task that owns the WebSocket. `Client::request(method,
@@ -26,12 +28,24 @@ never starts it.
   `Store::apply(Event)` updates status/queue/downloads; `library_rev` is bumped on
   `library_changed` so views know to refetch.
 - `App::run`: one `select!` over terminal input and the client channel; redraws only when
-  a handler returns "dirty" (no timers while idle).
+  a handler returns "dirty" (no timers while idle). After each message `sync_views` starts
+  the fetches the visible view needs.
+- Library page: fetched with `library.songs` (page size 100) when the view is shown and its
+  `loaded_for` (library revision, connect count) is out of date, or when the filter/page
+  changes. Replies carry a generation (`Tag::LibraryPage`); stale ones are dropped.
 
 ## Keymap
+View keys are tried first; keys a view ignores fall through to the global map, unless a
+prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
+`Ctrl-U`/`Ctrl-W` delete).
+
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
-±5 s, `L` loop, `s` stop, `C` clear queue, `Tab`/`Shift-Tab` switch view, `q`/`Ctrl-C`
-quit (the daemon keeps running).
+±5 s, `L` loop, `s` stop, `C` clear queue, `/` library search (from any view),
+`Tab`/`Shift-Tab` switch view, `q`/`Ctrl-C` quit (the daemon keeps running).
+
+Library: `↑↓`/`jk`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue now, `a` end,
+`A` next, `/` search, `t` tag expression, `x` clear both, `P` play tags (replaces the
+queue), `R` rescan.
 Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status
 bar, which also shows daemon `error` events. The next command clears it.
 
