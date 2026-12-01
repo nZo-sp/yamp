@@ -48,9 +48,12 @@ All of spec 005 (L1–L11).
   `song_updated` for the current id); Now playing split / stacked layout with the rolling,
   centred, highlighted panel (L9); song modal `F` fetch + status message + source label;
   keymap/help. Render tests for split, stacked, compact (no lyrics), no-lrc (queue only).
-- [ ] 7. [S] Docs: module docs, README (method, setting, privacy note), AGENTS index;
+- [x] 7. [S] Docs: module docs, README (method, setting, privacy note), AGENTS index;
   manual check with a real daemon and terminal.
 
 ## Review notes
 - Task 4: the scanner now uses an `IMMEDIATE` transaction; with auto-fetch writing
   during a post-download rescan, the deferred one failed with "database is locked".
+- Task 7 manual check (temp config, port 7399, two real m4a files): manual fetch → plain
+  from lrclib; playing the other song → auto-fetch stored timed lyrics (`info` log); the TUI
+  in a 100×35 pty showed the Lyrics panel beside `Queue (1)` with the real lines.

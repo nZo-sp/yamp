@@ -49,7 +49,7 @@ yamp --daemon                          # or, from the repo: cargo run --release 
 ```
 - Listens on `http://127.0.0.1:7373` (localhost only, no auth).
 - Config: `~/.config/yamp/config.toml` (written with defaults on first run): `library_path`
-  (default `~/Music`), `port`, `volume`, `[providers.ytdlp] subdir`. The DB is at
+  (default `~/Music`), `port`, `volume`, `[providers.ytdlp] subdir`, `[lyrics] auto_fetch`. The DB is at
   `~/.local/share/yamp/library.db`. The library is scanned at startup.
 - Logs: `RUST_LOG=debug yamp --daemon` for more detail.
 
@@ -95,7 +95,7 @@ daemon: then it asks `Stop the daemon too? [Y/n]` (`Enter`/`y` stop, `n` keep pl
 `Esc` don't quit).
 
 Views (`Tab` / `Shift-Tab`): **Now playing** (song, progress, queue: `Enter` jump, `d`
-remove, `J`/`K` move), **Library** (`f` text filter, `t` tag filter, enqueue),
+remove, `J`/`K` move; timed lyrics roll beside the queue, or above it under 80 columns), **Library** (`f` text filter, `t` tag filter, enqueue),
 **Download** (jobs with live progress), **Logs** (what happened in this session, UTC
 times). Two popups open over any view:
 - **Search** (`/`): one query, searched in the library and with the download provider
@@ -103,8 +103,9 @@ times). Two popups open over any view:
   first, then played), `a`/`A` add it at the end / next, `d` only downloads, `i` shows the
   song. A remote hit marked `✓` is already in the library.
 - **Song** (`i` on a queue entry, library row, finished download or search hit): tags,
-  lyrics (`e` opens them in `$VISUAL` / `$EDITOR`) and `E` to edit title, artist, album,
-  year and genre (written to the file's tags when possible).
+  lyrics (`e` opens them in `$VISUAL` / `$EDITOR`, `F` fetches them from lrclib.net) and
+  `E` to edit title, artist, album, year and genre (written to the file's tags when
+  possible).
 
 The status bar shows the last message (errors fade after 5 s) and the main keys of where
 you are; `?` shows the full keymap. The most used keys work everywhere: `space`
@@ -115,6 +116,21 @@ The mouse works on the Now playing controls: click the transport keys, a volume 
 header tabs. Because the TUI captures the mouse, select text with `Shift`+drag. Terminals
 shorter than 24 rows (or narrower than 62 columns) get a compact player with one-line
 buttons.
+
+## Lyrics
+The first time a song without lyrics plays, the daemon looks them up once on
+[LRCLIB](https://lrclib.net) (free, no account). Timed (LRC) lyrics roll in the TUI's Now
+playing view; plain ones show in the song popup. A song is checked automatically only once
+(a miss is remembered; a network error is retried on the next play). Lyrics you wrote
+yourself are never replaced; fetched plain lyrics can be replaced by timed ones.
+```sh
+curl -s -X POST localhost:7373/library/songs/1/lyrics/fetch          # look up now, wait for it
+curl -s -X PUT localhost:7373/settings -d '{"lyrics_auto_fetch": false}'
+```
+`fetch` answers `{"result": "found"|"not_found"|"instrumental"|"kept", "detail": …}`; it
+ignores the earlier check and the setting. **Privacy:** each lookup sends the song's title,
+artist, album and duration to lrclib.net. Turn `lyrics_auto_fetch` off (or set
+`[lyrics] auto_fetch = false` in the config) to send nothing unless you ask.
 
 ## Downloads (yt-dlp)
 Requirements:
