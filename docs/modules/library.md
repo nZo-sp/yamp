@@ -1,12 +1,13 @@
 # Module: yamp-library
 
 ## Purpose
-The song library: SQLite storage of songs, tags and lyrics. Later tasks add the scanner and
-tag expressions here.
+The song library: SQLite storage of songs, tags and lyrics, and the folder scanner. Tag
+expressions are added by plan 001 task 5.
 
 ## Main files
 - `crates/yamp-library/src/lib.rs`: `Error`, `Result`, re-exports.
 - `crates/yamp-library/src/db.rs`: schema + migrations, `Library` with song/tag/lyrics queries.
+- `crates/yamp-library/src/scan.rs`: `scan(&mut Library, root) -> ScanReport`, content hash.
 
 ## Schema
 - `songs(id, rel_path UNIQUE, hash, size, mtime, title, artist, album, duration_ms, missing, added_at)`
@@ -17,11 +18,27 @@ tag expressions here.
 
 ## Public interface
 - `Library::open(path)` (creates parent dir, WAL mode) / `Library::open_in_memory()`.
-- Songs: `insert_song(&NewSong)`, `song(id)`, `song_by_path(rel)`, `songs()`.
+- Songs: `insert_song(&NewSong)`, `update_song(id, &NewSong)` (also clears `missing`),
+  `set_missing(id, bool)`, `song(id)`, `song_by_path(rel)`, `songs()`.
 - Tags: `tags(id)` (sorted), `set_tags(id, &[..])` (replace, atomic), `add_tag`, `remove_tag`,
   `all_tags()` → `(tag, count)`.
 - Lyrics: `lyrics(id)`, `set_lyrics(id, text, format)`; blank text deletes.
 - `normalize_tag(&str)`: trim + lowercase; rejects empty, `,` and `|`.
+
+## Scanner
+`scan(lib, root)` walks `root` (follows symlinks) for `AUDIO_EXTENSIONS`
+(`mp3 flac ogg wav m4a aac`, case-insensitive) and reconciles in one transaction:
+1. Known path, not missing, same size + mtime → unchanged (no hashing, no tag read).
+   Otherwise → re-read and `update_song` (counted `updated`; also restores a missing song).
+2. Known songs whose path is gone → flagged `missing`; they and older missing songs are move
+   targets, keyed by hash.
+3. New path whose hash matches a move target (oldest id first) → `moved` (row keeps id, tags,
+   lyrics). Otherwise → `added`.
+
+Hash: xxh3 over `size` (LE u64) + first MiB + last MiB (non-overlapping). Metadata comes from
+`lofty`; unreadable tags are not an error (title falls back to the file stem). Per-file
+errors go into `ScanReport.errors` and don't abort the scan. A missing/non-dir root returns
+`Error::Io` and leaves the DB untouched.
 
 ## Invariants / gotchas
 - Migrations: `MIGRATIONS[i]` takes `user_version` from `i` to `i+1`. Never edit a released

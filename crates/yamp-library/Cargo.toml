@@ -4,8 +4,12 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+lofty.workspace = true
 rusqlite.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
+walkdir.workspace = true
+xxhash-rust.workspace = true
 
 [lints]
 workspace = true

@@ -152,7 +152,7 @@ fn now_secs() -> i64 {
 
 /// The library database. Not `Sync`: the daemon owns it on one dedicated thread.
 pub struct Library {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl Library {
@@ -235,6 +235,39 @@ impl Library {
             .prepare(&format!("SELECT {SONG_COLS} FROM songs ORDER BY id"))?;
         let rows = st.query_map([], song_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Overwrites the file fields of a song (path, hash, metadata) and clears `missing`.
+    /// Tags and lyrics are kept.
+    pub fn update_song(&self, id: SongId, s: &NewSong) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE songs SET rel_path = ?2, hash = ?3, size = ?4, mtime = ?5, title = ?6,
+                              artist = ?7, album = ?8, duration_ms = ?9, missing = 0
+             WHERE id = ?1",
+            params![
+                id.0,
+                s.rel_path,
+                s.hash as i64,
+                s.size as i64,
+                s.mtime_ms,
+                s.title,
+                s.artist,
+                s.album,
+                s.duration_ms.map(|d| d as i64)
+            ],
+        )?;
+        if n == 0 {
+            return Err(Error::SongNotFound(id));
+        }
+        Ok(())
+    }
+
+    pub fn set_missing(&self, id: SongId, missing: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE songs SET missing = ?2 WHERE id = ?1",
+            params![id.0, missing],
+        )?;
+        Ok(())
     }
 
     fn ensure_song(&self, id: SongId) -> Result<()> {

@@ -1,8 +1,10 @@
 //! yamp-library: the SQLite song library (schema, scanner, tag expressions, queries).
 
 mod db;
+mod scan;
 
 pub use db::{Library, Lyrics, LyricsFormat, NewSong, Song, SongId, normalize_tag};
+pub use scan::{AUDIO_EXTENSIONS, ScanReport, scan};
 
 /// Library errors.
 #[derive(Debug, thiserror::Error)]
@@ -11,6 +13,8 @@ pub enum Error {
     Db(#[from] rusqlite::Error),
     #[error("invalid tag {0:?}: {1}")]
     InvalidTag(String, &'static str),
+    #[error("I/O error on {path}: {source}", path = .0.display(), source = .1)]
+    Io(std::path::PathBuf, std::io::Error),
     #[error("song {0} not found")]
     SongNotFound(SongId),
 }
