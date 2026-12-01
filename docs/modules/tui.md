@@ -18,6 +18,8 @@ never starts it.
   `now_playing.rs`: song, progress gauge, volume/loop, queue with the current entry marked;
   `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
   `song.rs`: `SongView` (detail, tag selection, add-tag prompt, lyrics format choice);
+  `download.rs`: `Downloads` (provider picker, search results, job list; `on_key(key,
+  &Store)` → `Action`);
   `input.rs`: `Prompt<K>`, the one-line text input.
 
 ## Data flow
@@ -40,6 +42,13 @@ never starts it.
 - Song view: `library.song` fetched the same way (`Tag::SongDetail`), and again on a
   `song_updated` for that id (tag/lyrics edits come back as events, not from replies).
   `song_updated` also patches the shown library page.
+- Download view: `providers.list` and `downloads.list` are fetched when the view is shown
+  after each connect (the snapshot carries no jobs); `Store::set_downloads` replaces the
+  jobs, events keep them live. Searches use `Tag::Search(generation)`; `downloads.add` is a
+  plain command (the queued job arrives as a `download_progress` event). `Store` keeps the
+  library song id of each `download_finished` (`downloaded_songs`), so only jobs finished
+  while connected can be enqueued. A `download_failed` event is also shown in the status
+  bar.
 - Lyrics editing: `e` sets a flag; the run loop drops the `EventStream` (so its reader
   thread doesn't steal the editor's keys), calls `ratatui::restore()`, awaits the editor
   (the WS task keeps running), then `resume_terminal` and a new `EventStream`. Unchanged
@@ -58,6 +67,10 @@ Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←
 Library: `↑↓`/`jk`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue now, `a` end,
 `A` next, `/` search, `t` tag expression, `x` clear both, `P` play tags (replaces the
 queue), `i` song detail, `R` rescan.
+
+Download: `/` search the provider (overrides the global `/`), `o` next provider, `w`
+switch pane (results/downloads), `↑↓`/`jk`, `g`/`G`. Results: `Enter`/`d` download.
+Downloads (newest first): `Enter` enqueue now, `a` end, `A` next, `i` song detail.
 
 Now playing: `i` opens the current song. Song: `Enter` enqueue now, `t` add tag, `d`/`Del`
 remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `J`/`K` or `PgUp`/`PgDn`

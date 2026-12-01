@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use yamp_proto::{DownloadJob, Event, PlaybackState, Queue, Song, Status};
+use yamp_proto::{DownloadJob, Event, PlaybackState, Queue, Song, SongId, Status};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Conn {
@@ -21,6 +21,9 @@ pub struct Store {
     pub queue: Queue,
     /// Download jobs seen in events, by job id.
     pub downloads: BTreeMap<u64, DownloadJob>,
+    /// The library song each finished download became, by job id (from
+    /// `download_finished`; jobs finished before this client connected have none).
+    pub downloaded_songs: BTreeMap<u64, SongId>,
     /// Bumped on `library_changed`, so views know to refetch their lists.
     pub library_rev: u64,
 }
@@ -32,6 +35,7 @@ impl Default for Store {
             status: None,
             queue: Queue::default(),
             downloads: BTreeMap::new(),
+            downloaded_songs: BTreeMap::new(),
             library_rev: 0,
         }
     }
@@ -92,7 +96,10 @@ impl Store {
                 self.downloads.insert(job.id, *job);
             }
             // The rescan behind it already sent `library_changed`.
-            Event::DownloadFinished { job, .. } => {
+            Event::DownloadFinished { job, song } => {
+                if let Some(song) = song {
+                    self.downloaded_songs.insert(job.id, song.id);
+                }
                 self.downloads.insert(job.id, *job);
             }
             // Shown by the app; nothing to store.
@@ -110,6 +117,13 @@ impl Store {
         {
             *cur = song.clone();
         }
+    }
+
+    /// Replaces the jobs with a `downloads.list` reply (the snapshot has no jobs).
+    pub fn set_downloads(&mut self, jobs: Vec<DownloadJob>) {
+        self.downloads = jobs.into_iter().map(|j| (j.id, j)).collect();
+        self.downloaded_songs
+            .retain(|id, _| self.downloads.contains_key(id));
     }
 
     /// The song playing (or paused/selected) now.

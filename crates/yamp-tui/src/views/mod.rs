@@ -1,5 +1,6 @@
 //! Rendering. Views only read the [`App`]; all changes go through the app's handlers.
 
+pub mod download;
 mod input;
 pub mod library;
 mod now_playing;
@@ -47,6 +48,7 @@ pub fn draw(f: &mut Frame, app: &App) {
             View::NowPlaying => now_playing::draw(f, main, app),
             View::Library => app.library.draw(f, main),
             View::Song => app.song.draw(f, main),
+            View::Download => app.downloads.draw(f, main, &app.store),
         }
     }
     draw_status_bar(f, bar, app);

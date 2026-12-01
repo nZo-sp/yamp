@@ -12,6 +12,7 @@ use yamp_proto::{ApiError, ErrorCode, Event, Method};
 use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
 use crate::state::{Conn, Store};
+use crate::views::download::Downloads;
 use crate::views::library::Library;
 use crate::views::song::SongView;
 use crate::views::{self, Action};
@@ -46,6 +47,12 @@ pub enum Tag {
     LibraryPage(u64),
     /// The song view's detail for this request generation.
     SongDetail(u64),
+    /// `providers.list`.
+    Providers,
+    /// `downloads.list`.
+    Jobs,
+    /// Provider search results for this request generation.
+    Search(u64),
 }
 
 const VOLUME_STEP: u8 = 5;
@@ -57,16 +64,18 @@ pub enum View {
     NowPlaying,
     Library,
     Song,
+    Download,
 }
 
 impl View {
-    pub const ALL: &[View] = &[View::NowPlaying, View::Library, View::Song];
+    pub const ALL: &[View] = &[View::NowPlaying, View::Library, View::Song, View::Download];
 
     pub fn title(self) -> &'static str {
         match self {
             View::NowPlaying => "Now playing",
             View::Library => "Library",
             View::Song => "Song",
+            View::Download => "Download",
         }
     }
 
@@ -91,6 +100,7 @@ pub struct App {
     pub view: View,
     pub library: Library,
     pub song: SongView,
+    pub downloads: Downloads,
     /// Set by `e` in the song view; the run loop hands the terminal to the editor.
     edit_lyrics: bool,
     /// Number of successful connects; data fetched under an older count is refetched.
@@ -107,6 +117,7 @@ impl App {
             view: View::NowPlaying,
             library: Library::default(),
             song: SongView::default(),
+            downloads: Downloads::default(),
             edit_lyrics: false,
             connects: 0,
             quit: false,
@@ -173,6 +184,7 @@ impl App {
             },
             View::Library => self.library.on_key(key),
             View::Song => self.song.on_key(key),
+            View::Download => self.downloads.on_key(key, &self.store),
         };
         match action {
             Action::Ignored if self.view_has_focus() => false,
@@ -182,6 +194,7 @@ impl App {
                 match self.view {
                     View::Library => self.fetch_library(),
                     View::Song => self.fetch_song(),
+                    View::Download => self.search(),
                     View::NowPlaying => {}
                 }
                 true
@@ -208,6 +221,7 @@ impl App {
             View::NowPlaying => false,
             View::Library => self.library.has_focus(),
             View::Song => self.song.has_focus(),
+            View::Download => self.downloads.has_focus(),
         }
     }
 
@@ -239,6 +253,12 @@ impl App {
             View::Song if self.song.id.is_some() && self.song.loaded_for != key => {
                 self.fetch_song();
             }
+            View::Download if self.downloads.loaded_for != Some(self.connects) => {
+                // The snapshot has no jobs; events keep them current after this.
+                self.downloads.loaded_for = Some(self.connects);
+                self.client.request(Method::Providers {}, Tag::Providers);
+                self.client.request(Method::Downloads {}, Tag::Jobs);
+            }
             _ => return false,
         }
         true
@@ -252,6 +272,19 @@ impl App {
         song.loaded_for = Some((self.store.library_rev, self.connects));
         self.client
             .request(Method::Song { id }, Tag::SongDetail(song.generation));
+    }
+
+    fn search(&mut self) {
+        match self.downloads.search_method() {
+            Ok(method) => {
+                let d = &mut self.downloads;
+                d.generation += 1;
+                d.searching = true;
+                self.notice = None;
+                self.client.request(method, Tag::Search(d.generation));
+            }
+            Err(e) => self.notice = Some(format!("search: {e}")),
+        }
     }
 
     fn fetch_library(&mut self) {
@@ -336,6 +369,14 @@ impl App {
                 self.store.conn = Conn::Disconnected { error, retry_in };
             }
             ClientMsg::Event(Event::Error { message }) => self.notice = Some(message),
+            ClientMsg::Event(Event::DownloadFailed(job)) => {
+                self.notice = Some(format!(
+                    "download failed: {}: {}",
+                    job.track.title,
+                    job.error.as_deref().unwrap_or("unknown error")
+                ));
+                self.store.apply(Event::DownloadFailed(job));
+            }
             ClientMsg::Event(ev) => {
                 if let Event::SongUpdated(s) = &ev {
                     self.library.patch(s);
@@ -378,7 +419,22 @@ impl App {
                     }
                 }
             }
-            Tag::LibraryPage(_) | Tag::SongDetail(_) => {}
+            Tag::Providers => match reply.and_then(parse) {
+                Ok(providers) => self.downloads.set_providers(providers),
+                Err(e) => self.notice = Some(format!("providers: {}", e.message)),
+            },
+            Tag::Jobs => match reply.and_then(parse) {
+                Ok(jobs) => self.store.set_downloads(jobs),
+                Err(e) => self.notice = Some(format!("downloads: {}", e.message)),
+            },
+            Tag::Search(generation) if generation == self.downloads.generation => {
+                self.downloads.searching = false;
+                match reply.and_then(parse) {
+                    Ok(results) => self.downloads.set_results(results),
+                    Err(e) => self.notice = Some(format!("search: {}", e.message)),
+                }
+            }
+            Tag::LibraryPage(_) | Tag::SongDetail(_) | Tag::Search(_) => {}
         }
     }
 }
