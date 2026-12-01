@@ -13,6 +13,7 @@ use tokio::time::{Instant, Interval, MissedTickBehavior};
 use yamp_audio::{Engine, EngineEvent, Spectrum, StreamSpec};
 use yamp_library::{LibraryHandle, SongId, TagExpr};
 
+use crate::plays::PlayClock;
 use crate::{Effect, EnqueuePosition, FastRng, Queue, QueueError, Rng, Status};
 
 /// Interval of [`Event::Position`] while playing.
@@ -83,6 +84,11 @@ pub enum Event {
     LoopChanged(bool),
     /// A song could not be played, or the audio device failed.
     Error(String),
+    /// `song` has played long enough to count as a play (spec 010, P1); once per load or
+    /// restart.
+    Played {
+        song: SongId,
+    },
 }
 
 /// Full player state (for snapshots).
@@ -195,6 +201,7 @@ pub fn spawn(config: PlayerConfig, library: LibraryHandle) -> yamp_audio::Result
         loads: 0,
         failures: 0,
         track_errored: false,
+        clock: PlayClock::default(),
     };
     tokio::spawn(actor.run(rx));
     Ok(PlayerHandle {
@@ -222,6 +229,8 @@ struct Actor {
     failures: usize,
     /// The loaded track reported a decode error.
     track_errored: bool,
+    /// Played time of the loaded track, for play counting.
+    clock: PlayClock,
 }
 
 /// What `emit_changes` compares.
@@ -241,6 +250,8 @@ impl Actor {
             tokio::select! {
                 req = rx.recv() => match req {
                     Some(Request::Command(cmd, reply)) => {
+                        // Count the time played up to this change first.
+                        self.count_play();
                         let before = self.before();
                         self.failures = 0;
                         let result = self.command(cmd).await;
@@ -253,12 +264,14 @@ impl Actor {
                     None => break,
                 },
                 Some(ev) = self.engine_rx.recv() => {
+                    self.count_play();
                     let before = self.before();
                     self.engine_event(ev).await;
                     self.emit_changes(before);
                 }
                 _ = self.ticker.tick(), if playing => {
                     self.emit(Event::Position { position_ms: self.engine.position_ms() });
+                    self.count_play();
                 }
             }
         }
@@ -381,6 +394,7 @@ impl Actor {
             Effect::None => {}
             Effect::Load => self.load_current(autoplay).await,
             Effect::Restart => {
+                self.clock.restart(self.queue.current_song());
                 self.engine_call(self.engine.seek(0));
                 self.engine_call(self.engine.play());
                 self.emit(Event::Position { position_ms: 0 });
@@ -403,6 +417,7 @@ impl Actor {
         while let Some(id) = self.queue.current_song() {
             match self.load(id, autoplay).await {
                 Ok(duration_ms) => {
+                    self.clock.restart(Some(id));
                     self.duration_ms = duration_ms;
                     self.loads += 1;
                     self.track_errored = false;
@@ -513,6 +528,18 @@ impl Actor {
         let loop_on = self.queue.loop_on();
         if loop_on != b.loop_on {
             self.emit(Event::LoopChanged(loop_on));
+        }
+        // Start or stop the play clock with the new state.
+        self.count_play();
+    }
+
+    /// Brings the play clock up to now (with the current playing state) and emits
+    /// `Played` when the loaded track just reached the threshold.
+    fn count_play(&mut self) {
+        let playing = self.queue.status() == Status::Playing;
+        self.clock.advance(Instant::now(), playing);
+        if let Some(song) = self.clock.take_count(self.duration_ms) {
+            self.emit(Event::Played { song });
         }
     }
 
@@ -651,6 +678,46 @@ mod tests {
         let state = f.player.state().await.unwrap();
         assert_eq!((state.current, state.song), (None, None));
         assert_eq!(state.songs.len(), 3, "the queue is kept");
+    }
+
+    fn plays(events: &[Event]) -> Vec<SongId> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Played { song } => Some(*song),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn plays_count_once_per_load_after_half_the_song() {
+        let mut f = fixture(&[("a.wav", 600), ("b.wav", 600)], &[]).await;
+        let (a, b) = (f.id("a.wav").await, f.id("b.wav").await);
+        f.player
+            .send(Command::Enqueue {
+                source: Source::Songs(vec![a, b]),
+                position: EnqueuePosition::End,
+            })
+            .await
+            .unwrap();
+        let events = f
+            .until(5, |e| *e == Event::StatusChanged(Status::Stopped))
+            .await;
+        assert_eq!(plays(&events), [a, b], "{events:?}");
+        // `a` counted before `b` was loaded.
+        let played_a = events.iter().position(|e| *e == Event::Played { song: a });
+        let loaded_b = events
+            .iter()
+            .position(|e| matches!(e, Event::TrackChanged { song: Some(s), .. } if *s == b));
+        assert!(played_a < loaded_b);
+
+        // Skipped right away: no play.
+        f.player.send(Command::Jump(0)).await.unwrap();
+        f.player.send(Command::Next).await.unwrap();
+        f.player.send(Command::Stop).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(plays(&f.drain()), Vec::<SongId>::new());
     }
 
     #[tokio::test]

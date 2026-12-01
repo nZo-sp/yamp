@@ -672,6 +672,8 @@ async fn bridge(
             P::VolumeChanged(volume) => proto::Event::VolumeChanged { volume },
             P::LoopChanged(enabled) => proto::Event::LoopChanged { enabled },
             P::Error(message) => proto::Event::Error { message },
+            // Recorded by plan 014 task 3.
+            P::Played { .. } => continue,
             P::TrackChanged {
                 index,
                 song,

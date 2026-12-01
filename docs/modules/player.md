@@ -54,8 +54,15 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
   | SetLibraryRoot(path)` (new folder for resolving `rel_path`; the loaded song keeps playing).
 - `Event`: `StatusChanged`, `TrackChanged { index, song, duration_ms }` (also on a reload of
   the same index), `Position { position_ms }`, `QueueChanged { songs, current }`,
-  `VolumeChanged`, `LoopChanged`, `Error(msg)`. Events are computed by diffing the queue
+  `VolumeChanged`, `LoopChanged`, `Error(msg)`, `Played { song }`. Events are computed by diffing the queue
   before/after each command or engine event.
+- Play counting (spec 010, `plays.rs`): `PlayClock` adds the wall time spent in `Playing`
+  since the track was loaded or restarted (`Effect::Restart`); `counts(played, duration)` =
+  ≥ 50 % of the duration or `COUNT_AFTER` (4 min), whichever is first (4 min only when the
+  duration is unknown). `count_play` runs before each command / engine event (so time up
+  to a skip or track end counts for the old track), after each change and on each
+  position tick; it emits `Event::Played { song }` once per load. The actor writes
+  nothing; the daemon records the play.
 - Position ticks: a 500 ms `Interval` polled only while `Playing` (reset on entering
   Playing). `Seek`, `Stop` and a `prev` restart emit one `Position` at once. Idle = no
   timers, no CPU.
