@@ -1,0 +1,320 @@
+//! Agent discoverability (D7): `GET /` and `/llms.txt` (Markdown) and `GET /openapi.json`
+//! (OpenAPI 3.0), both generated from [`ROUTES`].
+
+use std::fmt::Write;
+
+use serde_json::{Map, Value, json};
+use yamp_proto::METHOD_NAMES;
+
+use super::routes::{In, Param, ROUTES, Route, Ty};
+
+/// The Markdown index for `base` (e.g. `http://127.0.0.1:7373`).
+pub fn markdown(base: &str) -> String {
+    let mut md = String::new();
+    let w = &mut md;
+    let _ = writeln!(
+        w,
+        "# yamp\n\n\
+         > yampd is a local music player daemon. Control playback, the queue, song tags and \
+         lyrics over plain HTTP on this machine. No authentication.\n\n\
+         Base URL: {base}\n\n\
+         - Requests and responses are JSON. Bodies are optional where every field is optional.\n\
+         - Errors: HTTP 4xx/5xx with `{{\"error\": {{\"code\": \"...\", \"message\": \"...\"}}}}`. \
+         Codes: `invalid_request`, `invalid_params`, `unknown_method`, `not_found`, `no_match`, \
+         `empty_library`, `forbidden`, `unavailable`, `internal`.\n\
+         - Tag expressions: `,` = AND, `|` = OR, and OR binds tighter: `rock|metal,live` = \
+         (rock OR metal) AND live. Tags are trimmed and lowercased.\n\
+         - Player commands return the new status; queue commands return the queue.\n\
+         - OpenAPI 3 document: {base}/openapi.json\n"
+    );
+    let mut section = "";
+    for r in ROUTES {
+        let s = title(section_of(r));
+        if s != section {
+            section = s;
+            let _ = writeln!(w, "## {s}\n");
+        }
+        let _ = writeln!(w, "### `{} {}`\n\n{}\n", r.verb.as_str(), r.path, r.summary);
+        if !r.params.is_empty() {
+            for p in r.params {
+                let req = if p.required { "required" } else { "optional" };
+                let _ = writeln!(
+                    w,
+                    "- `{}` ({}, {}, {}): {}",
+                    p.name,
+                    loc_name(p.loc),
+                    ty_name(p.ty),
+                    req,
+                    p.doc
+                );
+            }
+            let _ = writeln!(w);
+        }
+        let _ = writeln!(w, "```sh\n{}\n```\n", curl(base, r));
+    }
+    let ws = base.replacen("http", "ws", 1);
+    let _ = writeln!(
+        w,
+        "## WebSocket\n\n\
+         `{ws}/ws` gives realtime state. On connect the server sends a `snapshot` event \
+         (full status and queue), then every event as `{{\"event\": \"<name>\", \"data\": {{...}}}}`: \
+         `snapshot`, `status_changed`, `track_changed`, `position` (every 500 ms while playing), \
+         `queue_changed`, `volume_changed`, `loop_changed`, `library_changed`, `song_updated`, \
+         `error`. A client that falls behind gets a new `snapshot`.\n\n\
+         Requests: `{{\"id\": 1, \"method\": \"player.play\", \"params\": {{...}}}}` → \
+         `{{\"id\": 1, \"result\": ...}}` or `{{\"id\": 1, \"error\": {{...}}}}`. Responses may \
+         arrive out of order. Params are the same fields as the HTTP path, query and body \
+         params. Methods (one per endpoint above):\n"
+    );
+    for name in METHOD_NAMES {
+        let route = ROUTES.iter().find(|r| r.method == *name);
+        let _ = match route {
+            Some(r) => writeln!(w, "- `{name}`: `{} {}`", r.verb.as_str(), r.path),
+            None => writeln!(w, "- `{name}`"),
+        };
+    }
+    md
+}
+
+/// The OpenAPI 3.0 document for `base`.
+pub fn openapi(base: &str) -> Value {
+    let mut paths = Map::new();
+    for r in ROUTES {
+        let entry = paths
+            .entry(r.path)
+            .or_insert_with(|| Value::Object(Map::new()));
+        entry[r.verb.as_str().to_lowercase()] = operation(r);
+    }
+    json!({
+        "openapi": "3.0.3",
+        "info": {
+            "title": "yampd",
+            "version": env!("CARGO_PKG_VERSION"),
+            "description": "Local music player daemon. Tag expressions: `,` = AND, `|` = OR \
+                            (binds tighter). The WebSocket at /ws carries the same methods \
+                            (see x-ws-method) plus realtime events; see /llms.txt.",
+        },
+        "servers": [{"url": base}],
+        "paths": paths,
+        "components": {"schemas": {"Error": {
+            "type": "object",
+            "required": ["error"],
+            "properties": {"error": {
+                "type": "object",
+                "required": ["code", "message"],
+                "properties": {
+                    "code": {"type": "string"},
+                    "message": {"type": "string"},
+                },
+            }},
+        }}},
+    })
+}
+
+fn operation(r: &Route) -> Value {
+    let parameters: Vec<Value> = r
+        .params
+        .iter()
+        .filter(|p| p.loc != In::Body)
+        .map(|p| {
+            json!({
+                "name": p.name,
+                "in": loc_name(p.loc),
+                "required": p.required,
+                "description": p.doc,
+                "schema": schema(p.ty),
+            })
+        })
+        .collect();
+    let mut op = json!({
+        "operationId": r.method.replace('.', "_"),
+        "summary": r.summary,
+        "x-ws-method": r.method,
+        "parameters": parameters,
+        "responses": {
+            "200": {
+                "description": "Success",
+                "content": {"application/json": {"schema": {}}},
+            },
+            "default": {
+                "description": "Error",
+                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            },
+        },
+    });
+    let body: Vec<&Param> = r.params.iter().filter(|p| p.loc == In::Body).collect();
+    if !body.is_empty() {
+        let properties: Map<String, Value> = body
+            .iter()
+            .map(|p| {
+                let mut s = schema(p.ty);
+                s["description"] = p.doc.into();
+                (p.name.to_owned(), s)
+            })
+            .collect();
+        let required: Vec<&str> = body.iter().filter(|p| p.required).map(|p| p.name).collect();
+        let mut schema = json!({"type": "object", "properties": properties});
+        if !required.is_empty() {
+            schema["required"] = json!(required);
+        }
+        let mut content = json!({"schema": schema});
+        if let Some(ex) = r
+            .example
+            .and_then(|e| serde_json::from_str::<Value>(e).ok())
+        {
+            content["example"] = ex;
+        }
+        op["requestBody"] = json!({
+            "required": !required.is_empty(),
+            "content": {"application/json": content},
+        });
+    }
+    op
+}
+
+fn schema(ty: Ty) -> Value {
+    match ty {
+        Ty::Int => json!({"type": "integer"}),
+        Ty::Bool => json!({"type": "boolean"}),
+        Ty::Str => json!({"type": "string"}),
+        Ty::IntList => json!({"type": "array", "items": {"type": "integer"}}),
+        Ty::StrList => json!({"type": "array", "items": {"type": "string"}}),
+    }
+}
+
+fn curl(base: &str, r: &Route) -> String {
+    let path = r.path.replace("{id}", "1").replace("{tag}", "rock");
+    let mut cmd = String::from("curl -s");
+    if r.verb.as_str() != "GET" {
+        let _ = write!(cmd, " -X {}", r.verb.as_str());
+    }
+    let query: Vec<String> = r
+        .params
+        .iter()
+        .filter(|p| p.loc == In::Query)
+        .map(|p| match (p.name, p.ty) {
+            ("tags", _) => "tags=rock".to_owned(),
+            (name, Ty::Int) => format!("{name}=10"),
+            (name, _) => format!("{name}=love"),
+        })
+        .collect();
+    let _ = write!(cmd, " '{base}{path}");
+    if !query.is_empty() {
+        let _ = write!(cmd, "?{}", query.join("&"));
+    }
+    cmd.push('\'');
+    if let Some(ex) = r.example {
+        let _ = write!(cmd, " -d '{ex}'");
+    }
+    cmd
+}
+
+/// `/library/songs/{id}` → `library`.
+fn section_of(r: &Route) -> &'static str {
+    r.path
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or("")
+}
+
+fn title(section: &'static str) -> &'static str {
+    match section {
+        "status" | "player" => "Player",
+        "queue" => "Queue",
+        "library" => "Library",
+        "settings" => "Settings",
+        other => other,
+    }
+}
+
+fn loc_name(l: In) -> &'static str {
+    match l {
+        In::Path => "path",
+        In::Query => "query",
+        In::Body => "body",
+    }
+}
+
+fn ty_name(t: Ty) -> &'static str {
+    match t {
+        Ty::Int => "integer",
+        Ty::Bool => "boolean",
+        Ty::Str => "string",
+        Ty::IntList => "integer[]",
+        Ty::StrList => "string[]",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: &str = "http://127.0.0.1:7373";
+
+    #[test]
+    fn every_route_is_in_both_documents() {
+        let md = markdown(BASE);
+        let api = openapi(BASE);
+        for t in ["Player", "Queue", "Library", "Settings", "WebSocket"] {
+            assert_eq!(md.matches(&format!("\n## {t}\n")).count(), 1, "## {t}");
+        }
+        for r in ROUTES {
+            let head = format!("### `{} {}`", r.verb.as_str(), r.path);
+            assert!(md.contains(&head), "markdown lacks {head}");
+            assert!(md.contains(&format!("- `{}`:", r.method)), "{}", r.method);
+            let op = &api["paths"][r.path][r.verb.as_str().to_lowercase()];
+            assert_eq!(op["x-ws-method"], r.method, "openapi lacks {}", r.path);
+            // Every `{param}` in the path is declared as a path parameter.
+            for seg in r.path.split('/').filter(|s| s.starts_with('{')) {
+                let name = seg.trim_matches(['{', '}']);
+                let declared = op["parameters"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["name"] == name && p["in"] == "path");
+                assert!(declared, "{} {name}", r.path);
+            }
+        }
+        // Every method has a route.
+        for name in METHOD_NAMES {
+            assert!(ROUTES.iter().any(|r| r.method == *name), "{name}");
+        }
+    }
+
+    #[test]
+    fn examples_are_valid_json_objects() {
+        for r in ROUTES {
+            if let Some(ex) = r.example {
+                let v: Value = serde_json::from_str(ex).unwrap_or_else(|e| panic!("{ex}: {e}"));
+                assert!(v.is_object());
+                for k in v.as_object().unwrap().keys() {
+                    assert!(
+                        r.params.iter().any(|p| p.loc == In::Body && p.name == k),
+                        "{}: example field {k} is not a body param",
+                        r.path
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn curl_examples() {
+        let seek = ROUTES.iter().find(|r| r.method == "player.seek").unwrap();
+        assert_eq!(
+            curl(BASE, seek),
+            r#"curl -s -X POST 'http://127.0.0.1:7373/player/seek' -d '{"position_ms": 60000}'"#
+        );
+        let song = ROUTES.iter().find(|r| r.method == "library.song").unwrap();
+        assert_eq!(
+            curl(BASE, song),
+            "curl -s 'http://127.0.0.1:7373/library/songs/1'"
+        );
+        let songs = ROUTES.iter().find(|r| r.method == "library.songs").unwrap();
+        assert_eq!(
+            curl(BASE, songs),
+            "curl -s 'http://127.0.0.1:7373/library/songs?q=love&tags=rock&limit=10&offset=10'"
+        );
+    }
+}

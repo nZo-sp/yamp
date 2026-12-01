@@ -1,8 +1,8 @@
 # Module: API server (yampd `http`)
 
 ## Purpose
-The single localhost HTTP server (D1, D8): REST routes and the `/ws` WebSocket over the
-`Dispatcher`. The agent index lands here too (plan 002 task 5).
+The single localhost HTTP server (D1, D7, D8): REST routes and the `/ws` WebSocket over the
+`Dispatcher`, plus the generated agent index.
 
 ## Main files
 - `crates/yampd/src/http/routes.rs`: `ROUTES`, the route table (`Route { verb, path, method,
@@ -10,6 +10,7 @@ The single localhost HTTP server (D1, D8): REST routes and the `/ws` WebSocket o
 - `crates/yampd/src/http/mod.rs`: `router(Dispatcher)`, `serve(listener, d, shutdown)`, the
   generic handler and param conversion.
 - `crates/yampd/src/http/ws.rs`: `/ws` handler.
+- `crates/yampd/src/http/index.rs`: `markdown(base)` and `openapi(base)`.
 - `crates/yampd/src/http/guard.rs`: `local_only` middleware.
 - `crates/yampd/src/http/errors.rs`: `HttpError` (`ApiError` → status + `ErrorBody`).
 - Tests: `http/tests.rs` (`tower::ServiceExt::oneshot` per route, guard), `http/ws_tests.rs`
@@ -24,6 +25,15 @@ with the JSON result, or `ErrorBody` with `ErrorCode::http_status()`.
 - Query and path strings are converted to the declared `Ty` (lists comma-separated); an
   undeclared query key → `invalid_params`. Unknown body fields are rejected by `Method`.
 - Unknown path → JSON `404 not_found`; wrong verb → axum's empty `405`.
+
+## Agent index (D7)
+`GET /` and `GET /llms.txt` serve Markdown (`text/markdown`); `GET /openapi.json` serves an
+OpenAPI 3.0.3 document. Both are generated once at router build from `ROUTES` (no `utoipa`),
+with the base URL from the settings' `bind:port`. The Markdown has an intro (errors, tag
+syntax), one `###` per route (summary, params, a curl example with path/query sample values
+and the route's `example` body), and a WebSocket section listing every method. OpenAPI
+operations carry `operationId` (`.` → `_`), path/query `parameters`, a JSON `requestBody`
+built from body params, and `x-ws-method`; result schemas are left open (`{}`).
 
 ## WebSocket (`GET /ws`)
 Per client: subscribe to `Dispatcher::subscribe()` **before** sending the `snapshot` event, then
@@ -42,6 +52,8 @@ port, case-insensitive); a missing Host is rejected. An `Origin` header, if pres
 `http(s)://` + one of those. Otherwise `403 forbidden`.
 
 ## Invariants / gotchas
-- Adding an endpoint = add a `Method` (proto) + its dispatcher arm + a `ROUTES` entry. Routes
+- Adding an endpoint = add a `Method` (proto) + its dispatcher arm + a `ROUTES` entry (with a
+  summary, documented params and, for bodies, an `example`); the index picks it up. Tests
+  fail if a method has no route or an example uses an undeclared field. Routes
   sharing a path are merged into one axum `MethodRouter`.
 - Path params use axum `{name}` syntax and are percent-decoded.

@@ -1,9 +1,6 @@
 //! The REST route table: one entry per endpoint, mapped onto a [`yamp_proto::Method`] name.
 //! The router, the Markdown index and the OpenAPI document are all built from [`ROUTES`].
 
-// TODO(002 task 5): docs fields are read by the agent index; drop this then.
-#![allow(dead_code)]
-
 /// HTTP verb of a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -63,12 +60,6 @@ pub struct Route {
     pub params: &'static [Param],
     /// Example JSON body, for the docs.
     pub example: Option<&'static str>,
-}
-
-impl Route {
-    pub fn has_body(&self) -> bool {
-        self.params.iter().any(|p| p.loc == In::Body)
-    }
 }
 
 const fn p(name: &'static str, loc: In, ty: Ty, required: bool, doc: &'static str) -> Param {

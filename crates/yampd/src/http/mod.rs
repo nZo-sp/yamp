@@ -4,6 +4,7 @@
 
 mod errors;
 mod guard;
+mod index;
 pub mod routes;
 mod ws;
 
@@ -42,7 +43,33 @@ pub fn router(d: Dispatcher) -> Router {
     for (path, methods) in by_path {
         app = app.route(path, methods);
     }
-    app.route("/ws", axum::routing::get(ws::handler))
+    let settings = d.settings().get();
+    let base = match settings.bind.parse::<std::net::IpAddr>() {
+        Ok(ip) => format!("http://{}", std::net::SocketAddr::new(ip, settings.port)),
+        Err(_) => format!("http://127.0.0.1:{}", settings.port),
+    };
+    let md = index::markdown(&base);
+    let markdown = move || {
+        let md = md.clone();
+        async move {
+            (
+                [(
+                    axum::http::header::CONTENT_TYPE,
+                    "text/markdown; charset=utf-8",
+                )],
+                md,
+            )
+        }
+    };
+    let api = index::openapi(&base);
+    let openapi = move || {
+        let api = api.clone();
+        async move { Json(api) }
+    };
+    app.route("/", axum::routing::get(markdown.clone()))
+        .route("/llms.txt", axum::routing::get(markdown))
+        .route("/openapi.json", axum::routing::get(openapi))
+        .route("/ws", axum::routing::get(ws::handler))
         .fallback(not_found)
         .layer(middleware::from_fn(guard::local_only))
         .with_state(d)

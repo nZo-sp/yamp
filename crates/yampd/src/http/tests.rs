@@ -327,3 +327,35 @@ async fn guard_rejects_foreign_host_and_origin() {
         assert_eq!(status, StatusCode::OK, "{headers:?}");
     }
 }
+
+#[tokio::test]
+async fn index_endpoints() {
+    let a = app(&[]).await;
+    for uri in ["/", "/llms.txt"] {
+        let resp = a
+            .app
+            .clone()
+            .oneshot(
+                Request::get(uri)
+                    .header(header::HOST, "localhost")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(
+            resp.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/markdown")
+        );
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        let md = String::from_utf8(body.to_vec()).unwrap();
+        assert!(md.contains("Base URL: http://127.0.0.1:7373"), "{md}");
+        assert!(md.contains("### `POST /player/play`"));
+    }
+    let v = a.ok("GET", "/openapi.json", Value::Null).await;
+    assert_eq!(v["openapi"], "3.0.3");
+    assert_eq!(v["paths"]["/queue"]["delete"]["x-ws-method"], "queue.clear");
+}
