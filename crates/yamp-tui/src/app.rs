@@ -12,7 +12,7 @@ use yamp_proto::{ApiError, EnqueuePosition, ErrorCode, Event, Method, SongId};
 
 use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
-use crate::mouse::{self, Hits, MouseAction};
+use crate::mouse::{self, Clicks, Hits, ListId, MouseAction};
 use crate::notice::{Level, Notice};
 use crate::state::{Conn, CurrentLyrics, Store};
 use crate::views::download::Downloads;
@@ -92,6 +92,17 @@ pub enum Tag {
     LyricsSynced,
     /// `spectrum.subscribe`: an `unknown_method` reply marks the daemon as too old (S9).
     Spectrum,
+}
+
+/// What the mouse does to a list row (spec 009, M1/M2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListOp {
+    /// Move the cursor to this item.
+    Select(usize),
+    /// Double-click: select, then what `Enter` does.
+    Activate(usize),
+    /// Move the cursor (or scroll the text) by this many rows, negative = up.
+    Scroll(i16),
 }
 
 const VOLUME_STEP: u8 = 5;
@@ -185,6 +196,8 @@ pub struct App {
     pub flash: Option<(Button, std::time::Instant)>,
     /// Clickable areas of the last frame.
     pub hits: Hits,
+    /// The last list click, for double-clicks.
+    clicks: Clicks,
     /// The main area (between header and status bar) of the last frame; decides whether
     /// Now playing has the full layout, so whether to subscribe to the spectrum.
     pub main_area: std::cell::Cell<ratatui::layout::Rect>,
@@ -223,6 +236,7 @@ impl App {
             started: std::time::Instant::now(),
             flash: None,
             hits: Hits::default(),
+            clicks: Clicks::default(),
             main_area: std::cell::Cell::default(),
             spectrum_fps: SPECTRUM_RATES[0],
             spectrum_sent: None,
@@ -330,13 +344,14 @@ impl App {
         }
     }
 
-    /// Mouse over the areas of the last frame; ignored under the help, modals and the
-    /// quit prompt (they have no click areas and cover the view).
+    /// Mouse over the areas of the last frame: only the topmost popup's areas react
+    /// (spec 009, M4); ignored under the help and the quit prompt.
     fn on_mouse(&mut self, ev: crossterm::event::MouseEvent) -> bool {
-        if self.help || !self.modals.is_empty() || self.quit_prompt.text().is_some() {
+        if self.help || self.quit_prompt.text().is_some() {
             return false;
         }
-        let Some(action) = mouse::action(&self.hits, self.store.status.as_ref(), ev) else {
+        let layer = self.modals.len();
+        let Some(action) = mouse::action(&self.hits, layer, self.store.status.as_ref(), ev) else {
             return false;
         };
         match action {
@@ -353,8 +368,23 @@ impl App {
             MouseAction::Seek(ms) => self.seek_to(ms),
             MouseAction::Switch(v) => self.switch_view(v),
             MouseAction::SpectrumRate(d) => self.step_spectrum_rate(d),
+            MouseAction::Click(list, index) => {
+                let op = if self.clicks.register(std::time::Instant::now(), list, index) {
+                    ListOp::Activate(index)
+                } else {
+                    ListOp::Select(index)
+                };
+                return self.on_list(list, op);
+            }
+            MouseAction::Scroll(list, rows) => return self.on_list(list, ListOp::Scroll(rows)),
         }
         true
+    }
+
+    /// A mouse operation on a list (spec 009). Returns whether to redraw.
+    fn on_list(&mut self, list: ListId, op: ListOp) -> bool {
+        let _ = (list, op);
+        false
     }
 
     fn on_key(&mut self, key: KeyEvent) -> bool {

@@ -1,7 +1,8 @@
 //! Mouse support: the areas drawn in the last frame that react to the mouse (recorded
 //! during the draw), and the mapping from a mouse event over them to what the app does.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
@@ -25,32 +26,59 @@ pub enum Hit {
     Tab(View),
     /// `◂` (negative) / `▸` (positive) on the visualizer border: spectrum rate step.
     SpectrumRate(i8),
+    /// The rows of a list (spec 009, M5): one item per row, `first` = the index of the item
+    /// on the area's top row. Text panes (logs, lyrics) use it for the wheel only.
+    List { list: ListId, first: usize },
 }
 
-/// The hit areas of the last frame. Views get `&App`, so this uses a `RefCell`.
+/// The lists and scrollable panes the mouse works on (spec 009, M3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListId {
+    Queue,
+    Library,
+    Downloads,
+    Logs,
+    SearchLibrary,
+    SearchRemote,
+    SongTags,
+    SongLyrics,
+    Finder,
+}
+
+/// The hit areas of the last frame, each with the popup layer it was drawn in (0 = the
+/// view, n = the n-th open popup). Views get `&App`, so this uses interior mutability.
 #[derive(Debug, Default)]
-pub struct Hits(RefCell<Vec<(Rect, Hit)>>);
+pub struct Hits {
+    areas: RefCell<Vec<(Rect, Hit, usize)>>,
+    layer: Cell<usize>,
+}
 
 impl Hits {
-    /// Call at the start of each frame.
+    /// Call at the start of each frame (back to layer 0).
     pub fn clear(&self) {
-        self.0.borrow_mut().clear();
+        self.areas.borrow_mut().clear();
+        self.layer.set(0);
+    }
+
+    /// Areas pushed from now on belong to popup `layer`.
+    pub fn set_layer(&self, layer: usize) {
+        self.layer.set(layer);
     }
 
     pub fn push(&self, area: Rect, hit: Hit) {
         if !area.is_empty() {
-            self.0.borrow_mut().push((area, hit));
+            self.areas.borrow_mut().push((area, hit, self.layer.get()));
         }
     }
 
-    /// The topmost area at (`x`, `y`) (the last one drawn wins).
-    fn at(&self, x: u16, y: u16) -> Option<(Rect, Hit)> {
-        self.0
+    /// The topmost area of `layer` at (`x`, `y`) (the last one drawn wins).
+    fn at(&self, layer: usize, x: u16, y: u16) -> Option<(Rect, Hit)> {
+        self.areas
             .borrow()
             .iter()
             .rev()
-            .find(|(r, _)| r.contains(Position::new(x, y)))
-            .copied()
+            .find(|(r, _, l)| *l == layer && r.contains(Position::new(x, y)))
+            .map(|&(r, h, _)| (r, h))
     }
 }
 
@@ -66,23 +94,61 @@ pub enum MouseAction {
     Switch(View),
     /// Step the spectrum rate down (negative) or up.
     SpectrumRate(i8),
+    /// A click on item `index` of a list (the app turns a second one into a double-click).
+    Click(ListId, usize),
+    /// Wheel over a list: move the cursor (or scroll the text) by this many rows.
+    Scroll(ListId, i16),
 }
 
 /// Volume change per wheel notch or `−`/`+` click.
 const STEP: i16 = 5;
+/// Rows per wheel notch over a list (M2).
+pub const WHEEL_ROWS: i16 = 3;
+/// Two clicks on the same row within this time are a double-click (M1).
+pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
-/// Maps `ev` over the areas in `hits` to an action; other mouse input gives `None`.
-pub fn action(hits: &Hits, status: Option<&Status>, ev: MouseEvent) -> Option<MouseAction> {
-    let (area, hit) = hits.at(ev.column, ev.row)?;
-    match ev.kind {
-        MouseEventKind::Down(MouseButton::Left) => click(area, hit, status, ev.column),
-        MouseEventKind::ScrollUp if hit == Hit::Volume => Some(MouseAction::ChangeVolume(STEP)),
-        MouseEventKind::ScrollDown if hit == Hit::Volume => Some(MouseAction::ChangeVolume(-STEP)),
+/// Maps `ev` over the areas of popup layer `layer` (0 = no popup) to an action; other
+/// mouse input gives `None`.
+pub fn action(
+    hits: &Hits,
+    layer: usize,
+    status: Option<&Status>,
+    ev: MouseEvent,
+) -> Option<MouseAction> {
+    let (area, hit) = hits.at(layer, ev.column, ev.row)?;
+    let wheel = match ev.kind {
+        MouseEventKind::ScrollUp => 1,
+        MouseEventKind::ScrollDown => -1,
+        MouseEventKind::Down(MouseButton::Left) => {
+            return click(area, hit, status, ev.column, ev.row);
+        }
+        _ => return None,
+    };
+    match hit {
+        Hit::Volume => Some(MouseAction::ChangeVolume(wheel * STEP)),
+        // Wheel up = towards the top of the list.
+        Hit::List { list, .. } => Some(MouseAction::Scroll(list, -wheel * WHEEL_ROWS)),
         _ => None,
     }
 }
 
-fn click(area: Rect, hit: Hit, status: Option<&Status>, x: u16) -> Option<MouseAction> {
+/// The last list click, to spot a double-click (M1).
+#[derive(Debug, Default)]
+pub struct Clicks(Option<(Instant, ListId, usize)>);
+
+impl Clicks {
+    /// Records a click at `now`; true if it completes a double-click (same row of the
+    /// same list within [`DOUBLE_CLICK`]). A double-click is not the start of another.
+    pub fn register(&mut self, now: Instant, list: ListId, index: usize) -> bool {
+        let double = self.0.is_some_and(|(at, l, i)| {
+            l == list && i == index && now.saturating_duration_since(at) <= DOUBLE_CLICK
+        });
+        self.0 = (!double).then_some((now, list, index));
+        double
+    }
+}
+
+fn click(area: Rect, hit: Hit, status: Option<&Status>, x: u16, y: u16) -> Option<MouseAction> {
     let offset = x - area.x;
     match hit {
         Hit::Button(b) => {
@@ -109,6 +175,9 @@ fn click(area: Rect, hit: Hit, status: Option<&Status>, x: u16) -> Option<MouseA
         }
         Hit::Tab(v) => Some(MouseAction::Switch(v)),
         Hit::SpectrumRate(d) => Some(MouseAction::SpectrumRate(d.signum())),
+        Hit::List { list, first } => {
+            Some(MouseAction::Click(list, first + usize::from(y - area.y)))
+        }
     }
 }
 
@@ -162,50 +231,129 @@ mod tests {
 
         // ▶ toggles when not playing, ⏸ pauses only while playing.
         assert_eq!(
-            action(&hits, s, left(2, 1)),
+            action(&hits, 0, s, left(2, 1)),
             Some(Press(Button::Play, Method::Toggle {}))
         );
-        assert_eq!(action(&hits, Some(&playing), left(2, 1)), None);
-        assert_eq!(action(&hits, s, left(12, 1)), None);
+        assert_eq!(action(&hits, 0, Some(&playing), left(2, 1)), None);
+        assert_eq!(action(&hits, 0, s, left(12, 1)), None);
         assert_eq!(
-            action(&hits, Some(&playing), left(12, 1)),
+            action(&hits, 0, Some(&playing), left(12, 1)),
             Some(Press(Button::Pause, Method::Pause {}))
         );
         assert_eq!(
-            action(&hits, s, left(28, 2)),
+            action(&hits, 0, s, left(28, 2)),
             Some(Press(Button::Next, Method::Next {}))
         );
         // Volume: segment n = n × 5 %, wheel and −/+ = ±5.
-        assert_eq!(action(&hits, s, left(4, 5)), Some(SetVolume(5)));
-        assert_eq!(action(&hits, s, left(16, 5)), Some(SetVolume(65)));
-        assert_eq!(action(&hits, s, left(23, 5)), Some(SetVolume(100)));
+        assert_eq!(action(&hits, 0, s, left(4, 5)), Some(SetVolume(5)));
+        assert_eq!(action(&hits, 0, s, left(16, 5)), Some(SetVolume(65)));
+        assert_eq!(action(&hits, 0, s, left(23, 5)), Some(SetVolume(100)));
         assert_eq!(
-            action(&hits, s, ev(MouseEventKind::ScrollUp, 10, 5)),
+            action(&hits, 0, s, ev(MouseEventKind::ScrollUp, 10, 5)),
             Some(ChangeVolume(5))
         );
         assert_eq!(
-            action(&hits, s, ev(MouseEventKind::ScrollDown, 10, 5)),
+            action(&hits, 0, s, ev(MouseEventKind::ScrollDown, 10, 5)),
             Some(ChangeVolume(-5))
         );
-        assert_eq!(action(&hits, s, left(4, 6)), Some(ChangeVolume(-5)));
-        assert_eq!(action(&hits, s, left(23, 6)), Some(ChangeVolume(5)));
+        assert_eq!(action(&hits, 0, s, left(4, 6)), Some(ChangeVolume(-5)));
+        assert_eq!(action(&hits, 0, s, left(23, 6)), Some(ChangeVolume(5)));
         // Progress: first cell 0, last cell the end.
-        assert_eq!(action(&hits, s, left(1, 8)), Some(Seek(0)));
-        assert_eq!(action(&hits, s, left(4, 8)), Some(Seek(30_000)));
-        assert_eq!(action(&hits, s, left(10, 8)), Some(Seek(90_000)));
-        assert_eq!(action(&hits, None, left(4, 8)), None);
-        assert_eq!(action(&hits, s, left(3, 10)), Some(Switch(View::Logs)));
-        assert_eq!(action(&hits, s, left(1, 12)), Some(SpectrumRate(-1)));
-        assert_eq!(action(&hits, s, left(10, 12)), Some(SpectrumRate(1)));
+        assert_eq!(action(&hits, 0, s, left(1, 8)), Some(Seek(0)));
+        assert_eq!(action(&hits, 0, s, left(4, 8)), Some(Seek(30_000)));
+        assert_eq!(action(&hits, 0, s, left(10, 8)), Some(Seek(90_000)));
+        assert_eq!(action(&hits, 0, None, left(4, 8)), None);
+        assert_eq!(action(&hits, 0, s, left(3, 10)), Some(Switch(View::Logs)));
+        assert_eq!(action(&hits, 0, s, left(1, 12)), Some(SpectrumRate(-1)));
+        assert_eq!(action(&hits, 0, s, left(10, 12)), Some(SpectrumRate(1)));
         // Elsewhere, other buttons, or the wheel off the volume bar: nothing.
-        assert_eq!(action(&hits, s, left(40, 40)), None);
+        assert_eq!(action(&hits, 0, s, left(40, 40)), None);
         assert_eq!(
-            action(&hits, s, ev(MouseEventKind::Down(MouseButton::Right), 2, 1)),
+            action(
+                &hits,
+                0,
+                s,
+                ev(MouseEventKind::Down(MouseButton::Right), 2, 1)
+            ),
             None
         );
-        assert_eq!(action(&hits, s, ev(MouseEventKind::ScrollUp, 2, 1)), None);
+        assert_eq!(
+            action(&hits, 0, s, ev(MouseEventKind::ScrollUp, 2, 1)),
+            None
+        );
+        // A popup layer hides the view's areas.
+        assert_eq!(action(&hits, 1, s, left(2, 1)), None);
         // A new frame forgets the old areas.
         hits.clear();
-        assert_eq!(action(&hits, s, left(2, 1)), None);
+        assert_eq!(action(&hits, 0, s, left(2, 1)), None);
+    }
+
+    #[test]
+    fn list_rows_wheel_and_layers() {
+        use MouseAction::*;
+        let hits = Hits::default();
+        hits.push(
+            Rect::new(0, 2, 30, 10),
+            Hit::List {
+                list: ListId::Queue,
+                first: 4,
+            },
+        );
+        hits.set_layer(1);
+        hits.push(
+            Rect::new(5, 5, 10, 3),
+            Hit::List {
+                list: ListId::SongTags,
+                first: 0,
+            },
+        );
+        // Layer 0: the queue; row 3 of the area = item 4 + 3.
+        assert_eq!(
+            action(&hits, 0, None, left(1, 5)),
+            Some(Click(ListId::Queue, 7))
+        );
+        assert_eq!(
+            action(&hits, 0, None, ev(MouseEventKind::ScrollDown, 1, 2)),
+            Some(Scroll(ListId::Queue, 3))
+        );
+        assert_eq!(
+            action(&hits, 0, None, ev(MouseEventKind::ScrollUp, 1, 2)),
+            Some(Scroll(ListId::Queue, -3))
+        );
+        // Layer 1: only the popup's areas; outside them nothing.
+        assert_eq!(
+            action(&hits, 1, None, left(6, 6)),
+            Some(Click(ListId::SongTags, 1))
+        );
+        assert_eq!(action(&hits, 1, None, left(1, 5)), None);
+        // A frame starts on layer 0 again.
+        hits.clear();
+        hits.push(
+            Rect::new(0, 0, 5, 5),
+            Hit::List {
+                list: ListId::Logs,
+                first: 0,
+            },
+        );
+        assert_eq!(
+            action(&hits, 0, None, left(0, 0)),
+            Some(Click(ListId::Logs, 0))
+        );
+    }
+
+    #[test]
+    fn double_clicks() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let mut c = Clicks::default();
+        assert!(!c.register(t, ListId::Library, 2));
+        assert!(c.register(ms(400), ListId::Library, 2));
+        // a third click starts over
+        assert!(!c.register(ms(500), ListId::Library, 2));
+        // too slow, another row, another list
+        assert!(!c.register(ms(901), ListId::Library, 2));
+        assert!(!c.register(ms(950), ListId::Library, 3));
+        assert!(!c.register(ms(1000), ListId::Queue, 3));
+        assert!(c.register(ms(1100), ListId::Queue, 3));
     }
 }

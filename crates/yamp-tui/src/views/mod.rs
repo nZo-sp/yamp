@@ -70,7 +70,8 @@ pub fn draw(f: &mut Frame, app: &App) {
             View::Download => app.downloads.draw(f, main, &app.store),
             View::Logs => app.logs.draw(f, main),
         }
-        for modal in &app.modals {
+        for (i, modal) in app.modals.iter().enumerate() {
+            app.hits.set_layer(i + 1);
             match modal {
                 Modal::Song => {
                     let inner = popup(f, main, " Song (Esc closes) ");
