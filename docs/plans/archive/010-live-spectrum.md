@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/006-live-spectrum.md
 depends_on: [docs/plans/archive/008-tui-polish.md]
 ---
@@ -58,3 +58,14 @@ control, and the fallback for older daemons.
 - [x] 8. [S] Docs: module docs (audio, player, proto, api, tui), README, AGENTS index.
 
 ## Review notes
+Reviewed against spec 006 (diff `8e3d5b4^..HEAD`). All decisions S1–S9 are implemented.
+Deviation already noted in task 2: the flush is marked in the tap (`FLUSH_MARK`) instead of
+an epoch check. Known limits:
+- The compact layout keeps the fake equalizer: it doesn't subscribe (S7), so it has no data.
+- The subscription follows the layout of the last draw (`App.main_area`); modals and the
+  help overlay over Now playing keep it on.
+- All watching connections share one analysis window; each gets a frame whenever new
+  samples arrived since its own last frame.
+- Device latency is not compensated (spec behaviour notes).
+- Verified by unit/render/ws tests; not checked by eye on a real terminal with audio.
+
