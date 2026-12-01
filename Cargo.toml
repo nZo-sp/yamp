@@ -7,16 +7,7 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace.dependencies]
-yamp-proto = { path = "crates/yamp-proto" }
-yamp-library = { path = "crates/yamp-library" }
-yamp-audio = { path = "crates/yamp-audio" }
-yamp-player = { path = "crates/yamp-player" }
-yamp-provider = { path = "crates/yamp-provider" }
-
-anyhow = "1"
-thiserror = "2"
-serde = { version = "1", features = ["derive"] }
-tracing = "0.1"
+# Added as crates start using them (cargo warns on unused ones).
 
 [workspace.lints.rust]
 unsafe_code = "deny"
