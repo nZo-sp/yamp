@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/003-metadata-and-tui.md
 depends_on: [docs/plans/archive/002-daemon-api.md, docs/plans/archive/003-provider-ytdlp.md]
 ---
@@ -79,10 +79,29 @@ Design choices made here (spec left them to the plan):
 - [x] 9. [S] Auto-enqueue (M6): `downloads.add` optional `enqueue` (`now|next|end`);
   dispatcher remembers it per job and sends `Enqueue` after the song is known; a dedup hit
   on a done job enqueues at once; a failed job drops it. Tests: dispatcher, route example.
-- [ ] 10. [S] Docs + manual check: module docs, README "Downloads", `AGENTS.md`; run the
+- [x] 10. [S] Docs + manual check: module docs, README "Downloads", `AGENTS.md`; run the
   real daemon: download two tracks with `enqueue`, check tags/name, edit a song,
   rescan, remove/move/jump in the queue.
 
 ## Review notes
 - Task 6: the ~50 titles from the spec session weren't kept, so `meta_tests.rs` uses a
   table of the spec's noise patterns plus common music-video title shapes.
+- Manual check (yt-dlp 2026.10.26, temp library): a music video (`Muse - Uprising
+  [Official Video]`) became `Muse - Uprising [w8KQmps-Sog].m4a`, artist Muse, title
+  Uprising; a YouTube Music upload used yt-dlp's artist/track/album. Both were
+  auto-enqueued at `end`/`next` in the right order. An edit was written to the file and
+  survived a rescan (`unchanged: 2`). Jump/move/remove of the current entry, dedup +
+  enqueue of a done job and the out-of-range error all worked.
+
+Known limits:
+- yt-dlp's music fields are used as-is, so a track named `Teardrop (Remastered 2006)`
+  keeps the suffix (in its title and file name). Only parsed video titles are cleaned.
+- `--embed-metadata` stores YouTube's category as genre (usually `Music`); yamp doesn't
+  overwrite genre on download.
+- Without `release_year`, the year is the upload year, which can be much later than the
+  real release.
+- Renaming happens only at download time; `library.update_song` never renames the file.
+- A `downloads.add` with `enqueue` racing the job's own finish could miss the enqueue
+  (the position is stored right after the job is created, with no await in between, so
+  only a near-instant download could hit this).
+- `meta_tests.rs` uses a constructed title table, not the spec session's real titles.
