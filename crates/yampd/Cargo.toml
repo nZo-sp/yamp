@@ -18,7 +18,9 @@ yamp-player = { path = "../yamp-player" }
 yamp-proto = { path = "../yamp-proto" }
 
 [dev-dependencies]
+futures-util.workspace = true
 http-body-util.workspace = true
+tokio-tungstenite.workspace = true
 tower.workspace = true
 tempfile.workspace = true
 

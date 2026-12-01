@@ -25,8 +25,13 @@ dispatcher that every API call goes through.
 
 ## Dispatcher
 `Dispatcher` (cloneable, `Arc` inside) holds the `PlayerHandle`, `LibraryHandle`,
-`SettingsStore` and a broadcast of proto `Event`s it produces (`song_updated`,
-`library_changed`). `dispatch(Method) -> Result<Value, ApiError>`:
+`SettingsStore` and one broadcast (capacity 256) of `Push = Event(proto::Event) | Resync`
+carrying every client event. It emits `song_updated` / `library_changed` itself; a **bridge**
+task (spawned by `new`, so it needs a runtime) turns player events into proto events,
+resolving song ids to `Song` DTOs on the library thread, in order. If the bridge lags on the
+player channel it sends `Resync` (clients then resnapshot). It ends when the player actor
+does; it holds no `PlayerHandle`, so it doesn't keep the actor alive.
+`dispatch(Method) -> Result<Value, ApiError>`:
 - `player.*` return the new `Status`; `queue.add`/`queue.clear`/`queue.get` return the `Queue`;
   tag/lyrics edits return the song (`set_lyrics` the `SongDetail`) and emit `song_updated`.
 - `player.seek` reports the clamped target as position (the engine seeks asynchronously).

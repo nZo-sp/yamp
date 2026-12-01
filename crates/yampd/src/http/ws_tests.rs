@@ -1,0 +1,186 @@
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use yamp_proto::Event;
+
+use super::*;
+use crate::testutil::{TestDaemon, daemon};
+
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// A real server on an ephemeral port.
+async fn server(songs: &[&str]) -> (TestDaemon, SocketAddr) {
+    let t = daemon(songs).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(serve(listener, t.d.clone(), std::future::pending()));
+    (t, addr)
+}
+
+async fn connect(addr: SocketAddr) -> Ws {
+    let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws"))
+        .await
+        .unwrap();
+    ws
+}
+
+async fn recv(ws: &mut Ws) -> Value {
+    loop {
+        let msg = tokio::time::timeout(Duration::from_secs(10), ws.next())
+            .await
+            .expect("message")
+            .unwrap()
+            .unwrap();
+        match msg {
+            Message::Text(t) => return serde_json::from_str(t.as_str()).unwrap(),
+            Message::Ping(_) | Message::Pong(_) => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+async fn send(ws: &mut Ws, v: Value) {
+    ws.send(Message::Text(v.to_string().into())).await.unwrap();
+}
+
+/// Reads until the response with `id`, returning it and the events seen before it
+/// (position ticks skipped).
+async fn response(ws: &mut Ws, id: u64) -> (Value, Vec<Value>) {
+    let mut events = Vec::new();
+    loop {
+        let v = recv(ws).await;
+        if v["id"] == id {
+            return (v, events);
+        }
+        if v["event"] != "position" {
+            events.push(v);
+        }
+    }
+}
+
+/// The data of the first event named `name` in `seen`, else reads until one arrives.
+async fn event_after(ws: &mut Ws, seen: &[Value], name: &str) -> Value {
+    match seen.iter().find(|v| v["event"] == name) {
+        Some(v) => v["data"].clone(),
+        None => event(ws, name).await,
+    }
+}
+
+/// Reads until an event named `name`.
+async fn event(ws: &mut Ws, name: &str) -> Value {
+    loop {
+        let v = recv(ws).await;
+        if v["event"] == name {
+            return v["data"].clone();
+        }
+    }
+}
+
+#[tokio::test]
+async fn snapshot_requests_and_events() {
+    let (_t, addr) = server(&["a.wav", "b.wav"]).await;
+    let mut ws = connect(addr).await;
+    let snap = recv(&mut ws).await;
+    assert_eq!(snap["event"], "snapshot");
+    assert_eq!(snap["data"]["status"]["state"], "stopped");
+    assert_eq!(snap["data"]["queue"], json!({"current": null, "songs": []}));
+
+    send(&mut ws, json!({"id": 1, "method": "player.play"})).await;
+    let (resp, seen) = response(&mut ws, 1).await;
+    assert_eq!(resp["result"]["state"], "playing");
+    let song = resp["result"]["song"].clone();
+    let track = event_after(&mut ws, &seen, "track_changed").await;
+    assert_eq!(track["song"], song);
+
+    // A second client starts from a snapshot of the current state.
+    let mut ws2 = connect(addr).await;
+    let snap = recv(&mut ws2).await;
+    assert_eq!(snap["data"]["status"]["state"], "playing");
+    assert_eq!(snap["data"]["status"]["song"], song);
+    assert_eq!(snap["data"]["queue"]["songs"].as_array().unwrap().len(), 2);
+
+    // Events reach every client.
+    let id = song["id"].as_i64().unwrap();
+    send(
+        &mut ws,
+        json!({"id": 2, "method": "library.add_tag", "params": {"id": id, "tag": "Rock"}}),
+    )
+    .await;
+    let (resp, seen) = response(&mut ws, 2).await;
+    assert_eq!(resp["result"]["tags"], json!(["rock"]));
+    let updated = event_after(&mut ws, &seen, "song_updated").await;
+    assert_eq!(updated["tags"], json!(["rock"]));
+    let updated = event(&mut ws2, "song_updated").await;
+    assert_eq!(updated["tags"], json!(["rock"]));
+
+    send(
+        &mut ws,
+        json!({"id": 3, "method": "player.volume", "params": {"volume": 15}}),
+    )
+    .await;
+    let volume = event(&mut ws2, "volume_changed").await;
+    assert_eq!(volume, json!({"volume": 15}));
+
+    // Errors.
+    send(&mut ws, json!({"id": 4, "method": "player.dance"})).await;
+    let (resp, _) = response(&mut ws, 4).await;
+    assert_eq!(resp["error"]["code"], "unknown_method");
+    send(
+        &mut ws,
+        json!({"id": 5, "method": "player.seek", "params": {}}),
+    )
+    .await;
+    let (resp, _) = response(&mut ws, 5).await;
+    assert_eq!(resp["error"]["code"], "invalid_params");
+    ws.send(Message::Text("garbage".into())).await.unwrap();
+    loop {
+        let v = recv(&mut ws).await;
+        if v.get("error").is_some() {
+            assert_eq!(v["id"], Value::Null);
+            assert_eq!(v["error"]["code"], "invalid_request");
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn lagging_client_gets_a_fresh_snapshot() {
+    let (t, addr) = server(&["a.wav"]).await;
+    let mut ws = connect(addr).await;
+    assert_eq!(recv(&mut ws).await["event"], "snapshot");
+    // Wait until the server side is idle in its loop, then overflow its event buffer
+    // without yielding (current-thread runtime: the server can't run meanwhile).
+    send(&mut ws, json!({"id": 1, "method": "status"})).await;
+    response(&mut ws, 1).await;
+    for i in 0..300 {
+        t.d.emit(Event::Position { position_ms: i });
+    }
+    let first = recv(&mut ws).await;
+    assert_eq!(first["event"], "snapshot", "{first}");
+    // Then the events still buffered: the newest 256 (capacity).
+    let next = recv(&mut ws).await;
+    assert_eq!(
+        next,
+        json!({"event": "position", "data": {"position_ms": 44}})
+    );
+}
+
+#[tokio::test]
+async fn cross_origin_websocket_is_rejected() {
+    let (_t, addr) = server(&[]).await;
+    let mut req = format!("ws://{addr}/ws").into_client_request().unwrap();
+    req.headers_mut()
+        .insert("origin", "http://evil.com".parse().unwrap());
+    let err = tokio_tungstenite::connect_async(req).await.unwrap_err();
+    match err {
+        tokio_tungstenite::tungstenite::Error::Http(resp) => {
+            assert_eq!(resp.status(), 403)
+        }
+        other => panic!("{other:?}"),
+    }
+}

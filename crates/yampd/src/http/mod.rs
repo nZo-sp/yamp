@@ -5,6 +5,7 @@
 mod errors;
 mod guard;
 pub mod routes;
+mod ws;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -41,7 +42,8 @@ pub fn router(d: Dispatcher) -> Router {
     for (path, methods) in by_path {
         app = app.route(path, methods);
     }
-    app.fallback(not_found)
+    app.route("/ws", axum::routing::get(ws::handler))
+        .fallback(not_found)
         .layer(middleware::from_fn(guard::local_only))
         .with_state(d)
 }
@@ -160,3 +162,6 @@ fn convert(name: &str, ty: Ty, s: &str) -> Result<Value, ApiError> {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "ws_tests.rs"]
+mod ws_tests;

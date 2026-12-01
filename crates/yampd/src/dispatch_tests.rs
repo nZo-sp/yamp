@@ -10,7 +10,7 @@ use crate::testutil::{TestDaemon, daemon, wav};
 struct Fixture {
     dir: tempfile::TempDir,
     d: Dispatcher,
-    events: broadcast::Receiver<proto::Event>,
+    events: broadcast::Receiver<Push>,
 }
 
 async fn fixture(songs: &[&str]) -> Fixture {
@@ -43,11 +43,28 @@ impl Fixture {
         page.songs.iter().find(|s| s.path == path).unwrap().id
     }
 
+    /// Library events received so far (player events are skipped).
     fn drain(&mut self) -> Vec<proto::Event> {
-        std::iter::from_fn(|| self.events.try_recv().ok()).collect()
+        std::iter::from_fn(|| self.events.try_recv().ok())
+            .filter_map(library_event)
+            .collect()
     }
 
+    /// The next library event (player events are skipped).
     async fn next_event(&mut self) -> proto::Event {
+        loop {
+            let push = tokio::time::timeout(Duration::from_secs(10), self.events.recv())
+                .await
+                .expect("event")
+                .unwrap();
+            if let Some(ev) = library_event(push) {
+                return ev;
+            }
+        }
+    }
+
+    /// The next push of any kind.
+    async fn next_push(&mut self) -> Push {
         tokio::time::timeout(Duration::from_secs(10), self.events.recv())
             .await
             .expect("event")
@@ -56,6 +73,47 @@ impl Fixture {
 
     fn music(&self) -> PathBuf {
         self.dir.path().join("music")
+    }
+}
+
+fn library_event(p: Push) -> Option<proto::Event> {
+    match p {
+        Push::Event(ev @ (Event::LibraryChanged {} | Event::SongUpdated(_))) => Some(ev),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn player_events_are_bridged_with_songs() {
+    let mut f = fixture(&["a.wav"]).await;
+    let status: Status = f.ok("player.play", Value::Null).await;
+    let song = status.song.unwrap();
+    let mut seen = Vec::new();
+    while seen.len() < 3 {
+        match f.next_push().await {
+            Push::Event(Event::Position { .. }) => {}
+            Push::Event(ev) => seen.push(ev),
+            Push::Resync => panic!("unexpected resync"),
+        }
+    }
+    assert!(seen.contains(&Event::StatusChanged {
+        state: PlaybackState::Playing
+    }));
+    assert!(seen.contains(&Event::QueueChanged(Queue {
+        current: Some(0),
+        songs: vec![song.clone()],
+    })));
+    assert!(seen.contains(&Event::TrackChanged {
+        index: Some(0),
+        song: Some(song),
+        duration_ms: status.duration_ms,
+    }));
+    f.ok::<Value>("player.volume", json!({"volume": 9})).await;
+    loop {
+        if let Push::Event(Event::VolumeChanged { volume }) = f.next_push().await {
+            assert_eq!(volume, 9);
+            break;
+        }
     }
 }
 

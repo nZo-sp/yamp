@@ -26,17 +26,29 @@ struct Inner {
     player: PlayerHandle,
     library: LibraryHandle,
     settings: SettingsStore,
-    /// Events produced here (library, songs); the WS layer merges player events in.
-    events: broadcast::Sender<proto::Event>,
+    /// Every event for clients: library/song events from here, player events through the
+    /// bridge task.
+    events: broadcast::Sender<Push>,
     /// One scan at a time.
     scan_lock: tokio::sync::Mutex<()>,
+}
+
+/// What subscribers receive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Push {
+    Event(proto::Event),
+    /// Events were lost upstream: subscribers should send a fresh snapshot.
+    Resync,
 }
 
 type ApiResult<T> = Result<T, ApiError>;
 
 impl Dispatcher {
+    /// Must be called inside a tokio runtime: spawns the task that turns player events into
+    /// proto events. It ends when the player actor does.
     pub fn new(player: PlayerHandle, library: LibraryHandle, settings: SettingsStore) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
+        tokio::spawn(bridge(player.subscribe(), library.clone(), events.clone()));
         Self(Arc::new(Inner {
             player,
             library,
@@ -54,15 +66,14 @@ impl Dispatcher {
         &self.0.settings
     }
 
-    /// Library and song events (player events come from [`PlayerHandle::subscribe`]).
-    #[allow(dead_code)] // TODO(002 task 4): used by /ws
-    pub fn subscribe(&self) -> broadcast::Receiver<proto::Event> {
+    /// All client events, player events included.
+    pub fn subscribe(&self) -> broadcast::Receiver<Push> {
         self.0.events.subscribe()
     }
 
-    fn emit(&self, ev: proto::Event) {
+    pub(crate) fn emit(&self, ev: proto::Event) {
         // No subscribers is fine.
-        let _ = self.0.events.send(ev);
+        let _ = self.0.events.send(Push::Event(ev));
     }
 
     /// Runs one method and returns its JSON result.
@@ -241,7 +252,6 @@ impl Dispatcher {
         Ok(proto::Queue { current, songs })
     }
 
-    #[allow(dead_code)] // TODO(002 task 4): used by /ws
     pub async fn snapshot(&self) -> ApiResult<proto::Snapshot> {
         let st = self.player_state().await?;
         let (ids, current, song) = (st.songs.clone(), st.current, st.current);
@@ -365,6 +375,61 @@ impl Dispatcher {
             });
         }
         Ok(applied.settings)
+    }
+}
+
+/// Forwards player events as proto events, resolving song ids through the library. Runs
+/// until the player actor stops.
+async fn bridge(
+    mut rx: broadcast::Receiver<yamp_player::Event>,
+    library: LibraryHandle,
+    tx: broadcast::Sender<Push>,
+) {
+    use yamp_player::Event as P;
+    loop {
+        let ev = match rx.recv().await {
+            Ok(ev) => ev,
+            Err(broadcast::error::RecvError::Lagged(n)) => {
+                tracing::warn!("event bridge lagged by {n} player events");
+                let _ = tx.send(Push::Resync);
+                continue;
+            }
+            Err(broadcast::error::RecvError::Closed) => return,
+        };
+        let out = match ev {
+            P::StatusChanged(s) => proto::Event::StatusChanged {
+                state: state_dto(s),
+            },
+            P::Position { position_ms } => proto::Event::Position { position_ms },
+            P::VolumeChanged(volume) => proto::Event::VolumeChanged { volume },
+            P::LoopChanged(enabled) => proto::Event::LoopChanged { enabled },
+            P::Error(message) => proto::Event::Error { message },
+            P::TrackChanged {
+                index,
+                song,
+                duration_ms,
+            } => {
+                let song = match song {
+                    Some(id) => match library.call(move |lib| songs_dto(lib, &[id])).await {
+                        Ok(mut v) => v.pop(),
+                        Err(_) => return,
+                    },
+                    None => None,
+                };
+                proto::Event::TrackChanged {
+                    index,
+                    song,
+                    duration_ms,
+                }
+            }
+            P::QueueChanged { songs, current } => {
+                match library.call(move |lib| songs_dto(lib, &songs)).await {
+                    Ok(songs) => proto::Event::QueueChanged(proto::Queue { current, songs }),
+                    Err(_) => return,
+                }
+            }
+        };
+        let _ = tx.send(Push::Event(out));
     }
 }
 
