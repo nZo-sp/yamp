@@ -1,12 +1,14 @@
 # Module: yamp-player
 
 ## Purpose
-Playback control: the play queue (pure logic). The player actor that drives `yamp-audio`
-lands here in 001 task 8.
+Playback control: the play queue (pure logic) and the player actor that drives
+`yamp-audio` (D3).
 
 ## Main files
 - `crates/yamp-player/src/queue.rs`: `Queue`, `Effect`, `Status`, `EnqueuePosition`,
   `QueueError`, `Rng` / `FastRng` / `shuffle`.
+- `crates/yamp-player/src/actor.rs`: `spawn`, `PlayerHandle`, `Command`, `Source`, `Event`,
+  `PlayerState`, `PlayerConfig`, `OutputKind`, `PlayerError`.
 
 ## Queue
 State: `songs: Vec<SongId>`, `current: Option<usize>`, `status`, `loop_on`. Volume and
@@ -30,9 +32,37 @@ Choices where the spec is silent:
 - Empty input: `play_tags` / `enqueue` give `QueueError::NoMatch`, and `play` on an empty
   queue with an empty library gives `EmptyLibrary`. State is unchanged in both cases.
 
+## Player actor
+`spawn(PlayerConfig { library_root, volume, output: Cpal | Null(spec) }, LibraryHandle)`
+starts the engine and a tokio task (must run inside a runtime). It owns the `Queue`, an
+`Arc<Engine>` and the library handle.
+
+- `PlayerHandle` (cloneable): `send(Command).await -> Result<(), PlayerError>` returns once
+  the queue and engine effect is applied; `state().await -> PlayerState` (snapshot);
+  `subscribe()` → `broadcast::Receiver<Event>`. The actor ends when all handles drop.
+- `Command`: `Play | PlayTags(TagExpr) | Pause | Toggle | Stop | Next | Prev | Seek(ms) |
+  SetVolume(u8) | SetLoop(Option<bool>) | Clear | Enqueue { source: Songs(ids) | Tags(expr), position }`.
+- `Event`: `StatusChanged`, `TrackChanged { index, song, duration_ms }` (also on a reload of
+  the same index), `Position { position_ms }`, `QueueChanged { songs, current }`,
+  `VolumeChanged`, `LoopChanged`, `Error(msg)`. Events are computed by diffing the queue
+  before/after each command or engine event.
+- Position ticks: a 500 ms `Interval` polled only while `Playing` (reset on entering
+  Playing). `Seek` emits one `Position` at once. Idle = no timers, no CPU.
+- Track end → `next()`. If it ends while paused, the next song is loaded but stays paused.
+  A `TrackEnded` while Stopped is ignored.
+- Song paths: `library_root.join(song.rel_path)`. Missing or undecodable songs emit
+  `Error` and are skipped (`next()`), so `send` can succeed with the queue Stopped.
+- `engine.load` blocks until the first packet decodes, so it runs via `spawn_blocking`.
+- Volume is held by the actor (persisting it is the settings service's job).
+
 ## Invariants / gotchas
 - `status != Stopped` ⇒ `current.is_some()`.
 - `play`'s `all_playable` closure is only called when the queue is empty (it hits the DB).
-- End of track = `next()`. The actor must cap consecutive decode failures, or a queue of
-  broken files with loop on would spin.
+- End of track = `next()`. The actor caps consecutive failures (load errors + engine
+  decode errors) at the queue length, then emits `Error` and stops, so a queue of broken
+  files with loop on can't spin. The counter resets on any user command and on a clean
+  track end.
+- Stale `TrackEnded`: the engine emits events before handling its next command, so after
+  a successful `load` the actor drains its engine channel, dropping `TrackEnded` (errors are
+  still forwarded).
 - Shuffling only goes through the `Rng` trait. Tests use a deterministic RNG.

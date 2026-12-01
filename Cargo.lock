@@ -1667,6 +1667,7 @@ dependencies = [
  "rusqlite",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "walkdir",
  "xxhash-rust",
@@ -1677,7 +1678,11 @@ name = "yamp-player"
 version = "0.1.0"
 dependencies = [
  "fastrand",
+ "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "yamp-audio",
  "yamp-library",
 ]
 
@@ -1704,6 +1709,9 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+ "yamp-audio",
+ "yamp-library",
+ "yamp-player",
 ]
 
 [[package]]

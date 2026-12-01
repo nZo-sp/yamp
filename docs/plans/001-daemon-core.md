@@ -13,7 +13,7 @@ shuffled through a dev entry point. No HTTP yet (that's plan 002).
 
 ## Files / modules touched
 - `Cargo.toml` (workspace, shared deps, release profile), `rustfmt.toml`, `.gitignore`
-- `crates/yamp-library/`: `db.rs` (schema, migrations), `scan.rs`, `tags.rs` (expressions), `lib.rs`
+- `crates/yamp-library/`: `db.rs` (schema, migrations), `scan.rs`, `tags.rs` (expressions), `handle.rs` (`LibraryHandle`, library thread), `lib.rs`
 - `crates/yamp-audio/`: `decode.rs`, `resample.rs`, `node.rs` (AudioNode, Pipeline), `output/{cpal,null}.rs`, `engine.rs`
 - `crates/yamp-player/`: `queue.rs` (pure logic), `actor.rs`, `lib.rs`
 - `crates/yampd/`: `main.rs`, `config.rs`
@@ -27,6 +27,6 @@ shuffled through a dev entry point. No HTTP yet (that's plan 002).
 - [x] 5. [S] Tag expression parser (`,` = AND, `|` = OR, D6) and the matching SQL query, plus the `all_playable_ids()` query. Verify: parser and query unit tests.
 - [x] 6. [L] `yamp-audio`: symphonia decoder thread → rubato resampler → `Pipeline` of `AudioNode`s → `rtrb` ring buffer → `Output` trait (`CpalOutput` with an atomic gain as the final volume node and re-open on error; `NullOutput` that consumes in real time). Engine API: load/play/pause/stop/seek/volume, plus track-end and position reporting. Dev example `cargo run --example play <file>`. Verify: example plays mp3/flac/m4a; NullOutput test checks that track-end fires.
 - [x] 7. [L] `yamp-player` queue (pure, no I/O): every command in the spec's queue table, including empty-queue `play`, `play <tags>` replacing the queue, enqueue next/end/now, next/prev at the boundaries with loop on and off, prev restarting after 3 s, clear. Shuffle uses an injectable RNG. Verify: exhaustive unit tests, one per table row and edge case.
-- [ ] 8. [L] Player actor: owns the Queue + Engine + library handle, has an mpsc `Command` input and a broadcast `Event` output, sends position ticks every 500 ms only while playing, advances on track end, skips songs that fail to decode (emits `error`), pauses the cpal stream when idle. `yampd` wires the config, library, scan on start and the actor. Verify: actor tests with NullOutput and a temp library of short generated WAVs; manual check of idle CPU.
+- [x] 8. [L] Player actor: owns the Queue + Engine + library handle, has an mpsc `Command` input and a broadcast `Event` output, sends position ticks every 500 ms only while playing, advances on track end, skips songs that fail to decode (emits `error`), pauses the cpal stream when idle. `yampd` wires the config, library, scan on start and the actor. Verify: actor tests with NullOutput and a temp library of short generated WAVs; manual check of idle CPU.
 
 ## Review notes

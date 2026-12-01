@@ -5,8 +5,16 @@ The `yampd` binary: loads the config, sets up logging and hosts the services. La
 the dispatcher and HTTP/WS server here.
 
 ## Main files
-- `crates/yampd/src/main.rs`: tracing setup (`RUST_LOG`, default `info`), current-thread
-  tokio runtime, `run()`, graceful shutdown on SIGINT/SIGTERM.
+- `crates/yampd/src/main.rs`: args, tracing setup (`RUST_LOG`, default `info`),
+  current-thread tokio runtime, `run()`, graceful shutdown on SIGINT/SIGTERM.
+
+## Startup
+1. Open the DB at `db_path`, move it to the library thread (`LibraryHandle`).
+2. Start the player on cpal; if no device opens, warn and use a null output (48 kHz stereo).
+3. Spawn the library scan of `library_path` in the background (player queries queue behind it).
+4. `--dev-play`: send `Play` (whole library shuffled). Player events are logged at `debug`,
+   errors at `warn` (`RUST_LOG=debug` to follow playback).
+5. On SIGINT/SIGTERM: send `Stop`, then exit.
 - `crates/yampd/src/config.rs`: `Paths` (XDG resolution) and `Config` (TOML).
 
 ## Config

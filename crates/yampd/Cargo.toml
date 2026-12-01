@@ -10,6 +10,9 @@ tokio = { workspace = true, features = ["rt", "macros", "signal"] }
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+yamp-audio = { path = "../yamp-audio" }
+yamp-library = { path = "../yamp-library" }
+yamp-player = { path = "../yamp-player" }
 
 [dev-dependencies]
 tempfile.workspace = true

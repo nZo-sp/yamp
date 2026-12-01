@@ -1,5 +1,10 @@
-//! yamp-player: the play queue (pure logic) and, later, the player actor.
+//! yamp-player: the play queue (pure logic) and the player actor that drives `yamp-audio`.
 
+mod actor;
 mod queue;
 
+pub use actor::{
+    Command, Event, OutputKind, POSITION_TICK, PlayerConfig, PlayerError, PlayerHandle,
+    PlayerState, Source, spawn,
+};
 pub use queue::{Effect, EnqueuePosition, FastRng, Queue, QueueError, Rng, Status, shuffle};

@@ -1,10 +1,12 @@
 //! yamp-library: the SQLite song library (schema, scanner, tag expressions, queries).
 
 mod db;
+mod handle;
 mod scan;
 mod tags;
 
 pub use db::{Library, Lyrics, LyricsFormat, NewSong, Song, SongId, normalize_tag};
+pub use handle::LibraryHandle;
 pub use scan::{AUDIO_EXTENSIONS, ScanReport, scan};
 pub use tags::TagExpr;
 
@@ -19,6 +21,8 @@ pub enum Error {
     Io(std::path::PathBuf, std::io::Error),
     #[error("song {0} not found")]
     SongNotFound(SongId),
+    #[error("the library thread is gone")]
+    Closed,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

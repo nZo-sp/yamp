@@ -98,7 +98,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active plan: `docs/plans/001-daemon-core.md` (spec 001 approved). Next task: 001 task 8.
+Active plan: `docs/plans/001-daemon-core.md` (spec 001 approved). All tasks done; next: 001 review.
 Plans 002–004 are `draft`.
 
 ## Docs index: what to read and when

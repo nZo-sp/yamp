@@ -9,6 +9,7 @@ expressions.
 - `crates/yamp-library/src/db.rs`: schema + migrations, `Library` with song/tag/lyrics queries.
 - `crates/yamp-library/src/scan.rs`: `scan(&mut Library, root) -> ScanReport`, content hash.
 - `crates/yamp-library/src/tags.rs`: `TagExpr` parser and the matching queries.
+- `crates/yamp-library/src/handle.rs`: `LibraryHandle`, async access to the library thread.
 
 ## Schema
 - `songs(id, rel_path UNIQUE, hash, size, mtime, title, artist, album, duration_ms, missing, added_at)`
@@ -54,4 +55,6 @@ errors go into `ScanReport.errors` and don't abort the scan. A missing/non-dir r
   entry; append a new one.
 - `foreign_keys` is enabled per connection (needed for the cascades).
 - Every tag/lyrics call on an unknown song returns `Error::SongNotFound`.
-- `Library` is not `Sync`; the daemon owns it on one dedicated thread (D10).
+- `Library` is not `Sync`; the daemon owns it on one dedicated thread (D10) through
+  `LibraryHandle::spawn(lib)`. `handle.call(|lib| ...).await` runs closures there one at a
+  time, in order (a long scan delays later calls). `Error::Closed` if the thread is gone.
