@@ -98,7 +98,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-No active plan. Plan 001 is `done` (archived). Plans 002–004 are `draft`; next: activate 002.
+Active plan: `docs/plans/002-daemon-api.md`. Plan 001 is `done` (archived). Plans 003–004 are `draft`.
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -111,6 +111,7 @@ doc is deleted.
 | `docs/plans/002-daemon-api.md` | Proto types, dispatcher, HTTP/WS server, agent index, settings |
 | `docs/plans/003-provider-ytdlp.md` | Provider trait/manager, yt-dlp search/download |
 | `docs/plans/004-tui.md` | TUI client |
+| `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/library.md` | Library DB schema, tags/lyrics queries, scanner, tag expressions |
 | `docs/modules/audio.md` | Audio engine: decoder, resampler, node pipeline, outputs, flush/position logic |
 | `docs/modules/player.md` | Queue logic (commands, effects, edge-case choices), player actor |

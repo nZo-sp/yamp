@@ -1,0 +1,329 @@
+use serde_json::{Value, json};
+
+use crate::*;
+
+fn song(id: SongId) -> Song {
+    Song {
+        id,
+        path: format!("a/{id}.mp3"),
+        title: format!("t{id}"),
+        artist: Some("ar".into()),
+        album: None,
+        duration_ms: Some(1000),
+        missing: false,
+        tags: vec!["rock".into()],
+    }
+}
+
+fn status() -> Status {
+    Status {
+        state: PlaybackState::Playing,
+        current: Some(0),
+        song: Some(song(1)),
+        position_ms: 1500,
+        duration_ms: Some(1000),
+        volume: 70,
+        loop_on: true,
+    }
+}
+
+/// One sample of every method, in `METHOD_NAMES` order.
+fn all_methods() -> Vec<Method> {
+    vec![
+        Method::Status {},
+        Method::Play {
+            tags: Some("rock,live".into()),
+        },
+        Method::Pause {},
+        Method::Toggle {},
+        Method::Stop {},
+        Method::Next {},
+        Method::Prev {},
+        Method::Seek { position_ms: 5000 },
+        Method::Volume { volume: 40 },
+        Method::Loop { enabled: None },
+        Method::QueueGet {},
+        Method::QueueAdd {
+            songs: Some(vec![1, 2]),
+            tags: None,
+            position: EnqueuePosition::Now,
+        },
+        Method::QueueClear {},
+        Method::Songs {
+            q: Some("x".into()),
+            tags: None,
+            limit: Some(10),
+            offset: None,
+        },
+        Method::Song { id: 3 },
+        Method::SetTags {
+            id: 3,
+            tags: vec!["a".into(), "b".into()],
+        },
+        Method::AddTag {
+            id: 3,
+            tag: "a".into(),
+        },
+        Method::RemoveTag {
+            id: 3,
+            tag: "a".into(),
+        },
+        Method::SetLyrics {
+            id: 3,
+            text: "la".into(),
+            format: LyricsFormat::Lrc,
+        },
+        Method::Tags {},
+        Method::Rescan {},
+        Method::SettingsGet {},
+        Method::SettingsSet {
+            library_path: Some("/m".into()),
+            downloads_subdir: None,
+            volume: Some(5),
+        },
+    ]
+}
+
+#[test]
+fn every_method_round_trips_and_is_named() {
+    let methods = all_methods();
+    assert_eq!(methods.len(), METHOD_NAMES.len());
+    for (m, name) in methods.iter().zip(METHOD_NAMES) {
+        assert_eq!(m.name(), *name);
+        let wire = serde_json::to_string(m).unwrap();
+        assert_eq!(&serde_json::from_str::<Method>(&wire).unwrap(), m, "{wire}");
+        assert_eq!(&Method::from_parts(name, m.params()).unwrap(), m);
+        let req = Request {
+            id: 7,
+            method: m.clone(),
+        };
+        let text = serde_json::to_string(&req).unwrap();
+        assert_eq!(Request::parse(&text).unwrap(), req, "{text}");
+    }
+}
+
+#[test]
+fn method_wire_format() {
+    let v = |m: &Method| serde_json::to_value(m).unwrap();
+    assert_eq!(
+        v(&Method::Pause {}),
+        json!({"method": "player.pause", "params": {}})
+    );
+    assert_eq!(
+        v(&Method::Play { tags: None }),
+        json!({"method": "player.play", "params": {}})
+    );
+    assert_eq!(
+        v(&Method::QueueAdd {
+            songs: None,
+            tags: Some("rock|metal".into()),
+            position: EnqueuePosition::Next
+        }),
+        json!({"method": "queue.add", "params": {"tags": "rock|metal", "position": "next"}})
+    );
+    let req = Request {
+        id: 1,
+        method: Method::Seek { position_ms: 9 },
+    };
+    assert_eq!(
+        serde_json::to_value(&req).unwrap(),
+        json!({"id": 1, "method": "player.seek", "params": {"position_ms": 9}})
+    );
+}
+
+#[test]
+fn params_defaults_and_omission() {
+    // No params / null params mean {}.
+    for text in [
+        r#"{"id":1,"method":"player.next"}"#,
+        r#"{"id":1,"method":"player.next","params":null}"#,
+        r#"{"id":1,"method":"player.next","params":{}}"#,
+    ] {
+        assert_eq!(Request::parse(text).unwrap().method, Method::Next {});
+    }
+    assert_eq!(
+        Method::from_parts("player.loop", Value::Null).unwrap(),
+        Method::Loop { enabled: None }
+    );
+    assert_eq!(
+        Method::from_parts("queue.add", json!({"songs": [4]})).unwrap(),
+        Method::QueueAdd {
+            songs: Some(vec![4]),
+            tags: None,
+            position: EnqueuePosition::End
+        }
+    );
+    assert_eq!(
+        Method::from_parts("library.set_lyrics", json!({"id": 1, "text": "x"})).unwrap(),
+        Method::SetLyrics {
+            id: 1,
+            text: "x".into(),
+            format: LyricsFormat::Plain
+        }
+    );
+}
+
+#[test]
+fn bad_requests() {
+    let err = |text: &str| match Request::parse(text) {
+        Err(Response {
+            id,
+            outcome: Outcome::Error(e),
+        }) => (id, e.code),
+        other => panic!("{text}: {other:?}"),
+    };
+    assert_eq!(err("not json"), (None, ErrorCode::InvalidRequest));
+    assert_eq!(
+        err(r#"{"method":"player.next"}"#),
+        (None, ErrorCode::InvalidRequest)
+    );
+    assert_eq!(
+        err(r#"{"id":3,"method":5}"#),
+        (Some(3), ErrorCode::InvalidRequest)
+    );
+    assert_eq!(
+        err(r#"{"id":2,"method":"player.dance"}"#),
+        (Some(2), ErrorCode::UnknownMethod)
+    );
+    assert_eq!(
+        err(r#"{"id":2,"method":"player.seek"}"#),
+        (Some(2), ErrorCode::InvalidParams)
+    );
+    assert_eq!(
+        err(r#"{"id":2,"method":"player.volume","params":{"volume":300}}"#),
+        (Some(2), ErrorCode::InvalidParams)
+    );
+    // Typos in params fail loudly.
+    assert_eq!(
+        err(r#"{"id":2,"method":"player.play","params":{"tag":"rock"}}"#),
+        (Some(2), ErrorCode::InvalidParams)
+    );
+    assert_eq!(
+        err(r#"{"id":2,"method":"player.pause","params":{"x":1}}"#),
+        (Some(2), ErrorCode::InvalidParams)
+    );
+}
+
+#[test]
+fn response_wire_format() {
+    let ok = Response::ok(1, json!({"a": 1}));
+    assert_eq!(
+        serde_json::to_value(&ok).unwrap(),
+        json!({"id": 1, "result": {"a": 1}})
+    );
+    let err = Response::err(None, ApiError::new(ErrorCode::NoMatch, "no songs match"));
+    assert_eq!(
+        serde_json::to_value(&err).unwrap(),
+        json!({"id": null, "error": {"code": "no_match", "message": "no songs match"}})
+    );
+    for r in [ok, err] {
+        let text = serde_json::to_string(&r).unwrap();
+        assert_eq!(
+            serde_json::from_str::<ServerMessage>(&text).unwrap(),
+            ServerMessage::Response(r)
+        );
+    }
+    assert_eq!(
+        serde_json::to_value(ErrorBody {
+            error: ApiError::new(ErrorCode::NotFound, "song 9 not found")
+        })
+        .unwrap(),
+        json!({"error": {"code": "not_found", "message": "song 9 not found"}})
+    );
+}
+
+#[test]
+fn event_wire_format() {
+    let cases = [
+        (
+            Event::StatusChanged {
+                state: PlaybackState::Paused,
+            },
+            json!({"event": "status_changed", "data": {"state": "paused"}}),
+        ),
+        (
+            Event::Position { position_ms: 500 },
+            json!({"event": "position", "data": {"position_ms": 500}}),
+        ),
+        (
+            Event::LoopChanged { enabled: false },
+            json!({"event": "loop_changed", "data": {"enabled": false}}),
+        ),
+        (
+            Event::LibraryChanged {},
+            json!({"event": "library_changed", "data": {}}),
+        ),
+        (
+            Event::TrackChanged {
+                index: None,
+                song: None,
+                duration_ms: None,
+            },
+            json!({"event": "track_changed", "data": {"index": null, "song": null, "duration_ms": null}}),
+        ),
+        (
+            Event::QueueChanged(Queue {
+                current: Some(0),
+                songs: vec![song(1)],
+            }),
+            json!({"event": "queue_changed", "data": {"current": 0, "songs": [{
+                "id": 1, "path": "a/1.mp3", "title": "t1", "artist": "ar", "album": null,
+                "duration_ms": 1000, "missing": false, "tags": ["rock"]
+            }]}}),
+        ),
+        (
+            Event::Snapshot(Box::new(Snapshot {
+                status: status(),
+                queue: Queue::default(),
+            })),
+            json!({"event": "snapshot", "data": {
+                "status": {
+                    "state": "playing", "current": 0, "song": serde_json::to_value(song(1)).unwrap(),
+                    "position_ms": 1500, "duration_ms": 1000, "volume": 70, "loop": true
+                },
+                "queue": {"current": null, "songs": []}
+            }}),
+        ),
+    ];
+    for (ev, wire) in cases {
+        assert_eq!(serde_json::to_value(&ev).unwrap(), wire);
+        let back: ServerMessage = serde_json::from_value(wire).unwrap();
+        assert_eq!(back, ServerMessage::Event(ev));
+    }
+}
+
+#[test]
+fn dto_wire_format() {
+    let detail = SongDetail {
+        song: song(2),
+        lyrics: Some(Lyrics {
+            text: "[00:01]hi".into(),
+            format: LyricsFormat::Lrc,
+        }),
+    };
+    let v = serde_json::to_value(&detail).unwrap();
+    assert_eq!(v["id"], 2);
+    assert_eq!(v["lyrics"], json!({"text": "[00:01]hi", "format": "lrc"}));
+    assert_eq!(serde_json::from_value::<SongDetail>(v).unwrap(), detail);
+
+    let settings = Settings {
+        library_path: "/m".into(),
+        downloads_subdir: "downloads".into(),
+        volume: 70,
+        bind: "127.0.0.1".into(),
+        port: 7373,
+    };
+    assert_eq!(
+        serde_json::to_value(&settings).unwrap(),
+        json!({"library_path": "/m", "downloads_subdir": "downloads", "volume": 70,
+               "bind": "127.0.0.1", "port": 7373})
+    );
+}
+
+#[test]
+fn http_statuses() {
+    assert_eq!(ErrorCode::InvalidParams.http_status(), 400);
+    assert_eq!(ErrorCode::NotFound.http_status(), 404);
+    assert_eq!(ErrorCode::Forbidden.http_status(), 403);
+    assert_eq!(ErrorCode::Internal.http_status(), 500);
+}

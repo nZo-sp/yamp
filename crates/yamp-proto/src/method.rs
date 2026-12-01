@@ -1,0 +1,178 @@
+//! Every daemon operation (D2). REST routes and WebSocket requests both turn into a
+//! [`Method`]; names mirror the REST routes.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::dto::{EnqueuePosition, LyricsFormat, SongId};
+use crate::error::{ApiError, ErrorCode};
+
+/// A method call. On the wire: `{"method": "<name>", "params": {...}}`. Methods without
+/// params are empty struct variants, so `params` is always an object (or left out).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "method", content = "params", deny_unknown_fields)]
+pub enum Method {
+    /// `GET /status`
+    #[serde(rename = "status")]
+    Status {},
+    /// `POST /player/play`. With `tags`, the queue is replaced by the shuffled matches.
+    #[serde(rename = "player.play")]
+    Play {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tags: Option<String>,
+    },
+    #[serde(rename = "player.pause")]
+    Pause {},
+    #[serde(rename = "player.toggle")]
+    Toggle {},
+    #[serde(rename = "player.stop")]
+    Stop {},
+    #[serde(rename = "player.next")]
+    Next {},
+    #[serde(rename = "player.prev")]
+    Prev {},
+    #[serde(rename = "player.seek")]
+    Seek { position_ms: u64 },
+    /// 0..=100.
+    #[serde(rename = "player.volume")]
+    Volume { volume: u8 },
+    /// No `enabled` toggles.
+    #[serde(rename = "player.loop")]
+    Loop {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+    },
+    /// `GET /queue`
+    #[serde(rename = "queue.get")]
+    QueueGet {},
+    /// `POST /queue`: exactly one of `songs` / `tags`.
+    #[serde(rename = "queue.add")]
+    QueueAdd {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        songs: Option<Vec<SongId>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tags: Option<String>,
+        #[serde(default)]
+        position: EnqueuePosition,
+    },
+    /// `DELETE /queue`
+    #[serde(rename = "queue.clear")]
+    QueueClear {},
+    /// `GET /library/songs`: `q` searches title/artist/album/path, `tags` is a tag
+    /// expression.
+    #[serde(rename = "library.songs")]
+    Songs {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        q: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tags: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<u32>,
+    },
+    /// `GET /library/songs/{id}`
+    #[serde(rename = "library.song")]
+    Song { id: SongId },
+    /// `PUT /library/songs/{id}/tags`
+    #[serde(rename = "library.set_tags")]
+    SetTags { id: SongId, tags: Vec<String> },
+    /// `POST /library/songs/{id}/tags/{tag}`
+    #[serde(rename = "library.add_tag")]
+    AddTag { id: SongId, tag: String },
+    /// `DELETE /library/songs/{id}/tags/{tag}`
+    #[serde(rename = "library.remove_tag")]
+    RemoveTag { id: SongId, tag: String },
+    /// `PUT /library/songs/{id}/lyrics`. Blank text deletes the lyrics.
+    #[serde(rename = "library.set_lyrics")]
+    SetLyrics {
+        id: SongId,
+        text: String,
+        #[serde(default = "plain")]
+        format: LyricsFormat,
+    },
+    /// `GET /library/tags`
+    #[serde(rename = "library.tags")]
+    Tags {},
+    /// `POST /library/rescan`
+    #[serde(rename = "library.rescan")]
+    Rescan {},
+    /// `GET /settings`
+    #[serde(rename = "settings.get")]
+    SettingsGet {},
+    /// `PUT /settings`: only the given fields change.
+    #[serde(rename = "settings.set")]
+    SettingsSet {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        library_path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        downloads_subdir: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        volume: Option<u8>,
+    },
+}
+
+fn plain() -> LyricsFormat {
+    LyricsFormat::Plain
+}
+
+/// Every method name, in declaration order.
+pub const METHOD_NAMES: &[&str] = &[
+    "status",
+    "player.play",
+    "player.pause",
+    "player.toggle",
+    "player.stop",
+    "player.next",
+    "player.prev",
+    "player.seek",
+    "player.volume",
+    "player.loop",
+    "queue.get",
+    "queue.add",
+    "queue.clear",
+    "library.songs",
+    "library.song",
+    "library.set_tags",
+    "library.add_tag",
+    "library.remove_tag",
+    "library.set_lyrics",
+    "library.tags",
+    "library.rescan",
+    "settings.get",
+    "settings.set",
+];
+
+impl Method {
+    /// Builds a method from its name and params; missing or `null` params mean `{}`.
+    pub fn from_parts(name: &str, params: Value) -> Result<Self, ApiError> {
+        if !METHOD_NAMES.contains(&name) {
+            return Err(ApiError::new(
+                ErrorCode::UnknownMethod,
+                format!("unknown method {name:?}"),
+            ));
+        }
+        let params = match params {
+            Value::Null => Value::Object(Default::default()),
+            p => p,
+        };
+        let call = serde_json::json!({ "method": name, "params": params });
+        serde_json::from_value(call).map_err(|e| ApiError::invalid_params(format!("{name}: {e}")))
+    }
+
+    /// The wire name, e.g. `"player.play"`.
+    pub fn name(&self) -> &'static str {
+        let v = serde_json::to_value(self).expect("methods always serialize");
+        let name = v["method"].as_str().unwrap_or_default();
+        METHOD_NAMES
+            .iter()
+            .find(|n| **n == name)
+            .expect("METHOD_NAMES lists every method")
+    }
+
+    /// The params object (always an object).
+    pub fn params(&self) -> Value {
+        let mut v = serde_json::to_value(self).expect("methods always serialize");
+        v["params"].take()
+    }
+}

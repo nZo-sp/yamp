@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 spec: docs/specs/001-yamp-v1.md
 depends_on: [docs/plans/archive/001-daemon-core.md]
 ---
@@ -12,14 +12,15 @@ generated Markdown index and OpenAPI, and the settings endpoints. Provider route
 plan 003.
 
 ## Files / modules touched
-- `crates/yamp-proto/`: `method.rs` (Method enum + params), `result.rs`, `event.rs`, `dto.rs` (Song, QueueEntry, Status, Settings)
+- `crates/yamp-proto/`: `method.rs` (Method enum + params), `dto.rs` (results: Song, Queue, Status, Settings, ...), `event.rs`, `envelope.rs` (WS request/response), `error.rs`
 - `crates/yampd/`: `dispatch.rs`, `http/{mod,routes,guard,errors}.rs`, `ws.rs`, `index.rs` (llms.txt + OpenAPI), `settings.rs`
-- `crates/yamp-player/` (event/command types moved onto proto DTOs)
+- `yamp-player` keeps its own types; `yampd` converts them to proto DTOs (proto stays free of
+  library/audio deps so the TUI links it cheaply).
 - `contrib/yampd.service` (systemd user unit)
 - `docs/modules/{proto,api}.md`
 
 ## Tasks
-- [ ] 1. [M] `yamp-proto`: serde types for every method in the spec (player, queue, library, settings), results, `Event` (tagged `{"event","data"}`), WS envelopes (`{id, method, params}` / `{id, result|error}`), error codes. Verify: JSON round-trip tests and snapshot tests of the wire format.
+- [x] 1. [M] `yamp-proto`: serde types for every method in the spec (player, queue, library, settings), results, `Event` (tagged `{"event","data"}`), WS envelopes (`{id, method, params}` / `{id, result|error}`), error codes. Verify: JSON round-trip tests and snapshot tests of the wire format.
 - [ ] 2. [M] Dispatcher in `yampd`: `async fn dispatch(Method) -> Result<Value, ApiError>` routing to the player actor, library and settings. Settings `PUT` persists the config, and a `library_path` change triggers a rescan. Verify: unit tests with NullOutput.
 - [ ] 3. [M] axum server on `127.0.0.1:<port>`: every REST route in the spec mapped onto `dispatch`, JSON error bodies with status codes, Host/Origin guard middleware (D8). Verify: `tower::ServiceExt::oneshot` tests per route plus guard rejection tests.
 - [ ] 4. [M] `/ws`: snapshot on connect, fan-out of broadcast events (a lagging client gets a fresh snapshot instead of an unbounded buffer), request/response through `dispatch`. Verify: integration test with `tokio-tungstenite` (connect, snapshot, command, event).

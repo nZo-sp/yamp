@@ -1,0 +1,39 @@
+# Module: yamp-proto
+
+## Purpose
+Wire types shared by the daemon and its clients (D2): methods, result DTOs, events,
+WebSocket envelopes and errors. Serde + serde_json only, no I/O, no dependency on other
+yamp crates (the TUI links it without SQLite or audio).
+
+## Main files
+- `crates/yamp-proto/src/method.rs`: `Method`, `METHOD_NAMES`.
+- `crates/yamp-proto/src/dto.rs`: `Song`, `SongDetail`, `Lyrics(Format)`, `SongPage`,
+  `TagCount`, `ScanReport`/`ScanError`, `PlaybackState`, `EnqueuePosition`, `Status`,
+  `Queue`, `Snapshot`, `Settings`; `SongId = i64`.
+- `crates/yamp-proto/src/event.rs`: `Event`.
+- `crates/yamp-proto/src/envelope.rs`: `Request`, `Response`/`Outcome`, `ServerMessage`.
+- `crates/yamp-proto/src/error.rs`: `ApiError`, `ErrorCode` (`http_status()`), `ErrorBody`.
+
+## Wire format
+- Method: `{"method": "player.seek", "params": {"position_ms": 9}}` (serde adjacent tag).
+  Every variant is a struct variant (`Pause {}`), so `params` is always an object.
+  `Method::from_parts(name, params)` treats missing/`null` params as `{}`, returns
+  `unknown_method` for names not in `METHOD_NAMES` and `invalid_params` for bad params.
+  Unknown param fields are rejected.
+- Names mirror REST: `status`, `player.{play,pause,toggle,stop,next,prev,seek,volume,loop}`,
+  `queue.{get,add,clear}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,tags,rescan}`,
+  `settings.{get,set}`. Defaults: `queue.add` position `end`, `set_lyrics` format `plain`.
+- WS request `{"id", "method", "params"}` (`Request::parse` returns the error `Response`
+  on failure, with the id when readable). Response `{"id", "result"}` or
+  `{"id", "error": {"code", "message"}}`; `id` is `null` for unreadable requests.
+- Event `{"event": "<snake_case>", "data": {...}}`. `ServerMessage` (untagged) parses either.
+- HTTP error body: `ErrorBody` = `{"error": {"code", "message"}}`; status from
+  `ErrorCode::http_status()` (400 invalid_request/params, 403 forbidden, 404
+  unknown_method/not_found, 409 empty_library, 422 no_match, 500 internal, 503 unavailable).
+- `Status.loop_on` is `"loop"` on the wire.
+
+## Invariants / gotchas
+- Adding a method: add the variant **and** its name to `METHOD_NAMES` (same order); the
+  `every_method_round_trips_and_is_named` test checks both.
+- `queue.add` "exactly one of songs/tags" is checked by the dispatcher, not by serde.
+- Download events/DTOs come with plan 003.
