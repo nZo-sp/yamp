@@ -190,7 +190,7 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     } else {
         Layout::vertical([Constraint::Percentage(33), Constraint::Min(0)]).areas(queue)
     };
-    draw_lyrics(f, lyrics_area, &lyrics.lrc, app.store.position_now(app.now));
+    draw_lyrics(f, lyrics_area, lyrics, app.store.position_now(app.now));
     draw_queue(f, queue, app);
 }
 
@@ -237,11 +237,19 @@ fn draw_visualizer(f: &mut Frame, area: Rect, app: &App) {
 
 /// The rolling lyrics (L9): the current line highlighted in the middle row. Before the
 /// first stamp the first line sits there, not highlighted.
-fn draw_lyrics(f: &mut Frame, area: Rect, lrc: &crate::lrc::Lrc, position_ms: u64) {
-    let block = super::block().title(" Lyrics ");
+/// Lyrics that need sync (spec 008, S6) roll the same way, with no line highlighted.
+fn draw_lyrics(f: &mut Frame, area: Rect, lyrics: &crate::state::CurrentLyrics, position_ms: u64) {
+    let lrc = &lyrics.lrc;
+    let title = if lyrics.needs_sync {
+        " Lyrics · needs sync "
+    } else {
+        " Lyrics "
+    };
+    let block = super::block().title(title);
     let inner = block.inner(area);
     f.render_widget(block, area);
     let current = lrc.line_at(position_ms);
+    let highlighted = current.filter(|_| !lyrics.needs_sync);
     let middle = i64::from(inner.height / 2);
     let first = current.unwrap_or(0) as i64 - middle;
     let lines = (0..i64::from(inner.height)).map(|row| {
@@ -249,7 +257,7 @@ fn draw_lyrics(f: &mut Frame, area: Rect, lrc: &crate::lrc::Lrc, position_ms: u6
         let Some(l) = usize::try_from(i).ok().and_then(|i| lrc.lines().get(i)) else {
             return Line::default();
         };
-        if Some(i as usize) == current {
+        if Some(i as usize) == highlighted {
             let text = if l.text.is_empty() { "♪" } else { &l.text };
             Line::styled(text.to_string(), Style::new().fg(Color::Yellow).bold())
         } else {

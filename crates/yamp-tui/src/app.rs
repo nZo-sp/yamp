@@ -88,6 +88,8 @@ pub enum Tag {
     CurrentLyrics(SongId),
     /// `library.fetch_lyrics` from the song modal.
     LyricsFetch,
+    /// `library.mark_lyrics_synced` from the song modal.
+    LyricsSynced,
     /// `spectrum.subscribe`: an `unknown_method` reply marks the daemon as too old (S9).
     Spectrum,
 }
@@ -426,6 +428,12 @@ impl App {
                 self.info("fetching lyrics…".into());
                 self.client
                     .request(Method::FetchLyrics { id }, Tag::LyricsFetch);
+                true
+            }
+            Action::MarkLyricsSynced(id) => {
+                self.clear_info();
+                self.client
+                    .request(Method::MarkLyricsSynced { id }, Tag::LyricsSynced);
                 true
             }
             Action::Notice(level, text) => {
@@ -1021,14 +1029,22 @@ impl App {
                     self.store.lyrics = detail
                         .lyrics
                         .filter(|l| l.format == yamp_proto::LyricsFormat::Lrc)
-                        .map(|l| crate::lrc::Lrc::parse(&l.text))
-                        .filter(|lrc| !lrc.is_empty())
-                        .map(|lrc| CurrentLyrics { song: id, lrc });
+                        .map(|l| (crate::lrc::Lrc::parse(&l.text), l.needs_sync))
+                        .filter(|(lrc, _)| !lrc.is_empty())
+                        .map(|(lrc, needs_sync)| CurrentLyrics {
+                            song: id,
+                            lrc,
+                            needs_sync,
+                        });
                 }
             }
             // The modal refreshes from the `song_updated` event (only sent on a change).
             Tag::LyricsFetch => match reply.and_then(parse::<yamp_proto::LyricsFetch>) {
                 Ok(r) => self.info(fetch_message(&r).into()),
+                Err(e) => self.error(format!("lyrics: {}", e.message)),
+            },
+            Tag::LyricsSynced => match reply {
+                Ok(_) => self.info("lyrics marked as synced".into()),
                 Err(e) => self.error(format!("lyrics: {}", e.message)),
             },
             Tag::Spectrum => match reply {
@@ -1053,8 +1069,9 @@ impl App {
 fn fetch_message(r: &yamp_proto::LyricsFetch) -> &'static str {
     use yamp_proto::{FetchResult, LyricsFormat};
     match r.result {
-        FetchResult::Found => match r.detail.lyrics.as_ref().map(|l| l.format) {
-            Some(LyricsFormat::Lrc) => "lyrics found (timed)",
+        FetchResult::Found => match r.detail.lyrics.as_ref().map(|l| (l.format, l.needs_sync)) {
+            Some((LyricsFormat::Lrc, true)) => "lyrics found (timed, needs sync)",
+            Some((LyricsFormat::Lrc, false)) => "lyrics found (timed)",
             _ => "lyrics found (plain)",
         },
         FetchResult::NotFound => "no lyrics found",
@@ -1834,12 +1851,21 @@ mod tests {
     // ---- lyrics (spec 005) ----
 
     fn lyrics_detail(id: i64, text: &str, format: yamp_proto::LyricsFormat) -> Reply {
+        lyrics_detail_sync(id, text, format, false)
+    }
+
+    fn lyrics_detail_sync(
+        id: i64,
+        text: &str,
+        format: yamp_proto::LyricsFormat,
+        needs_sync: bool,
+    ) -> Reply {
         let mut d = detail(id);
         d.lyrics = Some(yamp_proto::Lyrics {
             text: text.into(),
             format,
             source: yamp_proto::LyricsSource::Lrclib,
-            needs_sync: false,
+            needs_sync,
         });
         Ok(serde_json::to_value(d).unwrap())
     }
@@ -1937,6 +1963,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn needs_sync_lyrics_roll_without_highlight() {
+        let (mut app, _rx) = lyrics_app();
+        app.on_reply(
+            Tag::CurrentLyrics(1),
+            lyrics_detail_sync(1, LRC, yamp_proto::LyricsFormat::Lrc, true),
+        );
+        assert!(app.store.lyrics.as_ref().unwrap().needs_sync);
+        let buf = render(&app, 90, 30);
+        let rows = rows(&buf);
+        let (y, title) = row_with(&rows, " Lyrics · needs sync ").expect("flagged panel");
+        assert!(title.contains("Queue (1)"));
+        // `two` still sits in the middle row, but isn't highlighted.
+        let (ty, line) = row_with(&rows, "two").unwrap();
+        let x = line.chars().position(|c| c == 't').unwrap() as u16;
+        assert_ne!(buf[(x, ty as u16)].fg, ratatui::style::Color::Yellow);
+        let inner_h = rows.len() - 1 - y - 1 - 1;
+        assert_eq!(ty, y + 1 + inner_h / 2);
+    }
+
+    #[tokio::test]
     async fn no_timed_lyrics_shows_only_the_queue() {
         let (mut app, _rx) = lyrics_app();
         app.store.lyrics = None;
@@ -2010,6 +2056,20 @@ mod tests {
             fetch_message(&yamp_proto::LyricsFetch { result, detail: d })
         };
         assert_eq!(msg(R::Found, Some(F::Lrc)), "lyrics found (timed)");
+        let mut d = detail(1);
+        d.lyrics = Some(yamp_proto::Lyrics {
+            text: "x".into(),
+            format: F::Lrc,
+            source: yamp_proto::LyricsSource::Lrclib,
+            needs_sync: true,
+        });
+        assert_eq!(
+            fetch_message(&yamp_proto::LyricsFetch {
+                result: R::Found,
+                detail: d
+            }),
+            "lyrics found (timed, needs sync)"
+        );
         assert_eq!(msg(R::Found, Some(F::Plain)), "lyrics found (plain)");
         assert_eq!(msg(R::NotFound, None), "no lyrics found");
         assert_eq!(msg(R::Instrumental, None), "instrumental");

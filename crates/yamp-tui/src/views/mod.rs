@@ -45,6 +45,8 @@ pub enum Action {
     EditSong(Method),
     /// Send `library.fetch_lyrics` for this song; the reply goes to the status bar.
     FetchLyrics(SongId),
+    /// Send `library.mark_lyrics_synced` for this song; the reply goes to the status bar.
+    MarkLyricsSynced(SongId),
     /// Show a message in the status bar.
     Notice(Level, String),
 }

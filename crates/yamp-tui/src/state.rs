@@ -110,6 +110,8 @@ impl SpectrumBars {
 pub struct CurrentLyrics {
     pub song: SongId,
     pub lrc: Lrc,
+    /// Timed for another duration (spec 008): shown without a highlighted line.
+    pub needs_sync: bool,
 }
 
 impl Default for Store {

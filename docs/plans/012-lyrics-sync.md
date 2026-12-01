@@ -20,7 +20,7 @@ Spec 008: S1–S8.
 - [x] 1. [S] Provider: `Found { needs_sync }`, fallback order in `best_hit` (S1, S2) + tests.
 - [x] 2. [M] Library + proto + daemon: migration, `needs_sync` stored on fetch, `set_lyrics` clears it, `mark_lyrics_synced` method/route/index, `Lyrics` DTO field (S3, S4) + tests.
 - [x] 3. [S] TUI `lrc.rs`: gap tags (S5) + tests.
-- [ ] 4. [M] TUI: needs-sync panel (no highlight, border note), song modal header, `S` key, fetch message, help (S6–S8) + render tests.
+- [x] 4. [M] TUI: needs-sync panel (no highlight, border note), song modal header, `S` key, fetch message, help (S6–S8) + render tests.
 - [ ] 5. [S] Module docs, README, AGENTS index.
 
 ## Review notes

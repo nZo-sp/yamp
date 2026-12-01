@@ -181,6 +181,13 @@ impl SongView {
             }
             KeyCode::Char('e') => return Action::EditLyrics,
             KeyCode::Char('F') => return Action::FetchLyrics(id),
+            KeyCode::Char('S') => {
+                return match &detail.lyrics {
+                    Some(l) if l.needs_sync => Action::MarkLyricsSynced(id),
+                    Some(_) => Action::Notice(Level::Info, "lyrics are already synced".into()),
+                    None => Action::Notice(Level::Info, "no lyrics".into()),
+                };
+            }
             KeyCode::Char('E') => self.form = Some(MetaForm::new(&detail.song)),
             KeyCode::Enter => {
                 return Action::Command(Method::QueueAdd {
@@ -272,7 +279,11 @@ impl SongView {
                     LyricsSource::User => "yours",
                     LyricsSource::Lrclib => "lrclib",
                 };
-                (format!(" Lyrics ({fmt} · {source}) "), l.text.as_str())
+                let sync = if l.needs_sync { " · needs sync" } else { "" };
+                (
+                    format!(" Lyrics ({fmt} · {source}{sync}) "),
+                    l.text.as_str(),
+                )
             }
             None => (" Lyrics ".to_string(), ""),
         };
@@ -303,12 +314,17 @@ impl SongView {
         } else if let Some(p) = &self.prompt {
             p.draw(f, footer);
         } else {
+            let sync = if d.lyrics.as_ref().is_some_and(|l| l.needs_sync) {
+                "S mark synced · "
+            } else {
+                ""
+            };
             f.render_widget(
-                Line::from(
+                Line::from(format!(
                     " ⏎ play now · t add tag · d remove tag · ↑↓ select tag · \
-                     e edit lyrics · F fetch lyrics · E edit metadata · J/K scroll lyrics · \
+                     e edit lyrics · F fetch lyrics · {sync}E edit metadata · J/K scroll lyrics · \
                      esc close",
-                )
+                ))
                 .dim(),
                 footer,
             );
@@ -397,6 +413,31 @@ mod tests {
             })
         );
         assert_eq!(v.on_key(key(KeyCode::Char('F'))), Action::FetchLyrics(7));
+    }
+
+    #[test]
+    fn mark_synced_key() {
+        let mut v = view(&[], None);
+        assert!(matches!(
+            v.on_key(key(KeyCode::Char('S'))),
+            Action::Notice(Level::Info, _)
+        ));
+        let mut v = view(&[], Some("[00:01]x"));
+        assert!(matches!(
+            v.on_key(key(KeyCode::Char('S'))),
+            Action::Notice(Level::Info, _)
+        ));
+        v.detail
+            .as_mut()
+            .unwrap()
+            .lyrics
+            .as_mut()
+            .unwrap()
+            .needs_sync = true;
+        assert_eq!(
+            v.on_key(key(KeyCode::Char('S'))),
+            Action::MarkLyricsSynced(7)
+        );
     }
 
     #[test]
