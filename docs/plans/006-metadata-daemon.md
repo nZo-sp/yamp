@@ -6,15 +6,14 @@ depends_on: [docs/plans/archive/002-daemon-api.md, docs/plans/archive/003-provid
 # Plan 006: download metadata, song edits, queue editing (daemon)
 
 ## Scope
-Part A of spec 003: M1–M10. Daemon side only; the TUI (part B, T1–T5) is a separate plan
+Part A of spec 003: M1–M7, M9, M10 (M8 cover art was dropped). Daemon side only; the TUI (part B, T1–T5) is a separate plan
 that depends on this one.
 
 Design choices made here (spec left them to the plan):
 - **Title parsing (M2) is done in Rust**, not with `--parse-metadata`: yt-dlp prints the raw
   fields as JSON; a pure `resolve_meta(raw) -> TrackMeta` function picks artist/title/album/
   year. Easy to unit-test, independent of the yt-dlp version.
-- **Pipeline for a download**: yt-dlp downloads with `--embed-metadata --embed-thumbnail`
-  (cover art; ffmpeg only) and prints the final path + raw fields → the provider resolves
+- **Pipeline for a download**: yt-dlp downloads with `--embed-metadata` and prints the final path + raw fields → the provider resolves
   the metadata and renames the file to `Artist - Title [id].ext` (M3) → the daemon's
   download bridge writes the resolved tags with `lofty` (overriding yt-dlp's raw ones),
   then rescans. The provider stays free of library knowledge; tag writing lives in
@@ -67,13 +66,11 @@ Design choices made here (spec left them to the plan):
   (`resolve_meta`): prefer yt-dlp's artist/track/album; else split `Artist - Title`; strip
   the noise list; uploader fallback minus ` - Topic` / `VEVO`; year from release_year or
   upload_date. Table-driven tests built from the ~50 real titles in spec 003's session.
-- [ ] 7. [M] yt-dlp download changes (M1, M3, M8): add `--embed-metadata`,
-  `--embed-thumbnail --convert-thumbnails jpg` (ffmpeg only), `--print after_move:` of the
+- [ ] 7. [M] yt-dlp download changes (M1, M3): add `--embed-metadata`, `--print after_move:` of the
   raw fields as JSON; resolve, rename to sanitized `Artist - Title [id].ext` (no `/`, no
   leading `.`, length cap, keep `[id]`; existing target → keep yt-dlp's name);
   `Provider::download` returns `Download { path, meta }`. Update fake-yt-dlp fixtures and
-  tests; check the ignored real-download test (thumbnail embedded in m4a without
-  mutagen/AtomicParsley? if not, re-plan M8).
+  tests; run the ignored real-download test.
 - [ ] 8. [M] Daemon download bridge + dedup (M1, M5): on `Finished`, `write_meta` with the
   resolved meta (warn and continue on failure), then rescan and emit as today;
   `ProviderManager::download` returns an existing `done` job whose file still exists.
@@ -83,7 +80,7 @@ Design choices made here (spec left them to the plan):
   dispatcher remembers it per job and sends `Enqueue` after the song is known; a dedup hit
   on a done job enqueues at once; a failed job drops it. Tests: dispatcher, route example.
 - [ ] 10. [S] Docs + manual check: module docs, README "Downloads", `AGENTS.md`; run the
-  real daemon: download two tracks with `enqueue`, check tags/name/cover, edit a song,
+  real daemon: download two tracks with `enqueue`, check tags/name, edit a song,
   rescan, remove/move/jump in the queue.
 
 ## Review notes

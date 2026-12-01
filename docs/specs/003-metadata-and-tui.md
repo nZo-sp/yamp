@@ -40,7 +40,6 @@ re-tag afterwards, and a batch had to be polled to finish before anything could 
 | M5 | **Download dedup covers finished jobs**: `downloads.add` for an id with a `done` job whose file still exists returns that job instead of downloading again. | Re-queuing a batch re-downloaded 20 finished tracks. |
 | M9 | **Year and genre.** The library stores `year` (integer) and `genre` (text) per song (new migration), the scanner reads them from file tags, `Song` exposes them, and M4 can edit them. M1 fills `year` from yt-dlp's `release_year`/upload date when known. | User choice. |
 | M10 | **Keep a song's identity across re-tag + rename.** (a) When yamp itself rewrites or renames a file (M3, M4), it updates the DB row's path, size, mtime and hash in the same step, so the scanner sees nothing new. (b) The scanner additionally matches a new file to a missing song with the same `[<provider id>]` token in its file name when the content hash doesn't match. The row keeps its id, tags and lyrics. | User choice: re-tagged and renamed downloads must not lose tags. |
-| M8 | **Embed the video thumbnail as cover art** (`--embed-thumbnail`, with ffmpeg; skipped without it). Showing covers in the TUI is out of scope. | User choice. |
 | M6 | **`downloads.add` gets an optional `enqueue`** (`now` / `next` / `end`): when the job finishes, the daemon adds the new song to the queue at that position. | Download-then-play (B5) works even if the TUI disconnects or quits; agents don't need to poll. |
 | M7 | **Queue editing methods**: `queue.remove {index}`, `queue.move {from, to}`, `player.jump {index}` (play that entry). Indexes refer to the current queue; out of range → `invalid_params`. Emit `queue_changed` (and the usual player events for `jump`). | Needed for acting on a selected queue entry (B2). |
 
@@ -81,4 +80,4 @@ _Further suggestions go here._
 - Lyrics download.
 - Persisting the TUI log across restarts.
 - Showing the daemon's own log (tracing output) in the TUI Logs tab.
-- Showing cover art in the TUI.
+- Cover art (embedding thumbnails, showing covers): dropped by the user.
