@@ -11,7 +11,10 @@ feed an output device. No queue or library logic (that's `yamp-player`).
   mono/stereo→front L/R) + rubato `Fft` resampler.
 - `crates/yamp-audio/src/node.rs`: `StreamSpec`, `AudioNode` trait, `Pipeline`.
 - `crates/yamp-audio/src/output/`: `Output` trait, `Sink` (final volume node; the spec's
-  "VolumeOutput"), `CpalOutput`, `NullOutput`.
+  "VolumeOutput"; also feeds the spectrum tap), `CpalOutput`, `NullOutput`.
+- `crates/yamp-audio/src/spectrum.rs`: `Analyzer` (rolling 2048-sample mono window, Hann,
+  `realfft`, `BANDS` = 64 log bands 40 Hz–16 kHz, `band_edge(i)`), `Spectrum` (the shared
+  handle over the tap), `FLUSH_MARK`.
 - `crates/yamp-audio/src/testutil.rs`: `write_wav` for tests (also for other crates).
 - `crates/yamp-audio/examples/play.rs`: `cargo run -p yamp-audio --example play <file> [volume]`.
 
@@ -20,6 +23,10 @@ feed an output device. No queue or library logic (that's `yamp-player`).
 Decoder → Converter → Pipeline nodes → rtrb ring (500 ms) → Sink::fill (output callback)
           (engine thread)                                   (cpal / null thread)
 ```
+`Sink::fill` also downmixes the pre-gain samples it takes to mono and pushes them into the
+spectrum tap (rtrb, `TAP_CAPACITY` 8192; samples that don't fit are dropped). On a flush
+ack it pushes `FLUSH_MARK` (NaN) there; the analyzer clears its window at that point.
+
 The worker thread fills the ring until it is full, then sleeps 125 ms. It blocks on its
 command channel when nothing plays. The output device is paused 500 ms after playback stops.
 
@@ -29,6 +36,11 @@ command channel when nothing plays. The output device is paused 500 ms after pla
 - `load(path, autoplay) -> Result<TrackInfo>`: blocks until the first packet is decoded, so
   broken files fail here. `play`, `pause`, `stop` (unloads, position 0), `seek(ms)` (clamped),
   `set_volume(0..=100)` (cubic curve, `volume_to_gain`), `position_ms()`.
+- `spectrum() -> Spectrum` (cloneable, `Arc<Mutex<..>>` over the tap consumer and one
+  `Analyzer`). `Spectrum::bands(&mut seen) -> Option<[u8; 64]>` drains the tap, runs the
+  FFT and returns levels (-70..0 dBFS → 0..=255, bands above Nyquist 0), or `None` when
+  no samples arrived since the caller's `seen` (paused, stopped). The analysis runs only
+  when called; the window follows the output rate (`Shared.rate`).
 - `EngineEvent` (passed to the `on_event` callback, which runs on the engine thread):
   `TrackEnded` when the last sample has been handed to the output callback (the engine is
   then idle, position 0),
@@ -40,6 +52,8 @@ command channel when nothing plays. The output device is paused 500 ms after pla
   `position_ms` returns the new base while a flush is pending.
 - Position = base (seek target) + frames consumed by the sink since the last flush. It
   freezes while paused, because the sink outputs silence and consumes nothing.
+- The real-time path only pushes to the tap (lock- and allocation-free); the mutex and
+  the FFT are on the callers' side. All callers share one window, each with its own `seen`.
 - `Output` is not `Send` (it holds a `cpal::Stream`); it is created and used only on the
   engine thread, like the `Decoder`.
 - Position and `TrackEnded` count samples handed to the device callback; the device/

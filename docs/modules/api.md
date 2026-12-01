@@ -49,6 +49,13 @@ one `select!` loop over socket reads, a response mpsc (capacity 64) and the even
 - Writes are awaited inline: a slow reader backs up into the broadcast buffer (256). On
   `Lagged`, or on a `Push::Resync`, the client gets a fresh `snapshot` instead of the lost
   events.
+- `spectrum.subscribe` is answered in `ws.rs`, not dispatched (`SpectrumFeed` per
+  connection): it keeps the rate and the playback state (from the snapshot and
+  `status_changed`), and runs an `interval` only while the rate is non-zero **and** the
+  state is Playing. Each tick calls `player.spectrum().bands(&mut seen)` and sends a
+  `spectrum` event to this client only when it returns `Some`. Bad `fps` →
+  `invalid_params`; over REST the dispatcher answers `invalid_request` ("websocket only").
+  The index lists it only in the WebSocket section (route tests exempt it).
 - The guard covers the upgrade request too (blocks cross-site WebSocket hijacking).
 
 ## Guard (D8)

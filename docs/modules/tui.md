@@ -36,8 +36,17 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   panel left, queue right (50/50), or stacked (lyrics on top, 33 %) under 80 columns
   (`draw_lyrics`: current line yellow bold in the middle row, `♪` for a blank one, others
   dim, centred; before the first stamp line 0 sits in the middle, unhighlighted). Compact
-  layout: no lyrics;
-  `anim.rs`: pure functions of the frame clock: equalizer, icon pulse/blink, marquee;
+  layout: no lyrics. The full layout's equalizer draws the live spectrum (the fake one when
+  the daemon is too old; the compact layout always uses the fake one, it doesn't
+  subscribe). With `App.visualizer` (`v`) the area below the box is the big visualizer
+  instead of lyrics and queue (`draw_visualizer`: `◂ N fps ▸` on the top border, right,
+  with `Hit::SpectrumRate(-1/1)` over the arrows; "spectrum not supported by this daemon"
+  when unsupported);
+  `anim.rs`: pure functions of the frame clock: fake equalizer, `bars` (eighth-block
+  columns, shared with the spectrum), icon pulse/blink, marquee;
+  `spectrum.rs`: the live spectrum: `columns` (64 bands → N columns, max of each group),
+  `equalizer` (the small 2-row widget: real levels while playing, flat when paused, hidden
+  when stopped) and `visualizer` (full size, rows green → yellow → red by height);
   `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
   prompt, lyrics format choice, metadata form; lyrics header `(lrc|plain · yours|lrclib)`);
@@ -70,10 +79,20 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   started`) and the progress uses `Store::position_now(now)` (last `position` event +
   elapsed while playing, clamped to the duration). After each message `sync_views`
   starts the fetches the visible view needs.
+- Spectrum (spec 006): `Store.spectrum` (`SpectrumBars`) takes `spectrum` events: a band
+  rises at once and falls at most 425/`fps` per frame; `levels(now)` is all 0 once no
+  frame came for `SPECTRUM_STALE` (300 ms), and the next frame then starts from 0.
+  `App::sync_spectrum` runs after every draw: the wanted rate (`wanted_spectrum_fps`) is
+  `App.spectrum_fps` (10/20/30, default 10, not saved) while Now playing is the view and
+  `App.main_area` (set by the last draw) gives the full layout, else 0; it sends
+  `spectrum.subscribe` (`Tag::Spectrum`) when that differs from what this connection last
+  got (a new connection counts as 0). An `unknown_method` reply sets
+  `SpectrumBars.unsupported` (no more subscribes); `reset()` on every connect.
 - Mouse: `TermEvent::Mouse` → `App::on_mouse` → `mouse::action` over the last frame's
   `Hits`; ignored while the help, a modal or the quit prompt is shown. A transport key
   click = the same `press` (flash + command) as its key; ▶ only when not playing
-  (`player.toggle`), ⏸ only when playing (`player.pause`). Volume/seek go through the
+  (`player.toggle`), ⏸ only when playing (`player.pause`). `◂`/`▸` step the spectrum rate
+  (stopping at 10 and 30). Volume/seek go through the
   same optimistic `change_volume` / `seek_to` as the keys.
 - Library page: fetched with `library.songs` (page size 100) when the view is shown and its
   `loaded_for` (library revision, connect count) is out of date, or when the filter/page
@@ -179,7 +198,9 @@ Logs: `↑↓`/`jk` scroll, `g` top, `G` bottom (follow).
 
 Now playing (queue cursor): `↑↓`/`jk`/`g`/`G` move, `Enter` jump (`player.jump`),
 `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
-`queue_changed` event confirms), `i` opens the selected entry's song (modal). The cursor is set
+`queue_changed` event confirms), `i` opens the selected entry's song (modal). Full layout
+only (keys the queue ignores): `v` toggles the big visualizer, `r` cycles the spectrum rate
+10 → 20 → 30 → 10 (not with an older daemon). The cursor is set
 to the current entry when the queue fills, then stays on its index (track changes don't
 move it) and is clamped when the queue shrinks (`QueueView::sync` after every event). Song modal: `Esc` close, `E` metadata form (`Tab`/`↑↓`/`S-Tab` field, `Enter` save,
 `Esc` cancel; a local error keeps the form open), `Enter` enqueue now, `t` add tag, `d`/`Del`

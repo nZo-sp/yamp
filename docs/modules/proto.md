@@ -26,7 +26,8 @@ yamp crates (the TUI links it without SQLite or audio).
   Unknown param fields are rejected.
 - Names mirror REST: `status`, `player.{play,pause,toggle,stop,next,prev,seek,volume,loop,jump}`,
   `queue.{get,add,clear,remove,move}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,fetch_lyrics,update_song,tags,rescan}`,
-  `settings.{get,set}`, `providers.{list,search}`, `downloads.{list,add}`, `daemon.{info,shutdown}`. Defaults: `queue.add` position `end`, `set_lyrics` format `plain`; `downloads.add`
+  `settings.{get,set}`, `providers.{list,search}`, `downloads.{list,add}`, `daemon.{info,shutdown}`,
+  `spectrum.subscribe` (WebSocket only: `Method::ws_only`; `fps` 0..=`SPECTRUM_MAX_FPS` (30)). Defaults: `queue.add` position `end`, `set_lyrics` format `plain`; `downloads.add`
   `enqueue` is optional (none = don't queue).
 - WS request `{"id", "method", "params"}` (`Request::parse` returns the error `Response`
   on failure, with the id when readable). Response `{"id", "result"}` or
@@ -46,5 +47,8 @@ yamp crates (the TUI links it without SQLite or audio).
   `download_finished` carries `{job, song}` (`song` = the new library song or `null`).
   Payloads are boxed to keep `Event` small. `DownloadProgress.percent` is a float, so
   `Event` is `PartialEq` but not `Eq`.
+- `Event::Spectrum {bands}` (`SPECTRUM_BANDS` = 64 × `u8`; band *i* covers
+  `40 · 400^(i/64)` to `40 · 400^((i+1)/64)` Hz) goes only to the WS connection that
+  subscribed; never broadcast, never in a snapshot.
 - `DownloadJob.path` is library-relative (`/`-separated) when inside the library, else
   absolute.

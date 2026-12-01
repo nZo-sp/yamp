@@ -95,7 +95,9 @@ daemon: then it asks `Stop the daemon too? [Y/n]` (`Enter`/`y` stop, `n` keep pl
 `Esc` don't quit).
 
 Views (`Tab` / `Shift-Tab`): **Now playing** (song, progress, queue: `Enter` jump, `d`
-remove, `J`/`K` move; timed lyrics roll beside the queue, or above it under 80 columns), **Library** (`f` text filter, `t` tag filter, enqueue),
+remove, `J`/`K` move; timed lyrics roll beside the queue, or above it under 80 columns;
+the small equalizer shows the live spectrum of what plays, `v` swaps lyrics and queue for
+a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (`f` text filter, `t` tag filter, enqueue),
 **Download** (jobs with live progress), **Logs** (what happened in this session, UTC
 times). Two popups open over any view:
 - **Search** (`/`): one query, searched in the library and with the download provider
@@ -113,7 +115,7 @@ play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `/` s
 
 The mouse works on the Now playing controls: click the transport keys, a volume segment or
 `−`/`+` (the wheel over the volume bar changes it too), the progress bar to seek, and the
-header tabs. Because the TUI captures the mouse, select text with `Shift`+drag. Terminals
+header tabs, and the visualizer's `◂`/`▸`. Because the TUI captures the mouse, select text with `Shift`+drag. Terminals
 shorter than 24 rows (or narrower than 62 columns) get a compact player with one-line
 buttons.
 

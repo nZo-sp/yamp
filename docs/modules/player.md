@@ -47,7 +47,8 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
 
 - `PlayerHandle` (cloneable): `send(Command).await -> Result<(), PlayerError>` returns once
   the queue and engine effect is applied; `state().await -> Result<PlayerState, PlayerError>` (snapshot);
-  `subscribe()` → `broadcast::Receiver<Event>`. The actor ends when all handles drop.
+  `subscribe()` → `broadcast::Receiver<Event>`; `spectrum()` → the engine's `Spectrum`
+  (see `audio.md`; called directly, not through the actor). The actor ends when all handles drop.
 - `Command`: `Play | PlayTags(TagExpr) | Pause | Toggle | Stop | Next | Prev | Seek(ms) |
   SetVolume(u8) | SetLoop(Option<bool>) | Clear | Remove(index) | Move { from, to } | Jump(index) | Enqueue { source: Songs(ids) | Tags(expr), position }
   | SetLibraryRoot(path)` (new folder for resolving `rel_path`; the loaded song keeps playing).

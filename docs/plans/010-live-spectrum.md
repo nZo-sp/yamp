@@ -55,6 +55,6 @@ control, and the fallback for older daemons.
   full-size bars green → yellow → red, border `◂ N fps ▸`; `r` cycles the rate; mouse
   clicks on `◂`/`▸` step it (`Hits`); "spectrum not supported by this daemon" when
   `unsupported`. `KEYMAP` + hints. Render and mouse tests.
-- [ ] 8. [S] Docs: module docs (audio, player, proto, api, tui), README, AGENTS index.
+- [x] 8. [S] Docs: module docs (audio, player, proto, api, tui), README, AGENTS index.
 
 ## Review notes
