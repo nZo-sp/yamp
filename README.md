@@ -61,3 +61,27 @@ curl -s localhost:7373/status
 Tag expressions: `,` = AND, `|` = OR (binds tighter): `rock|metal,live` = (rock OR metal) AND live.
 
 Realtime clients connect to `ws://127.0.0.1:7373/ws` (see the index for the protocol).
+
+## Downloads (yt-dlp)
+Requirements:
+- **`yt-dlp`** on `PATH`, needed for search and downloads. Without it the daemon still
+  runs and `GET /providers` lists `ytdlp` as `"available": false`. Keep it up to date
+  (`yt-dlp -U` or your package manager), since YouTube changes often break old versions.
+- **`ffmpeg`** on `PATH` (optional, recommended). yamp plays AAC (m4a) but not Opus/WebM.
+  With ffmpeg, tracks without an m4a stream are converted to mp3. Without it, such tracks
+  fail with a clear "no m4a" error.
+
+Both are checked once at startup; restart `yampd` after installing them. Your yt-dlp
+config file is ignored (`--ignore-config`).
+
+```sh
+curl -s localhost:7373/providers
+curl -s 'localhost:7373/providers/ytdlp/search?q=bach+cello+suite&limit=5'
+curl -s -X POST localhost:7373/downloads -d '{"provider": "ytdlp", "id": "<id from search>"}'
+curl -s localhost:7373/downloads                                    # job states and progress
+```
+Files go to `<library_path>/downloads/` (`[providers.ytdlp] subdir`, or `downloads_subdir`
+via `PUT /settings`) as `<uploader> - <title> [<id>].m4a|mp3`. When a download finishes,
+the library is rescanned and the song can be queued at once. Two downloads run at a time;
+the rest wait in the queue. Jobs live in memory only, and stopping the daemon cancels
+unfinished downloads.

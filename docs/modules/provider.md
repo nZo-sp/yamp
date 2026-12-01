@@ -30,6 +30,13 @@ Dropping a `download` future must clean up (kill the child process).
 - `shutdown()` aborts all tasks (dropping download futures), marks unfinished jobs failed
   ("cancelled") without events, and refuses new downloads.
 
+## Daemon wiring
+`yampd` registers `YtDlp::detect()` at startup and exposes the manager through the
+dispatcher (`providers.{list,search}`, `downloads.{list,add}`); manager events become
+`download_progress` / `download_finished` / `download_failed` (see `yampd.md`). Error
+mapping: `UnknownProvider` → `not_found`, `Unavailable` → `unavailable`, `Failed` →
+`provider_failed` (502). User-facing requirements are in the README ("Downloads").
+
 ## Errors
 `UnknownProvider(name)`, `Unavailable(name)` (provider not available or manager shut
 down), `Failed(msg)`.

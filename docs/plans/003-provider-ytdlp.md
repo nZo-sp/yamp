@@ -20,6 +20,6 @@ its wiring into the dispatcher, REST, WS events and the agent index.
 - [x] 2. [M] yt-dlp detection (`PATH`, version) and the `available` flag. Search runs `yt-dlp ytsearchN:<q> -J --flat-playlist` and parses the result tolerantly into `RemoteTrack`s. Verify: parser tests on recorded JSON fixtures plus a manual search.
 - [x] 3. [L] Download: format selection per D11 (m4a, else mp3 via ffmpeg if present, else a clear error), output template into `<library>/<subdir>/`, `--newline --progress-template` parsing, cancellation on shutdown. On success: add the file to the library and emit `download_finished` + `library_changed`. Verify: progress parser tests on fixtures, a manual real download that plays afterwards.
 - [x] 4. [M] Proto methods + REST (`/providers`, `/providers/{name}/search`, `/downloads`) + WS events + index/OpenAPI entries. Verify: route tests with the fake provider; the index lists the new routes.
-- [ ] 5. [S] Module docs and the README section on yt-dlp/ffmpeg requirements.
+- [x] 5. [S] Module docs and the README section on yt-dlp/ffmpeg requirements.
 
 ## Review notes
