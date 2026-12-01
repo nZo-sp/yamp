@@ -27,7 +27,7 @@ All of spec 004 (P1–P9), `yamp-tui` only.
   thicker `━` gauge with a `●` knob. Tests for the estimate and the tick condition.
 - [x] 2. [S] Rounded borders on all blocks (one helper) + popup shadow (dim the cells
   right/below the popup, clipped to the frame). Buffer test for the shadow cells.
-- [ ] 3. [M] Animation: fake equalizer widget, any height (deterministic from the frame clock; flat when
+- [x] 3. [M] Animation: fake equalizer widget, any height (deterministic from the frame clock; flat when
   paused, hidden when stopped), pulsing `▶` / blinking `⏸`, `♪` on the Now playing tab,
   marquee title. Tests for each state.
 - [ ] 4. [L] Boombox layout (P1b): display window (icon, title, artist, progress), 2-row

@@ -160,6 +160,8 @@ pub struct App {
     /// The time of the frame being drawn (set before each draw), for the position
     /// estimate and animations.
     pub now: std::time::Instant,
+    /// When the app started; animations are functions of `now - started`.
+    pub started: std::time::Instant,
 }
 
 impl App {
@@ -185,6 +187,7 @@ impl App {
             stop_deadline: None,
             quit: false,
             now: std::time::Instant::now(),
+            started: std::time::Instant::now(),
         }
     }
 
@@ -253,6 +256,11 @@ impl App {
             .status
             .as_ref()
             .is_some_and(|s| matches!(s.state, PlaybackState::Playing | PlaybackState::Paused))
+    }
+
+    /// Time since the app started, the clock of the animations.
+    pub fn anim_time(&self) -> std::time::Duration {
+        self.now.saturating_duration_since(self.started)
     }
 
     /// Returns whether the screen needs a redraw.
@@ -1132,6 +1140,53 @@ mod tests {
         let buf = t.backend().buffer();
         let row: String = (0..60).map(|x| buf[(x, 2)].symbol()).collect();
         assert!(row.contains("Song (Esc closes)"), "{row}");
+    }
+
+    #[tokio::test]
+    async fn now_playing_animates_while_playing() {
+        let (mut app, _rx) = owning_app();
+        let song = yamp_proto::Song {
+            id: 1,
+            path: "a.mp3".into(),
+            title: "A rather long song title that cannot fit".into(),
+            artist: Some("Artist".into()),
+            album: None,
+            duration_ms: Some(10_000),
+            year: None,
+            genre: None,
+            missing: false,
+            tags: vec![],
+        };
+        app.store.status = Some(yamp_proto::Status {
+            state: yamp_proto::PlaybackState::Playing,
+            current: Some(0),
+            song: Some(song),
+            position_ms: 0,
+            duration_ms: Some(10_000),
+            volume: 50,
+            loop_on: false,
+        });
+        app.store.position_at = Some(app.started);
+        let render = |app: &App| {
+            let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(50, 10)).unwrap();
+            t.draw(|f| views::draw(f, app)).unwrap();
+            let buf = t.backend().buffer().clone();
+            (0..10)
+                .map(|y| (0..50).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+        };
+        app.now = app.started;
+        let a = render(&app);
+        assert!(a[0].contains("Now playing ♪"), "{}", a[0]);
+        assert!(a[2].contains("A rather long"), "{}", a[2]);
+        assert!(a[4].contains("0:00 / 0:10"), "{}", a[4]);
+        app.now = app.started + Duration::from_millis(5000);
+        let b = render(&app);
+        // The title scrolled, the equalizer moved, the position advanced.
+        assert!(!b[2].contains("A rather long"), "{}", b[2]);
+        let tail = |s: &str| s.chars().rev().take(15).collect::<String>();
+        assert_ne!(tail(&a[2]), tail(&b[2]));
+        assert!(b[4].contains("0:05 / 0:10"), "{}", b[4]);
     }
 
     fn remote(id: &str) -> yamp_proto::RemoteTrack {

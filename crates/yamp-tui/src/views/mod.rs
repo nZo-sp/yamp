@@ -1,5 +1,6 @@
 //! Rendering. Views only read the [`App`]; all changes go through the app's handlers.
 
+mod anim;
 pub mod download;
 mod help;
 mod input;
@@ -120,7 +121,15 @@ fn shadow(buf: &mut Buffer, r: Rect) {
 }
 
 fn draw_header(f: &mut Frame, area: Rect, app: &App) {
-    let titles = View::ALL.iter().map(|v| v.title());
+    let playing = app
+        .store
+        .status
+        .as_ref()
+        .is_some_and(|s| s.state == yamp_proto::PlaybackState::Playing);
+    let titles = View::ALL.iter().map(|v| match v {
+        View::NowPlaying if playing => format!("{} ♪", v.title()),
+        _ => v.title().to_string(),
+    });
     let tabs = Tabs::new(titles)
         .select(View::ALL.iter().position(|v| *v == app.view))
         .highlight_style(Style::new().bold().reversed())

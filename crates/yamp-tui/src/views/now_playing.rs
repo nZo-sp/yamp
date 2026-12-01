@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use yamp_proto::{Method, PlaybackState, Queue, Song};
 
-use super::{Action, fmt_ms};
+use super::{Action, anim, fmt_ms};
 use crate::app::App;
 
 /// The queue cursor. It starts on the current entry when the queue fills, then stays on
@@ -91,15 +91,29 @@ fn draw_player(f: &mut Frame, area: Rect, app: &App) {
         PlaybackState::Paused => ("⏸", Color::Yellow),
         PlaybackState::Stopped => ("■", Color::DarkGray),
     };
+    let t = app.anim_time();
+    let mut icon_style = Style::new().fg(color).bold();
+    if !anim::icon_bright(status.state, t) {
+        icon_style = icon_style.dim();
+    }
+    const EQ_WIDTH: u16 = 12;
+    let [title, eq] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(EQ_WIDTH + 1)]).areas(title);
     let song = app.store.current_song();
     let name = song.map_or("nothing playing", |s| s.title.as_str());
+    let room = usize::from(title.width.saturating_sub(4));
+    let playing = status.state == PlaybackState::Playing;
     f.render_widget(
         Line::from(vec![
-            Span::styled(format!(" {icon} "), Style::new().fg(color).bold()),
-            Span::raw(name).bold(),
+            Span::styled(format!(" {icon} "), icon_style),
+            Span::raw(anim::marquee(name, room, playing, t)).bold(),
         ]),
         title,
     );
+    if song.is_some() {
+        let lines = anim::equalizer(EQ_WIDTH, eq.height, status.state, t);
+        f.render_widget(Paragraph::new(lines), eq);
+    }
     if let Some(s) = song {
         f.render_widget(Line::from(format!("   {}", artist_album(s))).dim(), sub);
     }
