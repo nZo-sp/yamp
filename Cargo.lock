@@ -1675,6 +1675,11 @@ dependencies = [
 [[package]]
 name = "yamp-player"
 version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "thiserror 2.0.21",
+ "yamp-library",
+]
 
 [[package]]
 name = "yamp-proto"

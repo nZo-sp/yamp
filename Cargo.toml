@@ -9,6 +9,7 @@ edition = "2024"
 [workspace.dependencies]
 # Added as crates start using them (cargo warns on unused ones).
 anyhow = "1"
+fastrand = "2"
 audioadapter-buffers = "5"
 cpal = "0.18"
 lofty = "0.25"

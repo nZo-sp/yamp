@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+fastrand.workspace = true
+thiserror.workspace = true
+yamp-library = { path = "../yamp-library" }
 
 [lints]
 workspace = true
