@@ -19,8 +19,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/notice.rs`: `Notice { text, level: Info | Error, until }`, the
   status bar's message; errors expire after `ERROR_TTL` (5 s).
 - `crates/yamp-tui/src/lrc.rs`: `Lrc::parse(text)` (L10: `[mm:ss(.f{1,3})]` stamps, several per
-  line, `[offset:±ms]` with positive = earlier; tag lines and unstamped lines dropped; sorted,
-  stable) and `line_at(position_ms)` (last line whose time has come, `None` before the first).
+  line, `[offset:±ms]` with positive = earlier; gap tags `[+T]`/`[-T]` (`T` = `mm:ss(.f)` or
+  `hh:mm:ss(.f)`) on their own line shift every later line's stamps, adding up (spec 008 S5);
+  tag lines and unstamped lines dropped; sorted, stable) and `line_at(position_ms)` (last line whose time has come, `None` before the first).
 - `crates/yamp-tui/src/editor.rs`: `edit(text, ext)` runs `$VISUAL`/`$EDITOR` (default
   `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
@@ -35,7 +36,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `Store.lyrics` (timed lyrics) and the full layout, the area below the box splits: lyrics
   panel left, queue right (50/50), or stacked (lyrics on top, 33 %) under 80 columns
   (`draw_lyrics`: current line yellow bold in the middle row, `♪` for a blank one, others
-  dim, centred; before the first stamp line 0 sits in the middle, unhighlighted). Compact
+  dim, centred; before the first stamp line 0 sits in the middle, unhighlighted; lyrics with
+  `needs_sync` roll the same way with no line highlighted and ` Lyrics · needs sync ` as
+  the title). Compact
   layout: no lyrics. The full layout's equalizer draws the live spectrum (the fake one when
   the daemon is too old; the compact layout always uses the fake one, it doesn't
   subscribe). With `App.visualizer` (`v`) the area below the box is the big visualizer
@@ -121,11 +124,12 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - Current song's lyrics (L11): `sync_views` requests `library.song` for the current song
   (`Tag::CurrentLyrics(id)`) when `lyrics_loaded_for` ≠ (song, connect count); a
   `song_updated` for the current song resets it. The reply sets `Store.lyrics` only if that
-  song is still current and its lyrics are `lrc` with at least one stamp (else `None`).
+  song is still current and its lyrics are `lrc` with at least one stamp (else `None`);
+  `CurrentLyrics.needs_sync` copies the flag.
   `Store::apply` clears `lyrics` as soon as the current song changes.
 - Lyrics fetch: `F` in the song modal → `Action::FetchLyrics` → `library.fetch_lyrics`
   (`Tag::LyricsFetch`); the reply goes to the status bar (`fetch_message`: "lyrics found
-  (timed|plain)", "no lyrics found", "instrumental", "kept your lyrics"); the modal
+  (timed|timed, needs sync|plain)", "no lyrics found", "instrumental", "kept your lyrics"); the modal
   refreshes from `song_updated` (sent only when the lyrics changed).
 - Lyrics editing: `e` sets a flag; the run loop drops the `EventStream` (so its reader
   thread doesn't steal the editor's keys), turns mouse capture off, calls
@@ -209,7 +213,9 @@ to the current entry when the queue fills, then stays on its index (track change
 move it) and is clamped when the queue shrinks (`QueueView::sync` after every event). Song modal: `Esc` close, `E` metadata form (`Tab`/`↑↓`/`S-Tab` field, `Enter` save,
 `Esc` cancel; a local error keeps the form open), `Enter` enqueue now, `t` add tag, `d`/`Del`
 remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `F` fetch lyrics
-(lrclib.net), `J`/`K` or `PgUp`/`PgDn` scroll lyrics.
+(lrclib.net), `S` mark lyrics synced (only when they need sync: `Action::MarkLyricsSynced` →
+`library.mark_lyrics_synced`, `Tag::LyricsSynced`; else a status-bar note; the footer shows
+`S` only then; the lyrics header adds `· needs sync`), `J`/`K` or `PgUp`/`PgDn` scroll lyrics.
 Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status
 bar, which also shows daemon `error` events.
 

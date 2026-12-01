@@ -97,13 +97,16 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
 ## Lyrics (`lyrics/`, spec 005)
 `Lrclib::new(base_url)` / `Lrclib::default()` (`https://lrclib.net/api`), cloneable;
 `lookup(&LyricsQuery { title, artist, album, duration_ms }) -> Result<LyricsResult>` with
-`LyricsResult = Found { text, synced } | Instrumental | NotFound`. HTTP via `reqwest`
+`LyricsResult = Found { text, synced, needs_sync } | Instrumental | NotFound`. HTTP via `reqwest`
 (rustls, 10 s timeout, `User-Agent: yamp/<version>`).
 - With artist + duration: `GET /get` (`track_name`, `artist_name`, `duration` in whole
   seconds, `album_name` if known). A hit with lyrics or `instrumental` wins; 404 or an empty
   record → `GET /search` (`track_name`, `artist_name` if known).
-- `best_hit`: hits within ±2 s of the song; synced > plain > instrumental, first hit per
-  class. Without an artist (title-only search) a hit must have a matching duration.
+- `best_hit`: hits within ±2 s of the song: synced > plain; then (artist known only) the
+  synced hit with the closest duration, `needs_sync = true` (spec 008); then an
+  instrumental hit within ±2 s. First hit per class. A hit without a duration counts as
+  within range unless the search is title-only. Without an artist (title-only search) a
+  hit must have a matching duration. `/get` hits are never `needs_sync`.
   No artist and no duration → `NotFound` without a request.
 - `Err(Failed("lrclib: …"))` on network errors, timeouts, bad JSON and any non-404 HTTP
   error (incl. 429); callers must not record those as "checked".

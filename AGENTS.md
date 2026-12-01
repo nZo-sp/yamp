@@ -114,7 +114,7 @@ doc is deleted.
 | `docs/specs/006-live-spectrum.md` | Live spectrum: sink tap, FFT bands, `spectrum.subscribe`, TUI equalizer + big visualizer |
 | `docs/specs/007-stop-daemon.md` | `yamp --stop`, attached-TUI quit prompt (default no) |
 | `docs/specs/008-lyrics-sync.md` | Lyrics with mismatched duration: fallback hits, needs-sync flag, `[+T]`/`[-T]` gap tags |
-| `docs/plans/012-lyrics-sync.md` | Active: lyrics sync tasks |
+| `docs/plans/012-lyrics-sync.md` | Active: lyrics sync (fallback hits, needs-sync flag, `library.mark_lyrics_synced`, LRC gap tags, TUI `S`) |
 | `docs/plans/archive/011-stop-daemon.md` | Done: `yamp --stop`, attached-TUI quit prompt `[y/N]`; review notes list known limits |
 | `docs/plans/archive/010-live-spectrum.md` | Done: spectrum analyzer + sink tap, `spectrum.subscribe` per WS connection, TUI live equalizer, big visualizer (`v`, `r`, `◂`/`▸`); review notes list known limits |
 | `docs/plans/archive/009-lyrics-fetch.md` | Done: LRCLIB client, lyrics source/checks, `library.fetch_lyrics`, auto-fetch on play, TUI LRC parser + rolling lyrics panel, song modal `F`; review notes list known limits |

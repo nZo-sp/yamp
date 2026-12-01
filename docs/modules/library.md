@@ -25,7 +25,8 @@ expressions.
   file value). Every read of songs goes through it; writes go to `songs`.
 - `song_tags(song_id, tag)`, PK on both, index on `tag`, cascade on song delete.
 - `lyrics(song_id PK, text, format IN ('plain','lrc'), source IN ('user','lrclib'))`, cascade
-  on song delete. Rows from before migration 3 are `user`.
+  on song delete. Rows from before migration 3 are `user`. `needs_sync` (0/1, migration 4,
+  spec 008): timed lyrics fetched for another duration.
 - `lyrics_checks(song_id PK, checked_at, result IN ('found','not_found','instrumental'))`:
   the song's lyrics were looked up (spec 005); cascade on song delete. Deleting the lyrics
   keeps the check. Moves keep both (same song id).
@@ -45,9 +46,11 @@ expressions.
   trims and rejects an empty title or a year outside 0..=9999 (`Error::InvalidEdit`).
 - `write_meta(path, &MetaEdit) -> FileState`: sets/removes fields in the file's primary tag
   (created if absent; other fields and tags kept). Failure → `Error::Meta`.
-- Lyrics: `lyrics(id)`, `set_lyrics(id, text, format, source)`; blank text deletes.
+- Lyrics: `lyrics(id)`, `set_lyrics(id, text, format, source)` (writes `needs_sync = 0`),
+  `set_lyrics_flagged(…, needs_sync)`; blank text deletes. `mark_lyrics_synced(id) -> bool`
+  (was set) clears the flag, keeps text/source; `Error::NoLyrics` when there are none.
   `lyrics_check(id) -> Option<LyricsCheck>`, `set_lyrics_check(id, check)` (replaces, stamps now).
-- Types: `Song` (effective metadata incl. `year`, `genre`), `NewSong`, `SongId`, `Lyrics` (`text`, `format`, `source`), `LyricsFormat`, `LyricsSource`, `LyricsCheck` (each `as_str`/`parse`), `SongQuery`,
+- Types: `Song` (effective metadata incl. `year`, `genre`), `NewSong`, `SongId`, `Lyrics` (`text`, `format`, `source`, `needs_sync`), `LyricsFormat`, `LyricsSource`, `LyricsCheck` (each `as_str`/`parse`), `SongQuery`,
   `ScanReport` (`changed()`), `TagExpr` (`parse`/`FromStr`, `clauses()`, `Display`).
 - `normalize_tag(&str)`: trim + lowercase; rejects empty, `,` and `|`.
 - Playback queries: `matching_ids(&TagExpr)`, `all_playable_ids()`; both skip missing songs

@@ -107,7 +107,7 @@ times). Two popups open over any view:
   first, then played), `a`/`A` add it at the end / next, `d` only downloads, `i` shows the
   song. A remote hit marked `✓` is already in the library.
 - **Song** (`i` on a queue entry, library row, finished download or search hit): tags,
-  lyrics (`e` opens them in `$VISUAL` / `$EDITOR`, `F` fetches them from lrclib.net) and
+  lyrics (`e` opens them in `$VISUAL` / `$EDITOR`, `F` fetches them from lrclib.net, `S` marks them synced) and
   `E` to edit title, artist, album, year and genre (written to the file's tags when
   possible).
 
@@ -132,7 +132,21 @@ curl -s -X POST localhost:7373/library/songs/1/lyrics/fetch          # look up n
 curl -s -X PUT localhost:7373/settings -d '{"lyrics_auto_fetch": false}'
 ```
 `fetch` answers `{"result": "found"|"not_found"|"instrumental"|"kept", "detail": …}`; it
-ignores the earlier check and the setting. **Privacy:** each lookup sends the song's title,
+ignores the earlier check and the setting.
+
+**Lyrics for a different version** (e.g. a video with an intro): when no hit matches the
+song's duration, the closest timed lyrics are stored with `"needs_sync": true`. The TUI
+rolls them without highlighting a line until you fix them. Fix the timing in `$EDITOR`
+(`e` in the song popup) with gap lines: `[+00:05.00]` on its own line shifts every later
+line 5 s later, `[-00:02.00]` 2 s earlier, and they add up (`[+hh:mm:ss.xx]` works too).
+Saving clears the flag (the lyrics become yours). If the timing was fine after all, `S`
+in the song popup (or `POST /library/songs/{id}/lyrics/synced`) clears it.
+```
+[+00:05.00]
+[00:12.00]first line     ← plays at 0:17
+[-00:02.00]
+[01:00.00]bridge         ← plays at 1:03
+``` **Privacy:** each lookup sends the song's title,
 artist, album and duration to lrclib.net. Turn `lyrics_auto_fetch` off (or set
 `[lyrics] auto_fetch = false` in the config) to send nothing unless you ask.
 
