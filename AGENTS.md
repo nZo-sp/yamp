@@ -1,0 +1,114 @@
+# AGENTS.md
+
+Rules for any agent working in this repo. Read this file first, then read only the docs
+the index below points you to for your current task.
+
+## Workflow: interview → spec → plan → task → review
+
+1. **Interview**: ask the user about anything unclear before designing. Ask about decisions
+   that change the architecture or behavior. Don't ask about things you can check in the
+   code or settle with a sensible default.
+2. **Spec**: write `docs/specs/NNN-slug.md`. It covers *what* and *why*: goals, decisions,
+   API and behavior, risks, out of scope. It must not change once a plan based on it is
+   active, unless the user agrees.
+3. **Plan**: write `docs/plans/NNN-slug.md`. It covers *how*: the files and modules touched
+   and an ordered checklist of tasks. Each task must be small enough to do and verify on its
+   own, and is tagged with an effort size (see *Session budget*).
+4. **Task**: do the tasks one at a time, in order. Tick each one off in the plan as soon as
+   it is done and verified (tests or run), then commit (see *Git* below) before starting
+   the next task. If reality differs from the plan, update the plan first, then the code.
+5. **Review**: when all tasks are done, review the diff against the spec and plan
+   (correctness, gaps, leftovers). Update the module docs and the index, then set the plan's
+   status to `done` and commit.
+
+### Session budget
+Every task in a plan carries an effort size: `S` = 1, `M` = 2, `L` = 4, `XL` = 8 points.
+- In one session, keep going to the next task without asking only while the combined size of
+  the tasks done in this session stays within one `XL` (8 points). Never chain two `XL` tasks.
+- When the next task would go past the budget, stop after committing the current one and
+  report to the user. They decide whether to continue.
+- If a task turns out bigger than its size, re-size it in the plan; the budget counts the new size.
+
+### Git
+The repo uses a **local** git repository only: no remote, never push.
+- Commit once per finished task, after it is verified and ticked off in the plan. The
+  commit includes the code, the plan tick and any doc updates for that task.
+- Never commit half-done or failing work. If a task can't be finished, stop and tell the
+  user instead of committing.
+- Message format: `<plan NNN> task N: <short summary>`, e.g. `002 task 3: add deck mixer`.
+  Use `<plan NNN> review: ...` for the review commit, and a plain short summary for small
+  requests that skipped the plan.
+- Before starting a task, check that `git status` is clean. If it isn't, ask the user
+  what to do with the leftover changes.
+- The review step can use `git diff <first-task-commit>^..HEAD` to see the plan's full diff.
+- Don't rewrite history (no amend, rebase or reset of existing commits) unless the user
+  asks.
+
+### Skipping
+A request may skip interview, spec and plan when it is small. Small means:
+- a bug fix, tweak or refactor confined to one area,
+- no new public behavior, API endpoint or dependency,
+- no design decision the user would want to weigh in on.
+
+Small requests still need a **task** and a **review**, and must update the module docs if
+they change how a module works. When in doubt, ask the user.
+
+### Splitting
+If a spec covers several independent subsystems, or a plan grows past about 10 tasks or
+spans unrelated modules, split it into several plans (`NNN-slug-part1.md`, `...-part2.md`,
+or separately named plans). Each plan links back to its spec and lists the plans it depends
+on. A very large spec can be split into several specs in the same way.
+
+### One active plan
+- Only **one** plan may have `status: active` at any time. It is the one recorded in
+  *Current state* below.
+- Finish it (`done`) or park it (`paused`, with a note saying why) before activating
+  another.
+- New ideas that come up mid-plan go into a new plan with `status: draft`, not into the
+  active one.
+
+### Plan file format
+```markdown
+---
+status: draft | active | paused | done
+spec: docs/specs/NNN-slug.md
+depends_on: [docs/plans/...]
+---
+# Plan NNN: <title>
+## Scope
+## Files / modules touched
+## Tasks
+- [ ] 1. [M] ...
+- [ ] 2. [S] ...
+## Review notes
+```
+
+## Documentation folder
+`docs/` is the map of the codebase. Use it so you can work on one section of the code
+without reading everything.
+
+- `docs/specs/`: specs (what and why).
+- `docs/plans/`: plans and task checklists (how), with their status. Finished (`done`)
+  plans move to `docs/plans/archive/`; their `depends_on` links point there.
+- `docs/modules/<module>.md`: one file per code area. It records the module's purpose,
+  main files, public interfaces, data flow, invariants and gotchas. Create it when the
+  module is first created, and update it whenever a change alters any of those things.
+
+Keep docs short and factual. Describe what the code *is*, not its history; git keeps the
+history.
+
+## Current state
+Active plan: `docs/plans/001-daemon-core.md` (spec 001 approved). Next task: 001 task 1.
+Plans 002–004 are `draft`.
+
+## Docs index: what to read and when
+Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
+doc is deleted.
+
+| Doc | Read when |
+|---|---|
+| `docs/specs/001-yamp-v1.md` | Any work on v1: architecture, decisions, API, queue behavior |
+| `docs/plans/001-daemon-core.md` | Workspace, config, library/DB/scanner, audio engine, queue, player actor |
+| `docs/plans/002-daemon-api.md` | Proto types, dispatcher, HTTP/WS server, agent index, settings |
+| `docs/plans/003-provider-ytdlp.md` | Provider trait/manager, yt-dlp search/download |
+| `docs/plans/004-tui.md` | TUI client |
