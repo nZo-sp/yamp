@@ -47,6 +47,8 @@ fn main() -> Result<()> {
     let args = Args::parse(std::env::args().skip(1))?;
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        // No color codes in the journal (systemd) or in redirected logs.
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .init();
 
     let paths = Paths::from_env()?;

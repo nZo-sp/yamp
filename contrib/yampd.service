@@ -1,0 +1,20 @@
+# systemd user unit for yampd.
+# Install: cargo install --path crates/yampd
+#          cp contrib/yampd.service ~/.config/systemd/user/
+#          systemctl --user daemon-reload && systemctl --user enable --now yampd
+[Unit]
+Description=yamp music player daemon
+Documentation=http://127.0.0.1:7373/
+# Start after the sound server when there is one (harmless if absent).
+After=pipewire.service pipewire-pulse.service pulseaudio.service
+
+[Service]
+Type=simple
+ExecStart=%h/.cargo/bin/yampd
+# SIGTERM stops playback and saves the volume.
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

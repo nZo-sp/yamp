@@ -24,3 +24,40 @@ Scope simple and lightweight audio player (modular)
 
 # Expansion (not in plan for the current work)
 - architecture needs to take in account that in future we can add expansions like, sound effect and tuining, so we should think to a some kind of sound pipeline where we can attach "nodes" affecting the sound and pass to the next node, the last node is the output
+# Usage
+
+## Run the daemon
+```sh
+cargo run --release -p yampd          # or: cargo install --path crates/yampd && yampd
+```
+- Listens on `http://127.0.0.1:7373` (localhost only, no auth).
+- Config: `~/.config/yamp/config.toml` (written with defaults on first run): `library_path`
+  (default `~/Music`), `port`, `volume`, `[providers.ytdlp] subdir`. The DB is at
+  `~/.local/share/yamp/library.db`. The library is scanned at startup.
+- Logs: `RUST_LOG=debug yampd` for more detail.
+
+As a systemd user service:
+```sh
+cargo install --path crates/yampd
+cp contrib/yampd.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now yampd
+journalctl --user -u yampd -f
+```
+
+## Control it
+`curl localhost:7373/` prints the full command list (also at `/llms.txt`; OpenAPI at
+`/openapi.json`). Examples:
+```sh
+curl -s -X POST localhost:7373/player/play                          # whole library, shuffled
+curl -s -X POST localhost:7373/player/play -d '{"tags": "rock|metal,live"}'
+curl -s -X POST localhost:7373/player/next
+curl -s -X POST localhost:7373/queue -d '{"tags": "chill", "position": "next"}'
+curl -s -X POST localhost:7373/player/volume -d '{"volume": 40}'
+curl -s 'localhost:7373/library/songs?q=love&limit=10'
+curl -s -X POST localhost:7373/library/songs/1/tags/rock
+curl -s localhost:7373/status
+```
+Tag expressions: `,` = AND, `|` = OR (binds tighter): `rock|metal,live` = (rock OR metal) AND live.
+
+Realtime clients connect to `ws://127.0.0.1:7373/ws` (see the index for the protocol).

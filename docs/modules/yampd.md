@@ -5,7 +5,7 @@ The `yampd` binary: loads the config, sets up logging, hosts the services and th
 dispatcher that every API call goes through.
 
 ## Main files
-- `crates/yampd/src/main.rs`: args, tracing setup (`RUST_LOG`, default `info`),
+- `crates/yampd/src/main.rs`: args, tracing setup (`RUST_LOG`, default `info`; ANSI only on a TTY),
   current-thread tokio runtime, `run()`, graceful shutdown on SIGINT/SIGTERM.
 - `crates/yampd/src/config.rs`: `Paths` (XDG resolution) and `Config` (TOML).
 - `crates/yampd/src/settings.rs`: `SettingsStore` (live config, `settings.set`, saving).
@@ -53,6 +53,12 @@ subdir: relative, no `..`; volume ≤ 100), saves the file atomically, then appl
 change goes to the player; a `library_path` change sends `SetLibraryRoot` and starts a
 background rescan (the reply doesn't wait for it). `player.volume` only updates the in-memory
 config (`note_volume`); it is saved by the next `settings.set` or by `flush` at shutdown.
+
+## Running as a service
+`contrib/yampd.service` is a systemd **user** unit (`ExecStart=%h/.cargo/bin/yampd`,
+`Restart=on-failure`, ordered after PipeWire/PulseAudio). SIGTERM is the normal stop path.
+Logs go to stdout; color codes are only used when stdout is a terminal, so the journal stays
+clean.
 
 ## Config
 File: `$XDG_CONFIG_HOME/yamp/config.toml` (fallback `~/.config`; relative XDG values are
