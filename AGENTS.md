@@ -98,7 +98,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active plan: `docs/plans/013-mouse-lists-finder.md` (spec 009). Plans 001–012 are `done` (archived).
+Active plan: none. Plans 001–013 are `done` (archived).
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -115,7 +115,7 @@ doc is deleted.
 | `docs/specs/007-stop-daemon.md` | `yamp --stop`, attached-TUI quit prompt (default no) |
 | `docs/specs/008-lyrics-sync.md` | Lyrics with mismatched duration: fallback hits, needs-sync flag, `[+T]`/`[-T]` gap tags |
 | `docs/specs/009-mouse-lists-finder.md` | Mouse on lists (click/double-click/wheel, popups), `Ctrl-P` fuzzy finder (nucleo) |
-| `docs/plans/013-mouse-lists-finder.md` | Active: mouse on lists + fuzzy finder tasks |
+| `docs/plans/archive/013-mouse-lists-finder.md` | Done: mouse on lists (row hits, popup layers, double-click, wheel), `nucleo` fuzzy finder (`Ctrl-P`); review notes list known limits |
 | `docs/plans/archive/012-lyrics-sync.md` | Done: lyrics sync (fallback hits, needs-sync flag, `library.mark_lyrics_synced`, LRC gap tags, TUI `S`); review notes list known limits |
 | `docs/plans/archive/011-stop-daemon.md` | Done: `yamp --stop`, attached-TUI quit prompt `[y/N]`; review notes list known limits |
 | `docs/plans/archive/010-live-spectrum.md` | Done: spectrum analyzer + sink tap, `spectrum.subscribe` per WS connection, TUI live equalizer, big visualizer (`v`, `r`, `◂`/`▸`); review notes list known limits |
