@@ -5,6 +5,7 @@ mod help;
 mod input;
 pub mod library;
 pub mod logs;
+pub mod meta_form;
 pub mod now_playing;
 pub mod quit;
 pub mod song;
@@ -35,6 +36,10 @@ pub enum Action {
     Open(SongId),
     /// Edit the song view's lyrics in `$EDITOR`.
     EditLyrics,
+    /// Send `library.update_song`; the reply says whether the file was written.
+    EditSong(Method),
+    /// Show a message in the status bar.
+    Notice(Level, String),
 }
 
 pub fn draw(f: &mut Frame, app: &App) {

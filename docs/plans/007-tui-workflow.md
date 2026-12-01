@@ -70,7 +70,7 @@ Design choices made here (spec left them to the plan, or settled with the user):
   playing, Library, Download, Logs. `i` from library row, queue entry, finished download;
   `Esc` closes. Existing keys (tags, lyrics editor, enqueue) keep working inside it; modal
   key routing and drawing; shows year/genre. Tests: open/close from each view, routing.
-- [ ] 5. [M] Song metadata form (T4, M4): `E` opens the inline form; sends only changed
+- [x] 5. [M] Song metadata form (T4, M4): `E` opens the inline form; sends only changed
   fields; empty title rejected locally; `file_written: false` warning to status + log; the
   modal refreshes on `song_updated`. Tests: changed-fields diff, year parsing, warning.
 - [ ] 6. [L] Search modal (T5): `/` from any view (Library filter → `f`); one field; on

@@ -21,7 +21,10 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `QueueView` cursor reversed; both combine on one row);
   `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
-  prompt, lyrics format choice);
+  prompt, lyrics format choice, metadata form);
+  `meta_form.rs`: `MetaForm` (title/artist/album/year/genre fields; submit → the
+  `library.update_song` with only the changed, trimmed fields, `""`/year `0` clears;
+  empty title and years outside 1-9999 are rejected locally);
   `download.rs`: `Downloads` (provider picker, search results, job list; `on_key(key,
   &Store)` → `Action`);
   `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, scroll state);
@@ -71,6 +74,12 @@ the tail; `↑`/`k`/`g` scroll (stopping at the first full screen, which needs t
 of the last draw, kept in a `Cell`), and scrolling back to the last entry follows again.
 While scrolled, dropping the oldest entry keeps the view on the same entries.
 
+## Metadata edit
+`Action::EditSong` sends `library.update_song` with `Tag::SongEdit`. The reply goes to the
+status bar as info (`saved "…"`, or `… in the library only (file not written: <warning>)`
+when `file_written` is false) and so to the log; an error reply is an error notice. The
+modal shows the new values once the `song_updated` event triggers a refetch.
+
 ## Modals
 `App.modals` is a stack (topmost last) of `Modal`s drawn over the view (`views::popup`:
 a bordered box with a 2/1-cell margin). The song modal's state is `App.song` (one at a
@@ -116,7 +125,8 @@ Now playing (queue cursor): `↑↓`/`jk`/`g`/`G` move, `Enter` jump (`player.ju
 `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
 `queue_changed` event confirms), `i` opens the selected entry's song (modal). The cursor is set
 to the current entry when the queue fills, then stays on its index (track changes don't
-move it) and is clamped when the queue shrinks (`QueueView::sync` after every event). Song modal: `Esc` close, `Enter` enqueue now, `t` add tag, `d`/`Del`
+move it) and is clamped when the queue shrinks (`QueueView::sync` after every event). Song modal: `Esc` close, `E` metadata form (`Tab`/`↑↓`/`S-Tab` field, `Enter` save,
+`Esc` cancel; a local error keeps the form open), `Enter` enqueue now, `t` add tag, `d`/`Del`
 remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `J`/`K` or `PgUp`/`PgDn`
 scroll lyrics.
 Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status
@@ -127,14 +137,14 @@ Left: connection state, then the quit prompt or the current `Notice` (`App::info
 `App::error`; a newer one replaces the older). Errors are red and expire after 5 s through
 a `select!` branch that sleeps until `notice.until` (no timer while no error is shown);
 info stays until replaced, and a new command clears it. Right: key hints for
-`App::hint_context()` (a focused prompt → `Prompts`, else the top modal's section, else
+`App::hint_context()` (the song form → `Song form`, a focused prompt → `Prompts`, else the top modal's section, else
 the view's title), built by
 `help::hints` from the `KEYMAP` entries with a hint label, then `? help`; whole entries
 are dropped from the right when the message leaves too little room.
 
 ## Invariants / gotchas
 - The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` (which also
-  feeds the status bar hints) and this doc. Change them together. Every `View::title` (and modal: `Song`)
+  feeds the status bar hints) and this doc. Change them together. Every `View::title` (and `Song`, `Song form`)
   must name a `KEYMAP` section (tested).
 - Volume and seek update `Store` optimistically before the request, so repeated keys add
   up; the daemon's event then confirms or corrects the value.

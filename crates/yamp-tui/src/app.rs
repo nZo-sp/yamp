@@ -69,6 +69,8 @@ pub enum Tag {
     DaemonInfo,
     /// `daemon.shutdown` from the quit prompt.
     Shutdown,
+    /// `library.update_song` from the song modal's form.
+    SongEdit,
 }
 
 const VOLUME_STEP: u8 = 5;
@@ -279,6 +281,15 @@ impl App {
                 self.edit_lyrics = true;
                 false
             }
+            Action::EditSong(m) => {
+                self.clear_info();
+                self.client.request(m, Tag::SongEdit);
+                true
+            }
+            Action::Notice(level, text) => {
+                self.notify(level, text);
+                true
+            }
         }
     }
 
@@ -324,7 +335,9 @@ impl App {
 
     /// The `KEYMAP` section whose hints the status bar shows.
     pub fn hint_context(&self) -> &'static str {
-        if self.has_focus() {
+        if self.modals.last() == Some(&Modal::Song) && self.song.form.is_some() {
+            "Song form"
+        } else if self.has_focus() {
             "Prompts"
         } else {
             match self.modals.last() {
@@ -680,6 +693,16 @@ impl App {
             }
             // Quit whether it worked or not; there is nothing else to do.
             Tag::Shutdown => self.quit = true,
+            // The modal refreshes from the `song_updated` event.
+            Tag::SongEdit => match reply.and_then(parse::<yamp_proto::SongEdit>) {
+                Ok(e) if e.file_written => self.info(format!("saved \"{}\"", e.song.title)),
+                Ok(e) => self.info(format!(
+                    "saved \"{}\" in the library only (file not written: {})",
+                    e.song.title,
+                    e.warning.as_deref().unwrap_or("unknown reason")
+                )),
+                Err(e) => self.error(format!("edit: {}", e.message)),
+            },
             Tag::LibraryPage(_) | Tag::SongDetail(_) | Tag::Search(_) => {}
         }
     }
@@ -973,5 +996,53 @@ mod tests {
         let buf = t.backend().buffer();
         let row: String = (0..60).map(|x| buf[(x, 2)].symbol()).collect();
         assert!(row.contains("Song (Esc closes)"), "{row}");
+    }
+
+    #[tokio::test]
+    async fn metadata_form_in_the_song_modal() {
+        let (mut app, _rx) = owning_app();
+        app.open_song(1);
+        app.song.set_detail(detail(1));
+        app.on_key(key(KeyCode::Char('E')));
+        assert_eq!(app.hint_context(), "Song form");
+        // Every key goes to the form; Esc closes the form, not the modal.
+        app.on_key(key(KeyCode::Char('q')));
+        assert!(!app.quit);
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.song.form.is_none());
+        assert_eq!(app.modals.len(), 1);
+
+        // An empty title is rejected locally and the form stays open.
+        app.on_key(key(KeyCode::Char('E')));
+        app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        app.on_key(key(KeyCode::Enter));
+        assert!(app.song.form.is_some());
+        assert_eq!(
+            app.notice.as_ref().map(|n| (n.level, n.text.as_str())),
+            Some((Level::Error, "the title can't be empty"))
+        );
+        app.on_key(key(KeyCode::Char('X')));
+        app.on_key(key(KeyCode::Enter));
+        assert!(app.song.form.is_none());
+
+        // The file couldn't be written: an info warning, also logged.
+        let edit = yamp_proto::SongEdit {
+            song: song(1),
+            file_written: false,
+            warning: Some("read-only file".into()),
+        };
+        app.on_reply(Tag::SongEdit, Ok(serde_json::to_value(edit).unwrap()));
+        let text = "saved \"song 1\" in the library only (file not written: read-only file)";
+        assert_eq!(
+            app.notice.as_ref().map(|n| (n.level, n.text.as_str())),
+            Some((Level::Info, text))
+        );
+        assert_eq!(app.logs.texts().last(), Some(&text));
+
+        // `song_updated` for the open song refetches it.
+        app.song.loaded_for = Some((app.store.library_rev, app.connects));
+        app.on_client(ClientMsg::Event(Event::SongUpdated(song(1))));
+        assert!(app.sync_views());
+        assert!(app.song.loading);
     }
 }

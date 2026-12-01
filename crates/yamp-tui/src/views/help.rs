@@ -71,8 +71,25 @@ pub const KEYMAP: &[Section] = &[
             ("↑↓ jk", "select tag", None),
             ("t  d", "add / remove tag", Some("tag +/-")),
             ("e", "edit lyrics in $EDITOR", Some("lyrics")),
+            (
+                "E",
+                "edit title / artist / album / year / genre",
+                Some("edit"),
+            ),
             ("J K  PgUp PgDn", "scroll lyrics", None),
             ("Esc", "close", Some("close")),
+        ],
+    ),
+    (
+        "Song form",
+        &[
+            ("Tab ↑↓  S-Tab", "next / previous field", Some("field")),
+            (
+                "⏎  Esc",
+                "save / cancel (empty clears a field)",
+                Some("save/cancel"),
+            ),
+            ("C-u  C-w", "clear / delete word", None),
         ],
     ),
     (
@@ -205,7 +222,7 @@ mod tests {
 
     #[test]
     fn every_view_has_hints_that_fit() {
-        let modals = ["Song"];
+        let modals = ["Song", "Song form"];
         for title in crate::app::View::ALL
             .iter()
             .map(|v| v.title())

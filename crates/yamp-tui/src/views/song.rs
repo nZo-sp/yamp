@@ -9,7 +9,9 @@ use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph, Wrap};
 use yamp_proto::{EnqueuePosition, LyricsFormat, Method, SongDetail, SongId};
 
 use super::input::{Prompt, PromptKey};
+use super::meta_form::{FormKey, MetaForm};
 use super::{Action, fmt_ms};
+use crate::notice::Level;
 
 /// Edited lyrics waiting for the plain/lrc choice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +31,8 @@ pub struct SongView {
     pub scroll: u16,
     pub prompt: Option<Prompt<()>>,
     pub pending: Option<PendingLyrics>,
+    /// The metadata form (`E`), drawn over the tags and lyrics.
+    pub form: Option<MetaForm>,
     pub generation: u64,
     pub loading: bool,
     /// What `detail` was fetched for (library revision, connect count); `None` forces a
@@ -56,7 +60,7 @@ impl SongView {
     }
 
     pub fn has_focus(&self) -> bool {
-        self.prompt.is_some() || self.pending.is_some()
+        self.prompt.is_some() || self.pending.is_some() || self.form.is_some()
     }
 
     /// The lyrics to put in the editor, and the file extension to use.
@@ -115,6 +119,24 @@ impl SongView {
                 format,
             });
         }
+        if let Some(form) = &mut self.form {
+            return match form.on_key(key) {
+                FormKey::Editing => Action::Redraw,
+                FormKey::Cancel => {
+                    self.form = None;
+                    Action::Redraw
+                }
+                // Stay in the form so the user can fix it.
+                FormKey::Submit(Err(e)) => Action::Notice(Level::Error, e),
+                FormKey::Submit(Ok(method)) => {
+                    self.form = None;
+                    match method {
+                        Some(m) => Action::EditSong(m),
+                        None => Action::Notice(Level::Info, "no changes".into()),
+                    }
+                }
+            };
+        }
         if let Some(prompt) = &mut self.prompt {
             return match prompt.on_key(key) {
                 PromptKey::Editing => Action::Redraw,
@@ -158,6 +180,7 @@ impl SongView {
                 });
             }
             KeyCode::Char('e') => return Action::EditLyrics,
+            KeyCode::Char('E') => self.form = Some(MetaForm::new(&detail.song)),
             KeyCode::Enter => {
                 return Action::Command(Method::QueueAdd {
                     songs: Some(vec![id]),
@@ -212,6 +235,14 @@ impl SongView {
         ];
         f.render_widget(Paragraph::new(head_lines), head);
 
+        if let Some(form) = &self.form {
+            form.draw(f, body);
+            f.render_widget(
+                Line::from(" Tab ↑↓ field · ⏎ save · esc cancel · empty clears").dim(),
+                footer,
+            );
+            return;
+        }
         let [tags_area, lyrics_area] =
             Layout::horizontal([Constraint::Length(28), Constraint::Min(0)]).areas(body);
         let tag_block = Block::bordered().title(format!(" Tags ({}) ", s.tags.len()));
@@ -270,7 +301,7 @@ impl SongView {
             f.render_widget(
                 Line::from(
                     " ⏎ play now · t add tag · d remove tag · ↑↓ select tag · \
-                     e edit lyrics · J/K scroll lyrics · esc close",
+                     e edit lyrics · E edit metadata · J/K scroll lyrics · esc close",
                 )
                 .dim(),
                 footer,
