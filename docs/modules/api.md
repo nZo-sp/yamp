@@ -14,7 +14,10 @@ The single localhost HTTP server (D1, D7, D8): REST routes and the `/ws` WebSock
 - `crates/yampd/src/http/guard.rs`: `local_only` middleware.
 - `crates/yampd/src/http/errors.rs`: `HttpError` (`ApiError` → status + `ErrorBody`).
 - Tests: `http/tests.rs` (`tower::ServiceExt::oneshot` per route, guard), `http/ws_tests.rs`
-  (real server on an ephemeral port + `tokio-tungstenite`), fixture in `src/testutil.rs`.
+  (real server on an ephemeral port + `tokio-tungstenite`), `src/e2e_tests.rs` (HTTP over a
+  raw `TcpStream` driving the spec's command sequence while a WS client checks events; its
+  `Events` helper buffers unmatched events, since event order between kinds isn't fixed).
+  Fixture in `src/testutil.rs`.
 
 ## Request flow
 `ROUTES` entry → one generic handler: params = JSON body object, then query, then path

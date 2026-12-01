@@ -2,6 +2,8 @@
 
 mod config;
 mod dispatch;
+#[cfg(test)]
+mod e2e_tests;
 mod http;
 mod settings;
 #[cfg(test)]
