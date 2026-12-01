@@ -371,6 +371,27 @@ async fn provider_and_download_routes() {
     }
     assert_eq!(jobs[0]["state"], "done", "{jobs}");
     assert_eq!(jobs[0]["path"], "downloads/hit0.wav");
+
+    // Done job reused, its song enqueued at once.
+    let job = a
+        .ok(
+            "POST",
+            "/downloads",
+            json!({"provider": "fake", "id": "hit0", "enqueue": "end"}),
+        )
+        .await;
+    assert_eq!(job["state"], "done");
+    let q = a.ok("GET", "/queue", Value::Null).await;
+    assert_eq!(q["songs"][0]["path"], "downloads/hit0.wav");
+    assert_eq!(
+        a.err(
+            "POST",
+            "/downloads",
+            json!({"provider": "fake", "id": "x", "enqueue": "later"})
+        )
+        .await,
+        e(400, "invalid_params")
+    );
 }
 
 #[tokio::test]

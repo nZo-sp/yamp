@@ -53,6 +53,11 @@ manager at `Config::downloads_dir()`.
   (logged at `warn`). Returns `SongEdit`; emits `song_updated`.
 - `providers.list` → `[ProviderInfo]`; `providers.search` (limit default 10) →
   `[RemoteTrack]`; `downloads.list` → `[DownloadJob]`; `downloads.add` → the `DownloadJob`.
+  With `enqueue` (M6): a reused `Done` job's song is enqueued at once (rescan first if it
+  isn't in the library; still missing → `internal`); otherwise `job id → position` goes
+  into `pending_enqueue` (last call wins). The download bridge removes the entry on
+  `Failed`, or on `Finished` after the rescan and song lookup, sending `Enqueue` before it
+  emits `download_finished` (lookup miss or enqueue error → warning only).
   Provider errors: unknown → `not_found`, unavailable/shut down → `unavailable`, failed →
   `provider_failed` (502).
 - `player.seek` reports the clamped target as position (the engine seeks asynchronously).

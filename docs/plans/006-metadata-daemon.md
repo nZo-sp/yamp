@@ -76,7 +76,7 @@ Design choices made here (spec left them to the plan):
   `ProviderManager::download` returns an existing `done` job whose file still exists.
   Tests: manager dedup (file present / deleted), dispatcher finished flow with a fake
   provider.
-- [ ] 9. [S] Auto-enqueue (M6): `downloads.add` optional `enqueue` (`now|next|end`);
+- [x] 9. [S] Auto-enqueue (M6): `downloads.add` optional `enqueue` (`now|next|end`);
   dispatcher remembers it per job and sends `Enqueue` after the song is known; a dedup hit
   on a done job enqueues at once; a failed job drops it. Tests: dispatcher, route example.
 - [ ] 10. [S] Docs + manual check: module docs, README "Downloads", `AGENTS.md`; run the

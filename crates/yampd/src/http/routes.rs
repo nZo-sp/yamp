@@ -508,7 +508,14 @@ pub static ROUTES: &[Route] = &[
         params: &[
             p("provider", In::Body, Ty::Str, true, "Provider name."),
             p("id", In::Body, Ty::Str, true, "Track id from a search."),
+            p(
+                "enqueue",
+                In::Body,
+                Ty::Str,
+                false,
+                "`now`, `next` or `end`: add the song to the queue there once downloaded.",
+            ),
         ],
-        example: Some(r#"{"provider": "ytdlp", "id": "dQw4w9WgXcQ"}"#),
+        example: Some(r#"{"provider": "ytdlp", "id": "dQw4w9WgXcQ", "enqueue": "next"}"#),
     },
 ];

@@ -125,6 +125,7 @@ fn all_methods() -> Vec<Method> {
         Method::DownloadAdd {
             provider: "ytdlp".into(),
             id: "abc".into(),
+            enqueue: Some(EnqueuePosition::Next),
         },
         Method::DaemonInfo {},
         Method::DaemonShutdown {},

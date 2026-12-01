@@ -10,7 +10,7 @@ use tokio::sync::broadcast;
 use yamp_library::{Library, LibraryHandle, MetaEdit, SongId, SongQuery, TagExpr};
 use yamp_player::{Command, PlayerError, PlayerHandle, PlayerState, QueueError, Source};
 use yamp_proto::{self as proto, ApiError, ErrorCode, Method};
-use yamp_provider::ProviderManager;
+use yamp_provider::{JobId, ProviderManager};
 
 use crate::settings::{SettingsPatch, SettingsStore};
 
@@ -39,6 +39,9 @@ struct Inner {
     scan_lock: tokio::sync::Mutex<()>,
     /// Fired by `daemon.shutdown` (see [`Dispatcher::shutdown_requested`]).
     shutdown: tokio::sync::Notify,
+    /// `downloads.add` `enqueue` positions of unfinished jobs (M6); the download bridge
+    /// takes them.
+    pending_enqueue: std::sync::Mutex<std::collections::HashMap<JobId, proto::EnqueuePosition>>,
 }
 
 /// What subscribers receive.
@@ -75,6 +78,7 @@ impl Dispatcher {
             events,
             scan_lock: tokio::sync::Mutex::new(()),
             shutdown: tokio::sync::Notify::new(),
+            pending_enqueue: Default::default(),
         }));
         tokio::spawn(download_bridge(downloads, Arc::downgrade(&this.0)));
         this
@@ -155,11 +159,7 @@ impl Dispatcher {
                         ));
                     }
                 };
-                let position = match position {
-                    proto::EnqueuePosition::Next => yamp_player::EnqueuePosition::Next,
-                    proto::EnqueuePosition::End => yamp_player::EnqueuePosition::End,
-                    proto::EnqueuePosition::Now => yamp_player::EnqueuePosition::Now,
-                };
+                let position = player_position(position);
                 self.send(Command::Enqueue { source, position }).await?;
                 json(self.queue().await?)
             }
@@ -308,7 +308,11 @@ impl Dispatcher {
                     .collect();
                 json(jobs)
             }
-            Method::DownloadAdd { provider, id } => {
+            Method::DownloadAdd {
+                provider,
+                id,
+                enqueue,
+            } => {
                 if id.trim().is_empty() {
                     return Err(ApiError::invalid_params("empty track id"));
                 }
@@ -317,6 +321,25 @@ impl Dispatcher {
                     .providers
                     .download(&provider, &id)
                     .map_err(provider_err)?;
+                if let Some(pos) = enqueue {
+                    if job.state == yamp_provider::JobState::Done {
+                        // Reused done job: its song is (normally) in the library already.
+                        let dto = self.job_dto(job.clone());
+                        let song = match self.download_song(&dto).await {
+                            Some(s) => Some(s),
+                            None => {
+                                self.rescan().await?;
+                                self.download_song(&dto).await
+                            }
+                        };
+                        let song = song.ok_or_else(|| {
+                            ApiError::internal("downloaded file is not in the library")
+                        })?;
+                        self.enqueue_download(song.id, pos).await?;
+                    } else {
+                        self.pending().insert(job.id, pos);
+                    }
+                }
                 json(self.job_dto(job))
             }
             Method::DaemonInfo {} => json(proto::DaemonInfo {
@@ -393,6 +416,37 @@ impl Dispatcher {
     }
 
     /// Checks that every id is a known, non-missing song.
+    fn pending(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<JobId, proto::EnqueuePosition>> {
+        self.0
+            .pending_enqueue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The library song of a finished download job (`None` if not there or on error).
+    async fn download_song(&self, job: &proto::DownloadJob) -> Option<proto::Song> {
+        let rel = job.path.clone()?;
+        self.lib(move |lib| match lib.song_by_path(&rel)? {
+            Some(s) => song_dto(lib, s).map(Some),
+            None => Ok(None),
+        })
+        .await
+        .unwrap_or_else(|e| {
+            tracing::error!("song lookup after download: {e:?}");
+            None
+        })
+    }
+
+    async fn enqueue_download(&self, id: i64, pos: proto::EnqueuePosition) -> ApiResult<()> {
+        self.send(Command::Enqueue {
+            source: Source::Songs(vec![SongId(id)]),
+            position: player_position(pos),
+        })
+        .await
+    }
+
     async fn playable(&self, ids: Vec<i64>) -> ApiResult<Vec<SongId>> {
         let missing = self
             .lib({
@@ -623,7 +677,10 @@ async fn download_bridge(mut rx: broadcast::Receiver<yamp_provider::Event>, d: W
         let this = Dispatcher(inner);
         match ev {
             E::Updated(j) => this.emit(proto::Event::DownloadProgress(Box::new(this.job_dto(j)))),
-            E::Failed(j) => this.emit(proto::Event::DownloadFailed(Box::new(this.job_dto(j)))),
+            E::Failed(j) => {
+                this.pending().remove(&j.id);
+                this.emit(proto::Event::DownloadFailed(Box::new(this.job_dto(j))));
+            }
             E::Finished(j) => {
                 // Spawned so a long scan doesn't hold up later download events.
                 tokio::spawn(async move {
@@ -634,19 +691,22 @@ async fn download_bridge(mut rx: broadcast::Receiver<yamp_provider::Event>, d: W
                         tracing::error!("rescan after download: {e}");
                     }
                     let job = this.job_dto(j);
-                    let song = match job.path.clone() {
-                        Some(rel) => this
-                            .lib(move |lib| match lib.song_by_path(&rel)? {
-                                Some(s) => song_dto(lib, s).map(Some),
-                                None => Ok(None),
-                            })
-                            .await
-                            .unwrap_or_else(|e| {
-                                tracing::error!("song lookup after download: {e:?}");
-                                None
-                            }),
-                        None => None,
-                    };
+                    let song = this.download_song(&job).await;
+                    let pos = this.pending().remove(&job.id);
+                    match (pos, &song) {
+                        (Some(pos), Some(s)) => {
+                            if let Err(e) = this.enqueue_download(s.id, pos).await {
+                                tracing::warn!(job = job.id, "enqueue after download: {e}");
+                            }
+                        }
+                        (Some(_), None) => {
+                            tracing::warn!(
+                                job = job.id,
+                                "download not in the library, not enqueued"
+                            );
+                        }
+                        (None, _) => {}
+                    }
                     this.emit(proto::Event::DownloadFinished {
                         job: Box::new(job),
                         song,
@@ -678,6 +738,14 @@ async fn write_download_meta(path: std::path::PathBuf, meta: yamp_provider::Trac
         Ok(Ok(_)) => tracing::debug!(file = %shown.display(), "download tags written"),
         Ok(Err(e)) => tracing::warn!(file = %shown.display(), "cannot write download tags: {e}"),
         Err(e) => tracing::warn!(file = %shown.display(), "tag writer panicked: {e}"),
+    }
+}
+
+fn player_position(p: proto::EnqueuePosition) -> yamp_player::EnqueuePosition {
+    match p {
+        proto::EnqueuePosition::Next => yamp_player::EnqueuePosition::Next,
+        proto::EnqueuePosition::End => yamp_player::EnqueuePosition::End,
+        proto::EnqueuePosition::Now => yamp_player::EnqueuePosition::Now,
     }
 }
 

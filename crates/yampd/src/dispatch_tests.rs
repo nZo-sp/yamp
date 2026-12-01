@@ -665,6 +665,62 @@ async fn adding_a_done_download_again_returns_it() {
     assert_eq!(jobs.len(), 1);
 }
 
+#[tokio::test]
+async fn download_with_enqueue_queues_the_song() {
+    let mut f = fixture(&["a.wav", "b.wav"]).await;
+    let a = f.id("a.wav").await;
+    f.ok::<Value>("queue.add", json!({"songs": [a]})).await;
+    let paths = |q: &Queue| q.songs.iter().map(|s| s.path.clone()).collect::<Vec<_>>();
+
+    // Finished later: queued when the song is known (before `download_finished`).
+    let _: proto::DownloadJob = f
+        .ok(
+            "downloads.add",
+            json!({"provider": "fake", "id": "late", "enqueue": "end"}),
+        )
+        .await;
+    loop {
+        if let Event::DownloadFinished { song, .. } = next_download_event(&mut f).await {
+            assert!(song.is_some());
+            break;
+        }
+    }
+    let q: Queue = f.ok("queue.get", Value::Null).await;
+    assert_eq!(paths(&q), ["a.wav", "downloads/late.wav"]);
+    assert!(f.d.pending().is_empty());
+
+    // Done job: queued at once, playing (`now`).
+    let job: proto::DownloadJob = f
+        .ok(
+            "downloads.add",
+            json!({"provider": "fake", "id": "late", "enqueue": "now"}),
+        )
+        .await;
+    assert_eq!(job.state, proto::DownloadState::Done);
+    let q: Queue = f.ok("queue.get", Value::Null).await;
+    assert_eq!(
+        paths(&q),
+        ["a.wav", "downloads/late.wav", "downloads/late.wav"]
+    );
+    assert_eq!(q.current, Some(1));
+
+    // Failed: nothing queued, nothing left pending.
+    let _: proto::DownloadJob = f
+        .ok(
+            "downloads.add",
+            json!({"provider": "fake", "id": "fail", "enqueue": "next"}),
+        )
+        .await;
+    loop {
+        if let Event::DownloadFailed(_) = next_download_event(&mut f).await {
+            break;
+        }
+    }
+    assert!(f.d.pending().is_empty());
+    let q: Queue = f.ok("queue.get", Value::Null).await;
+    assert_eq!(q.songs.len(), 3);
+}
+
 #[test]
 fn job_paths_are_library_relative() {
     let mut j = yamp_provider::DownloadJob {

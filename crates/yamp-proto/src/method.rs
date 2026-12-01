@@ -153,9 +153,16 @@ pub enum Method {
     #[serde(rename = "downloads.list")]
     Downloads {},
     /// `POST /downloads`: queue a download (returns the existing job if this track is
-    /// already queued or running, or done and its file still exists).
+    /// already queued or running, or done and its file still exists). With `enqueue`, the
+    /// song is added to the queue at that position once it is in the library (at once for
+    /// a done job).
     #[serde(rename = "downloads.add")]
-    DownloadAdd { provider: String, id: String },
+    DownloadAdd {
+        provider: String,
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enqueue: Option<EnqueuePosition>,
+    },
     /// `GET /daemon`: name, version and pid of the daemon (used to detect it).
     #[serde(rename = "daemon.info")]
     DaemonInfo {},

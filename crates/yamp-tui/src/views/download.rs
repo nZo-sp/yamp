@@ -152,6 +152,7 @@ impl Downloads {
             KeyCode::Enter | KeyCode::Char('d') => Action::Command(Method::DownloadAdd {
                 provider: p.name.clone(),
                 id: track.id.clone(),
+                enqueue: None,
             }),
             _ => Action::Ignored,
         }
@@ -453,7 +454,8 @@ mod tests {
             d.on_key(key(KeyCode::Enter), &store),
             Action::Command(Method::DownloadAdd {
                 provider: "ytdlp".into(),
-                id: "y".into()
+                id: "y".into(),
+                enqueue: None,
             })
         );
         assert_eq!(d.on_key(key(KeyCode::Char('a')), &store), Action::Ignored);
