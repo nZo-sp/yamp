@@ -78,6 +78,28 @@ CREATE TABLE lyrics_checks (
 -- Timed lyrics fetched for a different duration (spec 008, S3).
 ALTER TABLE lyrics ADD COLUMN needs_sync INTEGER NOT NULL DEFAULT 0;
 "#,
+    r#"
+-- One row per counted play (spec 010, P3).
+CREATE TABLE plays (
+    id        INTEGER PRIMARY KEY,
+    song_id   INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+    played_at INTEGER NOT NULL
+);
+CREATE INDEX plays_song ON plays(song_id, played_at);
+
+DROP VIEW songs_v;
+CREATE VIEW songs_v AS
+SELECT id, rel_path, hash, size, mtime,
+       COALESCE(NULLIF(title_override, ''), title) AS title,
+       NULLIF(COALESCE(artist_override, artist), '') AS artist,
+       NULLIF(COALESCE(album_override, album), '') AS album,
+       duration_ms, missing, added_at,
+       NULLIF(COALESCE(year_override, year), 0) AS year,
+       NULLIF(COALESCE(genre_override, genre), '') AS genre,
+       (SELECT COUNT(*) FROM plays WHERE plays.song_id = songs.id) AS play_count,
+       (SELECT MAX(played_at) FROM plays WHERE plays.song_id = songs.id) AS last_played
+FROM songs;
+"#,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -110,14 +132,34 @@ pub struct Song {
     pub missing: bool,
     /// Seconds since the Unix epoch.
     pub added_at: i64,
+    /// Counted plays (spec 010).
+    pub play_count: u64,
+    /// The last counted play, seconds since the Unix epoch.
+    pub last_played: Option<i64>,
 }
 
-/// Filter and page for [`Library::search_songs`].
-#[derive(Debug, Clone, Copy)]
+/// Order of [`Library::search_songs`]. Every order ends with the default one, so pages
+/// are stable.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SongSort {
+    /// Artist (none last), album, title.
+    #[default]
+    Default,
+    /// Last played first; never played songs last.
+    Recent,
+    /// Most plays first, then last played.
+    MostPlayed,
+}
+
+/// Filter, order and page for [`Library::search_songs`].
+#[derive(Debug, Clone, Copy, Default)]
 pub struct SongQuery<'a> {
     /// Substring of title, artist, album or path; blank means any.
     pub text: Option<&'a str>,
     pub tags: Option<&'a TagExpr>,
+    /// `Some(false)`: never played only; `Some(true)`: played at least once.
+    pub played: Option<bool>,
+    pub sort: SongSort,
     pub limit: u32,
     pub offset: u32,
 }
@@ -235,7 +277,7 @@ pub fn normalize_tag(tag: &str) -> Result<String> {
 
 /// Columns of the `songs_v` view (effective metadata, see the migration).
 const SONG_COLS: &str = "id, rel_path, hash, size, mtime, title, artist, album, duration_ms, \
-                         missing, added_at, year, genre";
+                         missing, added_at, year, genre, play_count, last_played";
 
 fn song_from_row(r: &Row<'_>) -> rusqlite::Result<Song> {
     Ok(Song {
@@ -252,6 +294,8 @@ fn song_from_row(r: &Row<'_>) -> rusqlite::Result<Song> {
         added_at: r.get(10)?,
         year: r.get(11)?,
         genre: r.get(12)?,
+        play_count: r.get::<_, i64>(13)? as u64,
+        last_played: r.get(14)?,
     })
 }
 
@@ -357,8 +401,8 @@ impl Library {
     }
 
     /// One page of songs (missing ones included) whose title, artist, album, genre or path
-    /// contains `query.text` (case-insensitive for ASCII) and that match `query.tags`.
-    /// Ordered by artist, album, title. Returns the page and the total match count.
+    /// contains `query.text` (case-insensitive for ASCII) and that match `query.tags` and
+    /// `query.played`, in `query.sort` order. Returns the page and the total match count.
     pub fn search_songs(&self, query: &SongQuery<'_>) -> Result<(Vec<Song>, u64)> {
         let mut filter = String::from(" WHERE 1 = 1");
         let mut args: Vec<&str> = Vec::new();
@@ -379,6 +423,16 @@ impl Library {
         if let Some(expr) = query.tags {
             expr.push_sql(&mut filter, &mut args);
         }
+        match query.played {
+            Some(true) => filter.push_str(" AND play_count > 0"),
+            Some(false) => filter.push_str(" AND play_count = 0"),
+            None => {}
+        }
+        let by_plays = match query.sort {
+            SongSort::Default => "",
+            SongSort::Recent => "last_played IS NULL, last_played DESC, ",
+            SongSort::MostPlayed => "play_count DESC, last_played DESC, ",
+        };
         // The view is aliased `songs` because tag filters refer to `songs.id`.
         let total: i64 = self.conn.query_row(
             &format!("SELECT COUNT(*) FROM songs_v AS songs{filter}"),
@@ -387,8 +441,8 @@ impl Library {
         )?;
         let sql = format!(
             "SELECT {SONG_COLS} FROM songs_v AS songs{filter}
-             ORDER BY artist IS NULL, artist COLLATE NOCASE, album COLLATE NOCASE,
-                      title COLLATE NOCASE, id
+             ORDER BY {by_plays}artist IS NULL, artist COLLATE NOCASE,
+                      album COLLATE NOCASE, title COLLATE NOCASE, id
              LIMIT {} OFFSET {}",
             query.limit, query.offset
         );
@@ -661,6 +715,32 @@ impl Library {
         Ok(())
     }
 
+    // ---- plays ----
+
+    /// Records a counted play now and returns the song with its new counts.
+    pub fn record_play(&self, id: SongId) -> Result<Song> {
+        self.record_play_at(id, now_secs())
+    }
+
+    /// Records a counted play at `played_at` (seconds since the Unix epoch).
+    pub fn record_play_at(&self, id: SongId, played_at: i64) -> Result<Song> {
+        self.ensure_song(id)?;
+        self.conn.execute(
+            "INSERT INTO plays (song_id, played_at) VALUES (?1, ?2)",
+            params![id.0, played_at],
+        )?;
+        self.song(id)
+    }
+
+    /// Deletes a song's plays. `Ok(true)` if it had any.
+    pub fn reset_plays(&self, id: SongId) -> Result<bool> {
+        self.ensure_song(id)?;
+        Ok(self
+            .conn
+            .execute("DELETE FROM plays WHERE song_id = ?1", [id.0])?
+            > 0)
+    }
+
     /// Clears the needs-sync flag, keeping text and source. `Ok(true)` if it was set;
     /// `Error::NoLyrics` when the song has none.
     pub fn mark_lyrics_synced(&self, id: SongId) -> Result<bool> {
@@ -757,6 +837,7 @@ pub(crate) mod tests {
                     tags: expr.as_ref(),
                     limit,
                     offset,
+                    ..SongQuery::default()
                 })
                 .unwrap();
             (songs.into_iter().map(|s| s.id).collect::<Vec<_>>(), total)
@@ -772,6 +853,65 @@ pub(crate) mod tests {
         assert_eq!(q(Some(""), Some("rock"), 10, 0), (vec![b, a], 2));
         assert_eq!(q(Some("zeta"), Some("rock|jazz"), 10, 0), (vec![a], 1));
         assert_eq!(q(None, Some("rock,live"), 10, 0), (vec![b], 1));
+    }
+
+    #[test]
+    fn plays_count_sort_filter_and_reset() {
+        let lib = Library::open_in_memory().unwrap();
+        let add = |path: &str, artist: &str| {
+            let mut s = new_song(path);
+            s.artist = Some(artist.into());
+            lib.insert_song(&s).unwrap()
+        };
+        let a = add("a.mp3", "a");
+        let b = add("b.mp3", "b");
+        let c = add("c.mp3", "c");
+        let d = add("d.mp3", "d");
+        assert_eq!(lib.song(a).unwrap().play_count, 0);
+        assert_eq!(lib.song(a).unwrap().last_played, None);
+        lib.record_play_at(b, 100).unwrap();
+        lib.record_play_at(b, 300).unwrap();
+        lib.record_play_at(c, 200).unwrap();
+        lib.record_play_at(d, 50).unwrap();
+        let s = lib.record_play_at(d, 150).unwrap();
+        assert_eq!((s.play_count, s.last_played), (2, Some(150)));
+        assert!(matches!(
+            lib.record_play_at(SongId(99), 1),
+            Err(Error::SongNotFound(_))
+        ));
+
+        let q = |sort, played| {
+            let (songs, total) = lib
+                .search_songs(&SongQuery {
+                    sort,
+                    played,
+                    limit: 10,
+                    ..SongQuery::default()
+                })
+                .unwrap();
+            assert_eq!(total as usize, songs.len());
+            songs.into_iter().map(|s| s.id).collect::<Vec<_>>()
+        };
+        assert_eq!(q(SongSort::Default, None), [a, b, c, d]);
+        assert_eq!(q(SongSort::Recent, None), [b, c, d, a]);
+        // Ties on the count go by last played.
+        assert_eq!(q(SongSort::MostPlayed, None), [b, d, c, a]);
+        assert_eq!(q(SongSort::Default, Some(false)), [a]);
+        assert_eq!(q(SongSort::Recent, Some(true)), [b, c, d]);
+
+        assert!(lib.reset_plays(b).unwrap());
+        assert!(!lib.reset_plays(b).unwrap());
+        assert_eq!(lib.song(b).unwrap().play_count, 0);
+        assert_eq!(q(SongSort::Default, Some(false)), [a, b]);
+        // Plays go with the song.
+        lib.conn
+            .execute("DELETE FROM songs WHERE id = ?1", [d.0])
+            .unwrap();
+        let n: i64 = lib
+            .conn
+            .query_row("SELECT COUNT(*) FROM plays", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
     }
 
     #[test]

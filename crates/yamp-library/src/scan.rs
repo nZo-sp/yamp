@@ -445,6 +445,7 @@ pub(crate) mod tests {
                 tags: None,
                 limit: 10,
                 offset: 0,
+                ..crate::SongQuery::default()
             })
             .unwrap();
         assert_eq!(

@@ -27,6 +27,9 @@ expressions.
 - `lyrics(song_id PK, text, format IN ('plain','lrc'), source IN ('user','lrclib'))`, cascade
   on song delete. Rows from before migration 3 are `user`. `needs_sync` (0/1, migration 4,
   spec 008): timed lyrics fetched for another duration.
+- `plays(id PK, song_id, played_at)` (seconds; spec 010): one row per counted play, index
+  `(song_id, played_at)`, cascade on song delete. Moves and missing songs keep them.
+  `songs_v` adds `play_count` (row count) and `last_played` (max `played_at`, NULL if never).
 - `lyrics_checks(song_id PK, checked_at, result IN ('found','not_found','instrumental'))`:
   the song's lyrics were looked up (spec 005); cascade on song delete. Deleting the lyrics
   keeps the check. Moves keep both (same song id).
@@ -50,14 +53,19 @@ expressions.
   `set_lyrics_flagged(…, needs_sync)`; blank text deletes. `mark_lyrics_synced(id) -> bool`
   (was set) clears the flag, keeps text/source; `Error::NoLyrics` when there are none.
   `lyrics_check(id) -> Option<LyricsCheck>`, `set_lyrics_check(id, check)` (replaces, stamps now).
-- Types: `Song` (effective metadata incl. `year`, `genre`), `NewSong`, `SongId`, `Lyrics` (`text`, `format`, `source`, `needs_sync`), `LyricsFormat`, `LyricsSource`, `LyricsCheck` (each `as_str`/`parse`), `SongQuery`,
+- Types: `Song` (effective metadata incl. `year`, `genre`; `play_count`, `last_played`), `SongSort`, `NewSong`, `SongId`, `Lyrics` (`text`, `format`, `source`, `needs_sync`), `LyricsFormat`, `LyricsSource`, `LyricsCheck` (each `as_str`/`parse`), `SongQuery`,
   `ScanReport` (`changed()`), `TagExpr` (`parse`/`FromStr`, `clauses()`, `Display`).
 - `normalize_tag(&str)`: trim + lowercase; rejects empty, `,` and `|`.
 - Playback queries: `matching_ids(&TagExpr)`, `all_playable_ids()`; both skip missing songs
   and return ids ordered by id (callers shuffle).
-- Browsing: `search_songs(&SongQuery { text, tags, limit, offset }) -> (page, total)`;
-  `text` is a case-insensitive (ASCII) substring of title/artist/album/genre/path (LIKE wildcards
-  escaped), missing songs included, ordered by artist (none last), album, title, id.
+- Browsing: `search_songs(&SongQuery { text, tags, played, sort, limit, offset }) -> (page,
+  total)` (`SongQuery: Default`); `text` is a case-insensitive (ASCII) substring of
+  title/artist/album/genre/path (LIKE wildcards escaped), missing songs included. `played`:
+  `Some(false)` never played, `Some(true)` played. `SongSort::Default` = artist (none
+  last), album, title, id; `Recent` = last played desc (never played last); `MostPlayed` =
+  count desc, last played desc; both then the default order (stable pages).
+- Plays: `record_play(id) -> Song` (now; `record_play_at(id, secs)` for tests),
+  `reset_plays(id) -> bool` (had any); `SongNotFound` for an unknown id.
 
 ## Tag expressions
 `TagExpr::parse("rock|metal,live")` → CNF `[[metal, rock], [live]]`: `,` = AND, `|` = OR,

@@ -207,6 +207,7 @@ impl Dispatcher {
                             tags: expr.as_ref(),
                             limit,
                             offset,
+                            ..SongQuery::default()
                         };
                         let (songs, total) = lib.search_songs(&query)?;
                         let songs = songs
