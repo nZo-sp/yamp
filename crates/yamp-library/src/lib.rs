@@ -2,9 +2,11 @@
 
 mod db;
 mod scan;
+mod tags;
 
 pub use db::{Library, Lyrics, LyricsFormat, NewSong, Song, SongId, normalize_tag};
 pub use scan::{AUDIO_EXTENSIONS, ScanReport, scan};
+pub use tags::TagExpr;
 
 /// Library errors.
 #[derive(Debug, thiserror::Error)]

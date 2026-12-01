@@ -1,13 +1,14 @@
 # Module: yamp-library
 
 ## Purpose
-The song library: SQLite storage of songs, tags and lyrics, and the folder scanner. Tag
-expressions are added by plan 001 task 5.
+The song library: SQLite storage of songs, tags and lyrics, the folder scanner and tag
+expressions.
 
 ## Main files
 - `crates/yamp-library/src/lib.rs`: `Error`, `Result`, re-exports.
 - `crates/yamp-library/src/db.rs`: schema + migrations, `Library` with song/tag/lyrics queries.
 - `crates/yamp-library/src/scan.rs`: `scan(&mut Library, root) -> ScanReport`, content hash.
+- `crates/yamp-library/src/tags.rs`: `TagExpr` parser and the matching queries.
 
 ## Schema
 - `songs(id, rel_path UNIQUE, hash, size, mtime, title, artist, album, duration_ms, missing, added_at)`
@@ -24,6 +25,14 @@ expressions are added by plan 001 task 5.
   `all_tags()` → `(tag, count)`.
 - Lyrics: `lyrics(id)`, `set_lyrics(id, text, format)`; blank text deletes.
 - `normalize_tag(&str)`: trim + lowercase; rejects empty, `,` and `|`.
+- Playback queries: `matching_ids(&TagExpr)`, `all_playable_ids()`; both skip missing songs
+  and return ids ordered by id (callers shuffle).
+
+## Tag expressions
+`TagExpr::parse("rock|metal,live")` → CNF `[[metal, rock], [live]]`: `,` = AND, `|` = OR,
+OR binds tighter (D6). Terms are normalized like stored tags; any empty term (`"rock,"`,
+`"|x"`, `""`) is `Error::InvalidTag`. Duplicate terms/clauses collapse. `Display` prints
+the canonical form. SQL: one `EXISTS (... tag IN (...))` per clause.
 
 ## Scanner
 `scan(lib, root)` walks `root` (follows symlinks) for `AUDIO_EXTENSIONS`
