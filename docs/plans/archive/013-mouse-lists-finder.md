@@ -31,8 +31,5 @@ All of spec 009 (M1–M5, F1–F4) is in; workspace tests and clippy pass. Known
   new page arrives.
 - Matching and highlighting run on the UI thread on every key (spec: no background
   thread); only the visible rows are highlighted per frame.
-- A double-click needs two clicks on the same row: if the first click scrolls the list
-  (it doesn't today, selection keeps the cursor in view), the second may land on another
-  item.
 - `Ctrl-J` is `Enter` in terminals that don't report it as a Ctrl key; `↓` always works.
 - Keys that the finder doesn't use are swallowed (no seek with `←`/`→` while it is open).
