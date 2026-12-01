@@ -4,12 +4,10 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "rt", "macros"] }
+tokio = { workspace = true, features = ["sync", "rt", "macros", "process", "time", "io-util"] }
 tracing.workspace = true
-
-[dev-dependencies]
-tokio = { workspace = true, features = ["sync", "rt", "macros", "time"] }
 
 [lints]
 workspace = true

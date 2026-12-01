@@ -1,0 +1,110 @@
+{
+ "id": "lofi hip hop",
+ "title": "lofi hip hop",
+ "_type": "playlist",
+ "entries": [
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "rFZHOHl-L8A",
+   "url": "https://www.youtube.com/watch?v=rFZHOHl-L8A",
+   "title": "lofi hip hop radio 📚 beats to relax/study to",
+   "description": "Holiday season is approaching 2026 Christmas playlist available now: https://lnk.to/Christmas_lofi02 | Listen on Spotify, ...",
+   "duration": null,
+   "channel_id": "UCSJ4gkVC6NrvII8umztf0Ow",
+   "channel": "Lofi Girl",
+   "channel_url": "https://www.youtube.com/channel/UCSJ4gkVC6NrvII8umztf0Ow",
+   "uploader": "Lofi Girl",
+   "uploader_id": null,
+   "uploader_url": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/rFZHOHl-L8A/hq720.jpg?v=6ad62bed&sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDN3Yy-Dw3B9x_HYcTaGXq7gEVppA",
+     "height": 202,
+     "width": 360
+    }
+   ],
+   "timestamp": null,
+   "release_timestamp": null,
+   "availability": null,
+   "concurrent_view_count": 9582,
+   "live_status": "is_live",
+   "channel_is_verified": true,
+   "__x_forwarded_for_ip": null
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "n61ULEU7CO0",
+   "url": "https://www.youtube.com/watch?v=n61ULEU7CO0",
+   "title": "Best of lofi hip hop 2021 ✨ [beats to relax/study to]",
+   "description": "Listen on Spotify, Apple music and more → https://fanlink.tv/BestofLofi2021 The new Lofi Girl compilation “Best of 2021” is out now ...",
+   "duration": 22258,
+   "channel_id": "UCSJ4gkVC6NrvII8umztf0Ow",
+   "channel": "Lofi Girl",
+   "channel_url": "https://www.youtube.com/channel/UCSJ4gkVC6NrvII8umztf0Ow",
+   "uploader": "Lofi Girl",
+   "uploader_id": null,
+   "uploader_url": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/n61ULEU7CO0/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBsbMTx1evh72jfc4JDtfDXYVhYNg",
+     "height": 202,
+     "width": 360
+    }
+   ],
+   "timestamp": null,
+   "release_timestamp": null,
+   "availability": null,
+   "view_count": 59051759,
+   "live_status": null,
+   "channel_is_verified": true,
+   "__x_forwarded_for_ip": null
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "JD-kMIpDfnY",
+   "url": "https://www.youtube.com/watch?v=JD-kMIpDfnY",
+   "title": "lofi hip hop radio 💤 beats to sleep/chill to",
+   "description": "Listen on Spotify, Apple music and more → https://fanlink.tv/Lofi-Sleep | Lofi Girl on all social media ...",
+   "duration": null,
+   "channel_id": "UCSJ4gkVC6NrvII8umztf0Ow",
+   "channel": "Lofi Girl",
+   "channel_url": "https://www.youtube.com/channel/UCSJ4gkVC6NrvII8umztf0Ow",
+   "uploader": "Lofi Girl",
+   "uploader_id": null,
+   "uploader_url": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/JD-kMIpDfnY/hq720.jpg?v=6ad62daa&sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDLRVuAe8mlXTNmFnQpI19bshxE2g",
+     "height": 202,
+     "width": 360
+    }
+   ],
+   "timestamp": null,
+   "release_timestamp": null,
+   "availability": null,
+   "concurrent_view_count": 1730,
+   "live_status": "is_live",
+   "channel_is_verified": true,
+   "__x_forwarded_for_ip": null
+  }
+ ],
+ "webpage_url": "ytsearch3:lofi hip hop",
+ "original_url": "ytsearch3:lofi hip hop",
+ "webpage_url_basename": "lofi hip hop",
+ "webpage_url_domain": null,
+ "extractor": "youtube:search",
+ "extractor_key": "YoutubeSearch",
+ "release_year": null,
+ "playlist_count": 3,
+ "epoch": 1796123561,
+ "__files_to_move": {},
+ "_version": {
+  "version": "2026.10.26",
+  "current_git_head": null,
+  "release_git_head": "c91f8de0bfb3577894abad716eaaa01659e6bd14",
+  "repository": "yt-dlp/yt-dlp"
+ }
+}

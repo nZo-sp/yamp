@@ -5,6 +5,7 @@
 //! file path in [`Event::Finished`] and the daemon adds it to the library.
 
 mod manager;
+pub mod ytdlp;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};

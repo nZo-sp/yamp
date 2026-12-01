@@ -33,3 +33,17 @@ Dropping a `download` future must clean up (kill the child process).
 ## Errors
 `UnknownProvider(name)`, `Unavailable(name)` (provider not available or manager shut
 down), `Failed(msg)`.
+
+## yt-dlp provider (`ytdlp/`)
+Name `ytdlp`. `YtDlp::detect()` runs `yt-dlp --version` (10 s timeout) at startup; a
+missing or broken binary gives `available() == false` (logged at `warn`), never an error.
+- `ytdlp/mod.rs`: `YtDlp`, `run()` helper (child with `kill_on_drop`, timeout; non-zero exit
+  → `Failed("yt-dlp: <last stderr line>")`).
+- `ytdlp/search.rs`: `yt-dlp --no-warnings -J --flat-playlist -- ytsearchN:<q>` (N clamped
+  to 1..=50, 30 s timeout). Parsing is tolerant: only `id` is required; title falls back to
+  the id, uploader = `uploader | channel | uploader_id`, duration (int or float seconds) →
+  ms, url = `webpage_url | url`. Live/upcoming streams and nested playlists are skipped.
+  Empty query → `Failed`.
+- Fixtures: `tests/fixtures/search_*.json` (one recorded, one hand-made odd cases).
+  `cargo test -p yamp-provider real_search -- --ignored` searches for real.
+- YouTube sometimes omits uploader fields in flat results; `uploader` is then `None`.

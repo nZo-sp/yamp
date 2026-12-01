@@ -1,0 +1,14 @@
+{
+ "_type": "playlist",
+ "id": "odd",
+ "entries": [
+  {"_type": "url", "id": "float_dur", "title": "Float duration", "duration": 213.5, "channel": "Only Channel", "webpage_url": "https://www.youtube.com/watch?v=float_dur"},
+  {"_type": "url", "id": "no_title", "duration": "not a number", "uploader": "", "uploader_id": "@someone"},
+  {"_type": "url", "title": "No id is skipped"},
+  {"_type": "url", "id": "upcoming", "title": "Premiere", "live_status": "is_upcoming"},
+  {"_type": "playlist", "id": "PL123", "title": "A playlist is skipped"},
+  null,
+  42,
+  {"_type": "url", "id": "neg", "title": "Negative duration", "duration": -5, "extra_field": {"nested": true}}
+ ]
+}
