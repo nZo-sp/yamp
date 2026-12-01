@@ -17,6 +17,15 @@ fn found(text: &str, synced: bool) -> Option<LyricsResult> {
     Some(LyricsResult::Found {
         text: text.into(),
         synced,
+        needs_sync: false,
+    })
+}
+
+fn needs_sync(text: &str) -> Option<LyricsResult> {
+    Some(LyricsResult::Found {
+        text: text.into(),
+        synced: true,
+        needs_sync: true,
     })
 }
 
@@ -42,9 +51,45 @@ fn best_hit_checks_duration() {
         {"duration": 202.0, "plainLyrics": "near"},
     ]));
     assert_eq!(best_hit(&h, Some(200.0), false), found("near", false));
-    assert_eq!(best_hit(&h, Some(250.0), false), None);
+    // nothing within ±2 s: the synced hit, flagged
+    assert_eq!(
+        best_hit(&h, Some(250.0), false),
+        needs_sync("[00:01.00]long")
+    );
+    assert_eq!(best_hit(&h, Some(250.0), true), None);
     // unknown song duration: anything goes (non-strict)
     assert_eq!(best_hit(&h, None, false), found("[00:01.00]long", true));
+}
+
+#[test]
+fn best_hit_fallback_picks_closest_synced() {
+    let h = hits(json!([
+        {"duration": 400.0, "syncedLyrics": "[00:01.00]far"},
+        {"duration": 260.0, "syncedLyrics": "[00:01.00]close"},
+        {"duration": 180.0, "plainLyrics": "plain only"},
+        {"duration": 230.0, "syncedLyrics": "  "},
+    ]));
+    assert_eq!(
+        best_hit(&h, Some(240.0), false),
+        needs_sync("[00:01.00]close")
+    );
+    // an in-range plain hit beats the fallback
+    assert_eq!(best_hit(&h, Some(181.0), false), found("plain only", false));
+    // no synced hit with a duration: nothing
+    assert_eq!(best_hit(&h[2..], Some(100.0), false), None);
+}
+
+#[test]
+fn best_hit_fallback_beats_instrumental_only_out_of_range() {
+    let h = hits(json!([
+        {"duration": 300.0, "syncedLyrics": "[00:01.00]s"},
+        {"duration": 200.0, "instrumental": true},
+    ]));
+    assert_eq!(best_hit(&h, Some(200.0), false), needs_sync("[00:01.00]s"));
+    assert_eq!(
+        best_hit(&h[1..], Some(200.0), false),
+        Some(LyricsResult::Instrumental)
+    );
 }
 
 #[test]
@@ -140,7 +185,8 @@ async fn get_hit_returns_synced_lyrics() {
         r,
         LyricsResult::Found {
             text: "[00:01.00]s".into(),
-            synced: true
+            synced: true,
+            needs_sync: false
         }
     );
     let log = calls(&stub);
@@ -187,7 +233,8 @@ async fn get_404_falls_back_to_search() {
         r,
         LyricsResult::Found {
             text: "words".into(),
-            synced: false
+            synced: false,
+            needs_sync: false
         }
     );
     let log = calls(&stub);
@@ -228,7 +275,8 @@ async fn no_artist_searches_by_title_only() {
         r,
         LyricsResult::Found {
             text: "y".into(),
-            synced: false
+            synced: false,
+            needs_sync: false
         }
     );
     let log = calls(&stub);

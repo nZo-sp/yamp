@@ -48,11 +48,13 @@ impl Hit {
             Some(LyricsResult::Found {
                 text: t.to_owned(),
                 synced: true,
+                needs_sync: false,
             })
         } else if let Some(t) = self.plain() {
             Some(LyricsResult::Found {
                 text: t.to_owned(),
                 synced: false,
+                needs_sync: false,
             })
         } else if self.instrumental {
             Some(LyricsResult::Instrumental)
@@ -167,20 +169,41 @@ fn without_url(e: reqwest::Error) -> String {
     }
 }
 
-/// Picks the search hit (L2): within ±2 s of `secs` when both are known; synced lyrics
-/// first, then plain, then instrumental; first hit within a class. With `strict` (title-only
-/// search) a hit must have a matching duration; otherwise an unknown duration passes.
+/// Picks the search hit (L2, spec 008 S1): within ±2 s of `secs` when both are known,
+/// synced lyrics first, then plain. Then, unless `strict`, the synced hit with the closest
+/// duration (flagged `needs_sync`). Then an instrumental hit within ±2 s. First hit within
+/// a class. With `strict` (title-only search) a hit must have a matching duration;
+/// otherwise an unknown duration passes.
 pub(crate) fn best_hit(hits: &[Hit], secs: Option<f64>, strict: bool) -> Option<LyricsResult> {
     let fits = |h: &&Hit| match (secs, h.duration) {
         (Some(s), Some(d)) => (s - d).abs() <= DURATION_SLACK_SECS,
         _ => !strict,
     };
     let candidates: Vec<&Hit> = hits.iter().filter(fits).collect();
-    candidates
+    if let Some(h) = candidates
         .iter()
         .find(|h| h.synced().is_some())
         .or_else(|| candidates.iter().find(|h| h.plain().is_some()))
-        .or_else(|| candidates.iter().find(|h| h.instrumental))
+    {
+        return h.result();
+    }
+    if !strict && let Some(s) = secs {
+        let closest = hits
+            .iter()
+            .filter(|h| h.synced().is_some())
+            .filter_map(|h| h.duration.map(|d| (h, (s - d).abs())))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((h, _)) = closest {
+            return Some(LyricsResult::Found {
+                text: h.synced().unwrap_or_default().to_owned(),
+                synced: true,
+                needs_sync: true,
+            });
+        }
+    }
+    candidates
+        .iter()
+        .find(|h| h.instrumental)
         .and_then(|h| h.result())
 }
 

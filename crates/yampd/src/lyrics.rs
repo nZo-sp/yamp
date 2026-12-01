@@ -123,7 +123,7 @@ impl Dispatcher {
                 };
                 lib.set_lyrics_check(id, check)?;
                 let mut changed = None;
-                if let LyricsResult::Found { text, synced } = &found {
+                if let LyricsResult::Found { text, synced, .. } = &found {
                     // The user may have written lyrics while the request ran.
                     let user = lib
                         .lyrics(id)?

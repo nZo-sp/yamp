@@ -16,10 +16,12 @@ pub struct LyricsQuery {
 /// A real answer from the source. Network and server errors are `Err`, never this.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LyricsResult {
-    /// `synced` = the text is LRC (timed lines).
+    /// `synced` = the text is LRC (timed lines). `needs_sync` = timed lyrics for a
+    /// different duration (spec 008, S1): the stamps likely need shifting.
     Found {
         text: String,
         synced: bool,
+        needs_sync: bool,
     },
     Instrumental,
     NotFound,
