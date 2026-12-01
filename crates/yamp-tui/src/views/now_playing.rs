@@ -14,7 +14,7 @@ use yamp_proto::{Method, PlaybackState, Queue, Song, Status};
 
 use super::{Action, anim, fmt_ms};
 use crate::app::App;
-use crate::mouse::Hit;
+use crate::mouse::{Hit, ListId};
 
 /// The queue cursor. It starts on the current entry when the queue fills, then stays on
 /// its index (track changes don't move it), clamped when the queue shrinks.
@@ -35,6 +35,15 @@ impl QueueView {
             None => Some(queue.current.unwrap_or(0).min(len - 1)),
             Some(c) => Some(c.min(len - 1)),
         };
+    }
+
+    /// Moves the cursor to entry `i` (mouse); false if there is no such entry.
+    pub fn select(&mut self, i: usize, queue: &Queue) -> bool {
+        let ok = i < queue.songs.len();
+        if ok {
+            self.cursor = Some(i);
+        }
+        ok
     }
 
     pub fn on_key(&mut self, key: KeyEvent, queue: &Queue) -> Action {
@@ -558,8 +567,17 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App) {
     let mut state = ListState::default()
         .with_offset(qv.offset.get())
         .with_selected(qv.cursor);
+    let rows = super::block().inner(area);
     f.render_stateful_widget(list, area, &mut state);
     qv.offset.set(state.offset());
+    let first = state.offset();
+    app.hits.push(
+        rows,
+        Hit::List {
+            list: ListId::Queue,
+            first,
+        },
+    );
 }
 
 #[cfg(test)]

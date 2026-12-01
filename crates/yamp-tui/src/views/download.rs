@@ -9,7 +9,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState};
 use yamp_proto::{DownloadJob, DownloadState, EnqueuePosition, Method, SongId};
 
-use super::{Action, fmt_ms};
+use super::{Action, fmt_ms, table_rows};
+use crate::mouse::{Hit, Hits, ListId};
 use crate::state::Store;
 
 #[derive(Debug, Default)]
@@ -60,22 +61,31 @@ impl Downloads {
     }
 
     /// The library song of the selected job, if it finished while we were connected.
+    /// Moves the cursor to job row `i` (mouse); false if there is no such row.
+    pub fn select(&mut self, i: usize, store: &Store) -> bool {
+        let ok = i < store.downloads.len();
+        if ok {
+            self.selected = i;
+        }
+        ok
+    }
+
     fn selected_song(&self, store: &Store) -> Option<SongId> {
         let job = jobs(store).nth(self.selected)?;
         store.downloaded_songs.get(&job.id).copied()
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect, store: &Store) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, store: &Store, hits: &Hits) {
         let [list, footer] =
             Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
-        self.draw_jobs(f, list, store);
+        self.draw_jobs(f, list, store, hits);
         f.render_widget(
             Line::from(" ⏎ play now · a add · A add next · i details · / search to download").dim(),
             footer,
         );
     }
 
-    fn draw_jobs(&self, f: &mut Frame, area: Rect, store: &Store) {
+    fn draw_jobs(&self, f: &mut Frame, area: Rect, store: &Store, hits: &Hits) {
         let block = super::block().title(" Downloads ");
         if store.downloads.is_empty() {
             f.render_widget(
@@ -131,6 +141,14 @@ impl Downloads {
         let selected = self.selected.min(store.downloads.len() - 1);
         let mut state = TableState::default().with_selected(Some(selected));
         f.render_stateful_widget(table, area, &mut state);
+        let first = state.offset();
+        hits.push(
+            table_rows(area),
+            Hit::List {
+                list: ListId::Downloads,
+                first,
+            },
+        );
     }
 }
 

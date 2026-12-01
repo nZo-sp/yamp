@@ -381,10 +381,45 @@ impl App {
         true
     }
 
-    /// A mouse operation on a list (spec 009). Returns whether to redraw.
+    /// A mouse operation on a list (spec 009): select = move the cursor; activate =
+    /// select, then `Enter`; scroll = `↑`/`↓` repeated, so it does what the keys do there.
+    /// Ignored while a prompt takes the keys. Returns whether to redraw.
     fn on_list(&mut self, list: ListId, op: ListOp) -> bool {
-        let _ = (list, op);
-        false
+        if self.has_focus() {
+            return false;
+        }
+        match op {
+            ListOp::Select(i) => self.select_row(list, i),
+            ListOp::Activate(i) => {
+                self.select_row(list, i) && {
+                    self.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                    true
+                }
+            }
+            ListOp::Scroll(rows) => {
+                let code = if rows < 0 { KeyCode::Up } else { KeyCode::Down };
+                for _ in 0..rows.unsigned_abs() {
+                    self.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+                }
+                true
+            }
+        }
+    }
+
+    /// Moves `list`'s cursor to item `i`; false when the list has no cursor or no such
+    /// item.
+    fn select_row(&mut self, list: ListId, i: usize) -> bool {
+        match list {
+            ListId::Queue => self.queue_view.select(i, &self.store.queue),
+            ListId::Library => self.library.select(i),
+            ListId::Downloads => self.downloads.select(i, &self.store),
+            ListId::Logs
+            | ListId::SearchLibrary
+            | ListId::SearchRemote
+            | ListId::SongTags
+            | ListId::SongLyrics
+            | ListId::Finder => false,
+        }
     }
 
     fn on_key(&mut self, key: KeyEvent) -> bool {
@@ -1743,6 +1778,98 @@ mod tests {
         let r = rows(&render(&app, 80, 20));
         app.on_term(click(col(&r[5], "⏮"), 5));
         assert_eq!(app.flash.unwrap().0, Button::Prev);
+    }
+
+    fn wheel(down: bool, x: u16, y: u16) -> TermEvent {
+        use crossterm::event::MouseEventKind as K;
+        TermEvent::Mouse(crossterm::event::MouseEvent {
+            kind: if down { K::ScrollDown } else { K::ScrollUp },
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        })
+    }
+
+    #[tokio::test]
+    async fn mouse_on_the_queue() {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(S::Playing, false));
+        app.store.queue = yamp_proto::Queue {
+            current: Some(0),
+            songs: (1..=5).map(song).collect(),
+        };
+        app.queue_view.sync(&app.store.queue);
+        let r = rows(&render(&app, 80, 30));
+        let (y, line) = row_with(&r, "song 3").unwrap();
+        let x = col(line, "song 3");
+        assert!(app.on_term(click(x, y as u16)));
+        assert_eq!(app.queue_view.cursor, Some(2));
+        // Wheel: 3 rows per notch, clamped like the keys.
+        app.on_term(wheel(true, x, y as u16));
+        assert_eq!(app.queue_view.cursor, Some(4));
+        app.on_term(wheel(false, x, y as u16));
+        assert_eq!(app.queue_view.cursor, Some(1));
+        // Double-click = `Enter` = jump (logged as a command error: no daemon).
+        render(&app, 80, 30);
+        app.on_term(click(x, y as u16));
+        app.on_term(click(x, y as u16));
+        assert_eq!(app.queue_view.cursor, Some(2));
+        // Under a popup the queue doesn't react.
+        app.modals.push(Modal::Song);
+        render(&app, 80, 30);
+        let (y1, l1) = row_with(&r, "song 1").unwrap();
+        assert!(!app.on_term(click(col(l1, "song 1"), y1 as u16)));
+        assert_eq!(app.queue_view.cursor, Some(2));
+    }
+
+    #[tokio::test]
+    async fn mouse_on_library_and_logs() {
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
+        app.switch_view(View::Library);
+        app.library.page = yamp_proto::SongPage {
+            songs: (1..=4).map(song).collect(),
+            total: 4,
+        };
+        let r = rows(&render(&app, 100, 30));
+        let (y, line) = row_with(&r, "song 4").unwrap();
+        let x = col(line, "song 4");
+        app.on_term(click(x, y as u16));
+        assert_eq!(app.library.selected, 3);
+        // The header row is not a song.
+        let (hy, hl) = row_with(&r, "Title").unwrap();
+        app.on_term(click(col(hl, "Title"), hy as u16));
+        assert_eq!(app.library.selected, 3);
+        // Double-click on song 2 = enqueue now.
+        let (y2, l2) = row_with(&r, "song 2").unwrap();
+        app.on_term(click(col(l2, "song 2"), y2 as u16));
+        app.on_term(click(col(l2, "song 2"), y2 as u16));
+        assert_eq!(app.library.selected, 1);
+        assert!(
+            app.logs.texts().iter().any(|t| t.starts_with("queue: add")),
+            "{:?}",
+            app.logs.texts()
+        );
+        // A prompt owns the keys: clicks do nothing.
+        app.on_key(key(KeyCode::Char('f')));
+        assert!(!app.on_term(click(x, y as u16)));
+        assert_eq!(app.library.selected, 1);
+
+        // Logs: the wheel scrolls back.
+        app.on_key(key(KeyCode::Esc));
+        app.switch_view(View::Logs);
+        for i in 0..60 {
+            app.logs
+                .push(crate::notice::Level::Info, format!("entry {i}"));
+        }
+        let r = rows(&render(&app, 80, 20));
+        assert!(row_with(&r, "scrolled").is_none());
+        let (ly, ll) = row_with(&r, "entry 59").unwrap();
+        app.on_term(wheel(false, col(ll, "entry 59"), ly as u16));
+        let r = rows(&render(&app, 80, 20));
+        assert!(row_with(&r, "scrolled").is_some());
+        assert!(row_with(&r, "entry 59").is_none() && row_with(&r, "entry 56").is_some());
     }
 
     fn remote(id: &str) -> yamp_proto::RemoteTrack {

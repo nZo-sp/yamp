@@ -13,6 +13,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::Action;
+use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
 
 /// Entries kept; older ones are dropped.
@@ -104,7 +105,7 @@ impl Logs {
         Action::Redraw
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits) {
         let title = if self.bottom.is_some() {
             " Log (UTC) · scrolled, G follows "
         } else {
@@ -120,6 +121,13 @@ impl Logs {
             return;
         };
         let top = (bottom + 1).saturating_sub(rows);
+        hits.push(
+            inner,
+            Hit::List {
+                list: ListId::Logs,
+                first: top,
+            },
+        );
         let lines: Vec<Line> = self
             .entries
             .range(top..=bottom)

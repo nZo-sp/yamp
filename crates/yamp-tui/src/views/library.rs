@@ -10,7 +10,8 @@ use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState};
 use yamp_proto::{EnqueuePosition, Method, Song, SongPage};
 
 use super::input::{Prompt, PromptKey};
-use super::{Action, fmt_ms};
+use super::{Action, fmt_ms, table_rows};
+use crate::mouse::{Hit, Hits, ListId};
 
 pub const PAGE_SIZE: u32 = 100;
 
@@ -87,6 +88,15 @@ impl Library {
 
     fn selected_song(&self) -> Option<&Song> {
         self.page.songs.get(self.selected)
+    }
+
+    /// Moves the cursor to row `i` of the page (mouse); false if there is no such row.
+    pub fn select(&mut self, i: usize) -> bool {
+        let ok = i < self.page.songs.len();
+        if ok {
+            self.selected = i;
+        }
+        ok
     }
 
     /// The prompt has focus and takes every key.
@@ -205,7 +215,7 @@ impl Library {
         Action::Redraw
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits) {
         let [filters, list, footer] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Min(0),
@@ -213,7 +223,7 @@ impl Library {
         ])
         .areas(area);
         self.draw_filters(f, filters);
-        self.draw_list(f, list);
+        self.draw_list(f, list, hits);
         match &self.prompt {
             Some(p) => p.draw(f, footer),
             None => f.render_widget(
@@ -251,7 +261,7 @@ impl Library {
         f.render_widget(Line::from(spans), area);
     }
 
-    fn draw_list(&self, f: &mut Frame, area: Rect) {
+    fn draw_list(&self, f: &mut Frame, area: Rect, hits: &Hits) {
         let block = super::block().title(" Library ");
         if self.page.songs.is_empty() {
             let msg = if self.loading { "" } else { " no songs match" };
@@ -291,6 +301,14 @@ impl Library {
         .row_highlight_style(Style::new().reversed());
         let mut state = TableState::default().with_selected(Some(self.selected));
         f.render_stateful_widget(table, area, &mut state);
+        let first = state.offset();
+        hits.push(
+            table_rows(area),
+            Hit::List {
+                list: ListId::Library,
+                first,
+            },
+        );
     }
 }
 

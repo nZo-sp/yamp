@@ -66,9 +66,9 @@ pub fn draw(f: &mut Frame, app: &App) {
     } else {
         match app.view {
             View::NowPlaying => now_playing::draw(f, main, app),
-            View::Library => app.library.draw(f, main),
-            View::Download => app.downloads.draw(f, main, &app.store),
-            View::Logs => app.logs.draw(f, main),
+            View::Library => app.library.draw(f, main, &app.hits),
+            View::Download => app.downloads.draw(f, main, &app.store, &app.hits),
+            View::Logs => app.logs.draw(f, main, &app.hits),
         }
         for (i, modal) in app.modals.iter().enumerate() {
             app.hits.set_layer(i + 1);
@@ -87,6 +87,16 @@ pub fn draw(f: &mut Frame, app: &App) {
     draw_status_bar(f, bar, app);
     if app.help {
         help::draw(f, main);
+    }
+}
+
+/// The body rows of a bordered table with a one-line header drawn in `area`.
+pub fn table_rows(area: Rect) -> Rect {
+    let inner = block().inner(area);
+    Rect {
+        y: inner.y + 1,
+        height: inner.height.saturating_sub(1),
+        ..inner
     }
 }
 
