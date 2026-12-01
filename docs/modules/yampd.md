@@ -72,7 +72,7 @@ background rescan (the reply doesn't wait for it). `player.volume` only updates 
 config (`note_volume`); it is saved by the next `settings.set` or by `flush` at shutdown.
 
 ## Running as a service
-`contrib/yampd.service` is a systemd **user** unit (`ExecStart=%h/.cargo/bin/yampd`,
+`contrib/yamp.service` is a systemd **user** unit (`ExecStart=%h/.cargo/bin/yamp --daemon`,
 `Restart=on-failure`, ordered after PipeWire/PulseAudio). SIGTERM is the normal stop path.
 Logs go to stdout; color codes are only used when stdout is a terminal, so the journal stays
 clean.

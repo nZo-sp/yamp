@@ -2,7 +2,9 @@
 
 ## Purpose
 The single localhost HTTP server (D1, D7, D8): REST routes and the `/ws` WebSocket over the
-`Dispatcher`, plus the generated agent index.
+`Dispatcher`, plus the generated agent index. `GET /daemon` (`daemon.info`) and
+`POST /daemon/shutdown` (`daemon.shutdown`) let the `yamp` binary detect and stop the
+daemon (see `yamp.md`).
 
 ## Main files
 - `crates/yampd/src/http/routes.rs`: `ROUTES`, the route table (`Route { verb, path, method,

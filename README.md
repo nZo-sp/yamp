@@ -26,23 +26,40 @@ Scope simple and lightweight audio player (modular)
 - architecture needs to take in account that in future we can add expansions like, sound effect and tuining, so we should think to a some kind of sound pipeline where we can attach "nodes" affecting the sound and pass to the next node, the last node is the output
 # Usage
 
+## Install
+One executable, `yamp`, runs both the daemon and the TUI:
+```sh
+cargo uninstall yampd yamp-tui         # first, if you installed the old separate binaries
+cargo install --path crates/yamp
+```
+
+| Command | What it does |
+|---|---|
+| `yamp` | Opens the TUI. If no daemon is running, starts one in the background first (log: `~/.local/state/yamp/daemon.log`). |
+| `yamp --daemon [--dev-play]` | Runs only the daemon, in the foreground (logs to stdout). |
+| `yamp --addr HOST:PORT` | Runs only the TUI, connected to `HOST:PORT`. Never starts a daemon. |
+
+A daemon started by `yamp` keeps running after you close the terminal. To stop it:
+quit the TUI that started it and answer `Y` (the default) to `Stop the daemon too?`, or
+`curl -X POST localhost:7373/daemon/shutdown`.
+
 ## Run the daemon
 ```sh
-cargo run --release -p yampd          # or: cargo install --path crates/yampd && yampd
+yamp --daemon                          # or, from the repo: cargo run --release -p yamp -- --daemon
 ```
 - Listens on `http://127.0.0.1:7373` (localhost only, no auth).
 - Config: `~/.config/yamp/config.toml` (written with defaults on first run): `library_path`
   (default `~/Music`), `port`, `volume`, `[providers.ytdlp] subdir`. The DB is at
   `~/.local/share/yamp/library.db`. The library is scanned at startup.
-- Logs: `RUST_LOG=debug yampd` for more detail.
+- Logs: `RUST_LOG=debug yamp --daemon` for more detail.
 
-As a systemd user service:
+As a systemd user service (then plain `yamp` just attaches the TUI):
 ```sh
-cargo install --path crates/yampd
-cp contrib/yampd.service ~/.config/systemd/user/
+cargo install --path crates/yamp
+cp contrib/yamp.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now yampd
-journalctl --user -u yampd -f
+systemctl --user enable --now yamp
+journalctl --user -u yamp -f
 ```
 
 ## Control it
@@ -57,6 +74,7 @@ curl -s -X POST localhost:7373/player/volume -d '{"volume": 40}'
 curl -s 'localhost:7373/library/songs?q=love&limit=10'
 curl -s -X POST localhost:7373/library/songs/1/tags/rock
 curl -s localhost:7373/status
+curl -s localhost:7373/daemon                                        # name, version, pid
 ```
 Tag expressions: `,` = AND, `|` = OR (binds tighter): `rock|metal,live` = (rock OR metal) AND live.
 
@@ -64,11 +82,13 @@ Realtime clients connect to `ws://127.0.0.1:7373/ws` (see the index for the prot
 
 ## TUI
 ```sh
-cargo run --release -p yamp-tui        # or: cargo install --path crates/yamp-tui && yamp
-yamp --addr 127.0.0.1:7373             # default address
+yamp                                   # attach, or start a daemon and attach
+yamp --addr 127.0.0.1:7373             # attach only
 ```
-The TUI only connects to a running `yampd` (it never starts one) and reconnects by itself
-if the daemon restarts. Quitting it (`q`) leaves the music playing.
+Plain `yamp` uses the address from the config file. The TUI reconnects by itself if the
+daemon restarts. Quitting it (`q`) leaves the music playing, unless this `yamp` started the
+daemon: then it asks `Stop the daemon too? [Y/n]` (`Enter`/`y` stop, `n` keep playing,
+`Esc` don't quit).
 
 Views (`Tab` / `Shift-Tab`): **Now playing** (song, progress, queue), **Library** (search,
 tag filter, enqueue), **Song** (tags and lyrics; `e` opens the lyrics in `$VISUAL` /
@@ -85,7 +105,7 @@ Requirements:
   With ffmpeg, tracks without an m4a stream are converted to mp3. Without it, such tracks
   fail with a clear "no m4a" error.
 
-Both are checked once at startup; restart `yampd` after installing them. Your yt-dlp
+Both are checked once at startup; restart the daemon after installing them. Your yt-dlp
 config file is ignored (`--ignore-config`).
 
 ```sh
