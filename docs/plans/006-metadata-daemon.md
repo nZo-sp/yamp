@@ -39,7 +39,7 @@ Design choices made here (spec left them to the plan):
 - Docs: `docs/modules/{library,player,proto,api,provider,yampd}.md`, README (Downloads), `AGENTS.md`.
 
 ## Tasks
-- [ ] 1. [M] Library schema (M9, M4 storage): migration adding `year`, `genre` and
+- [x] 1. [M] Library schema (M9, M4 storage): migration adding `year`, `genre` and
   `title/artist/album/year/genre_override`; `Song` gets `year`, `genre`; queries return
   effective values (`COALESCE`), text search covers genre; scanner reads year/genre.
   Tests: migration from the current version, overrides win, rescan keeps overrides.

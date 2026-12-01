@@ -39,6 +39,26 @@ CREATE TABLE lyrics (
     text    TEXT NOT NULL,
     format  TEXT NOT NULL CHECK (format IN ('plain', 'lrc'))
 );
+"#, r#"
+ALTER TABLE songs ADD COLUMN year INTEGER;
+ALTER TABLE songs ADD COLUMN genre TEXT;
+ALTER TABLE songs ADD COLUMN title_override TEXT;
+ALTER TABLE songs ADD COLUMN artist_override TEXT;
+ALTER TABLE songs ADD COLUMN album_override TEXT;
+ALTER TABLE songs ADD COLUMN year_override INTEGER;
+ALTER TABLE songs ADD COLUMN genre_override TEXT;
+
+-- Effective metadata: an override (set when an edit couldn't be written to the file)
+-- wins over the file's value. An empty override ('' or year 0) clears the field.
+CREATE VIEW songs_v AS
+SELECT id, rel_path, hash, size, mtime,
+       COALESCE(NULLIF(title_override, ''), title) AS title,
+       NULLIF(COALESCE(artist_override, artist), '') AS artist,
+       NULLIF(COALESCE(album_override, album), '') AS album,
+       duration_ms, missing, added_at,
+       NULLIF(COALESCE(year_override, year), 0) AS year,
+       NULLIF(COALESCE(genre_override, genre), '') AS genre
+FROM songs;
 "#];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -65,6 +85,8 @@ pub struct Song {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub duration_ms: Option<u64>,
+    pub year: Option<i32>,
+    pub genre: Option<String>,
     /// File no longer on disk. Excluded from playback; metadata kept.
     pub missing: bool,
     /// Seconds since the Unix epoch.
@@ -92,6 +114,8 @@ pub struct NewSong {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub duration_ms: Option<u64>,
+    pub year: Option<i32>,
+    pub genre: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,8 +160,9 @@ pub fn normalize_tag(tag: &str) -> Result<String> {
     Ok(t)
 }
 
-const SONG_COLS: &str =
-    "id, rel_path, hash, size, mtime, title, artist, album, duration_ms, missing, added_at";
+/// Columns of the `songs_v` view (effective metadata, see the migration).
+const SONG_COLS: &str = "id, rel_path, hash, size, mtime, title, artist, album, duration_ms, \
+                         missing, added_at, year, genre";
 
 fn song_from_row(r: &Row<'_>) -> rusqlite::Result<Song> {
     Ok(Song {
@@ -152,6 +177,8 @@ fn song_from_row(r: &Row<'_>) -> rusqlite::Result<Song> {
         duration_ms: r.get::<_, Option<i64>>(8)?.map(|d| d as u64),
         missing: r.get(9)?,
         added_at: r.get(10)?,
+        year: r.get(11)?,
+        genre: r.get(12)?,
     })
 }
 
@@ -206,8 +233,8 @@ impl Library {
     pub fn insert_song(&self, s: &NewSong) -> Result<SongId> {
         self.conn.execute(
             "INSERT INTO songs (rel_path, hash, size, mtime, title, artist, album, duration_ms,
-                                missing, added_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9)",
+                                missing, added_at, year, genre)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?10, ?11)",
             params![
                 s.rel_path,
                 s.hash as i64,
@@ -217,7 +244,9 @@ impl Library {
                 s.artist,
                 s.album,
                 s.duration_ms.map(|d| d as i64),
-                now_secs()
+                now_secs(),
+                s.year,
+                s.genre
             ],
         )?;
         Ok(SongId(self.conn.last_insert_rowid()))
@@ -226,7 +255,7 @@ impl Library {
     pub fn song(&self, id: SongId) -> Result<Song> {
         self.conn
             .query_row(
-                &format!("SELECT {SONG_COLS} FROM songs WHERE id = ?1"),
+                &format!("SELECT {SONG_COLS} FROM songs_v WHERE id = ?1"),
                 [id.0],
                 song_from_row,
             )
@@ -238,7 +267,7 @@ impl Library {
         Ok(self
             .conn
             .query_row(
-                &format!("SELECT {SONG_COLS} FROM songs WHERE rel_path = ?1"),
+                &format!("SELECT {SONG_COLS} FROM songs_v WHERE rel_path = ?1"),
                 [rel_path],
                 song_from_row,
             )
@@ -249,12 +278,12 @@ impl Library {
     pub fn songs(&self) -> Result<Vec<Song>> {
         let mut st = self
             .conn
-            .prepare(&format!("SELECT {SONG_COLS} FROM songs ORDER BY id"))?;
+            .prepare(&format!("SELECT {SONG_COLS} FROM songs_v ORDER BY id"))?;
         let rows = st.query_map([], song_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// One page of songs (missing ones included) whose title, artist, album or path
+    /// One page of songs (missing ones included) whose title, artist, album, genre or path
     /// contains `query.text` (case-insensitive for ASCII) and that match `query.tags`.
     /// Ordered by artist, album, title. Returns the page and the total match count.
     pub fn search_songs(&self, query: &SongQuery<'_>) -> Result<(Vec<Song>, u64)> {
@@ -269,20 +298,22 @@ impl Library {
             pattern = format!("%{escaped}%");
             filter.push_str(
                 " AND (title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\'
-                       OR album LIKE ? ESCAPE '\\' OR rel_path LIKE ? ESCAPE '\\')",
+                       OR album LIKE ? ESCAPE '\\' OR genre LIKE ? ESCAPE '\\'
+                       OR rel_path LIKE ? ESCAPE '\\')",
             );
-            args.extend([pattern.as_str(); 4]);
+            args.extend([pattern.as_str(); 5]);
         }
         if let Some(expr) = query.tags {
             expr.push_sql(&mut filter, &mut args);
         }
+        // The view is aliased `songs` because tag filters refer to `songs.id`.
         let total: i64 = self.conn.query_row(
-            &format!("SELECT COUNT(*) FROM songs{filter}"),
+            &format!("SELECT COUNT(*) FROM songs_v AS songs{filter}"),
             params_from_iter(&args),
             |r| r.get(0),
         )?;
         let sql = format!(
-            "SELECT {SONG_COLS} FROM songs{filter}
+            "SELECT {SONG_COLS} FROM songs_v AS songs{filter}
              ORDER BY artist IS NULL, artist COLLATE NOCASE, album COLLATE NOCASE,
                       title COLLATE NOCASE, id
              LIMIT {} OFFSET {}",
@@ -294,11 +325,12 @@ impl Library {
     }
 
     /// Overwrites the file fields of a song (path, hash, metadata) and clears `missing`.
-    /// Tags and lyrics are kept.
+    /// Tags, lyrics and metadata overrides are kept.
     pub fn update_song(&self, id: SongId, s: &NewSong) -> Result<()> {
         let n = self.conn.execute(
             "UPDATE songs SET rel_path = ?2, hash = ?3, size = ?4, mtime = ?5, title = ?6,
-                              artist = ?7, album = ?8, duration_ms = ?9, missing = 0
+                              artist = ?7, album = ?8, duration_ms = ?9, year = ?10,
+                              genre = ?11, missing = 0
              WHERE id = ?1",
             params![
                 id.0,
@@ -309,7 +341,9 @@ impl Library {
                 s.title,
                 s.artist,
                 s.album,
-                s.duration_ms.map(|d| d as i64)
+                s.duration_ms.map(|d| d as i64),
+                s.year,
+                s.genre
             ],
         )?;
         if n == 0 {
@@ -456,6 +490,8 @@ pub(crate) mod tests {
             artist: Some("Artist".into()),
             album: None,
             duration_ms: Some(180_000),
+            year: Some(1997),
+            genre: None,
         }
     }
 
@@ -516,6 +552,28 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(v as usize, MIGRATIONS.len());
         assert_eq!(lib.songs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn migrates_a_version_1_db() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lib.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+            conn.execute(
+                "INSERT INTO songs (rel_path, hash, size, mtime, title, artist, album,
+                                    duration_ms, added_at)
+                 VALUES ('a.mp3', 1, 2, 3, 'T', 'A', NULL, 1000, 4)",
+                [],
+            )
+            .unwrap();
+        }
+        let lib = Library::open(&path).unwrap();
+        let s = lib.song_by_path("a.mp3").unwrap().unwrap();
+        assert_eq!((s.title.as_str(), s.artist.as_deref()), ("T", Some("A")));
+        assert_eq!((s.year, s.genre), (None, None));
     }
 
     #[test]

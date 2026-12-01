@@ -241,6 +241,8 @@ fn read_file(root: &Path, rel: &str, stat: &Stat) -> std::result::Result<NewSong
         artist: None,
         album: None,
         duration_ms: None,
+        year: None,
+        genre: None,
     };
     // Unreadable tags are not fatal: the file is indexed with its file name as title.
     match lofty::read_from_path(&path) {
@@ -256,6 +258,8 @@ fn read_file(root: &Path, rel: &str, stat: &Stat) -> std::result::Result<NewSong
                 }
                 song.artist = clean(tag.artist());
                 song.album = clean(tag.album());
+                song.genre = clean(tag.genre());
+                song.year = tag.date().map(|d| i32::from(d.year)).filter(|&y| y > 0);
             }
         }
         Err(e) => tracing::debug!(path = %path.display(), error = %e, "no readable tags"),
@@ -345,6 +349,68 @@ mod tests {
         let r = scan(&mut lib, root).unwrap();
         assert_eq!((r.added, r.unchanged), (0, 2));
         assert!(!r.changed());
+    }
+
+    /// Writes title/artist/year/genre into a file with lofty (RIFF INFO for WAV).
+    fn write_tags(path: &Path, title: &str, year: u16, genre: &str) {
+        use lofty::config::WriteOptions;
+        use lofty::tag::{Tag, TagType};
+        let mut tag = Tag::new(TagType::RiffInfo);
+        tag.set_title(title.into());
+        tag.set_artist("Artist".into());
+        tag.set_genre(genre.into());
+        tag.set_date(lofty::tag::items::Timestamp {
+            year,
+            ..Default::default()
+        });
+        tag.save_to_path(path, WriteOptions::default()).unwrap();
+    }
+
+    #[test]
+    fn reads_year_and_genre_and_keeps_overrides() {
+        let (dir, mut lib) = setup();
+        let root = dir.path();
+        let path = root.join("a.wav");
+        wav(&path, 1, 800);
+        write_tags(&path, "Song", 1997, "Alt Rock");
+        scan(&mut lib, root).unwrap();
+        let s = lib.song_by_path("a.wav").unwrap().unwrap();
+        assert_eq!(
+            (s.title.as_str(), s.year, s.genre.as_deref()),
+            ("Song", Some(1997), Some("Alt Rock"))
+        );
+
+        // Overrides win; '' / 0 clear a field.
+        lib.conn
+            .execute(
+                "UPDATE songs SET title_override = 'Fixed', artist_override = '',
+                                  year_override = 0, genre_override = 'Rock' WHERE id = ?1",
+                [s.id.0],
+            )
+            .unwrap();
+        let check = |lib: &Library| {
+            let s = lib.song(s.id).unwrap();
+            assert_eq!(
+                (s.title.as_str(), s.artist, s.year, s.genre.as_deref()),
+                ("Fixed", None, None, Some("Rock"))
+            );
+        };
+        check(&lib);
+
+        // A changed file is re-read but the overrides stay.
+        write_tags(&path, "Other", 2001, "Pop");
+        let r = scan(&mut lib, root).unwrap();
+        assert_eq!(r.updated, 1);
+        check(&lib);
+        let (page, total) = lib
+            .search_songs(&crate::SongQuery {
+                text: Some("rock"),
+                tags: None,
+                limit: 10,
+                offset: 0,
+            })
+            .unwrap();
+        assert_eq!((page.len(), total), (1, 1), "search sees the effective genre");
     }
 
     #[test]

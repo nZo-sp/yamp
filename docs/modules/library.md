@@ -12,9 +12,16 @@ expressions.
 - `crates/yamp-library/src/handle.rs`: `LibraryHandle`, async access to the library thread.
 
 ## Schema
-- `songs(id, rel_path UNIQUE, hash, size, mtime, title, artist, album, duration_ms, missing, added_at)`
+- `songs(id, rel_path UNIQUE, hash, size, mtime, title, artist, album, duration_ms, missing,
+  added_at, year, genre, title_override, artist_override, album_override, year_override,
+  genre_override)`
   - `rel_path` is relative to the library root, `/`-separated; it is the song identity.
   - `hash` is a u64 xxh3 stored as i64 bits; `mtime` is ms since epoch; `added_at` is seconds.
+  - `title`..`genre` come from the file tags (the scanner overwrites them). `*_override`
+    holds an edit that couldn't be written to the file; the scanner never touches it.
+- View `songs_v`: the same rows with **effective** metadata = override if set, else the
+  file value; an empty override (`''`, year `0`) clears the field (title falls back to the
+  file value). Every read of songs goes through it; writes go to `songs`.
 - `song_tags(song_id, tag)`, PK on both, index on `tag`, cascade on song delete.
 - `lyrics(song_id PK, text, format IN ('plain','lrc'))`, cascade on song delete.
 
@@ -26,13 +33,13 @@ expressions.
 - Tags: `tags(id)` (sorted), `set_tags(id, &[..])` (replace, atomic), `add_tag`, `remove_tag`,
   `all_tags()` → `(tag, count)`.
 - Lyrics: `lyrics(id)`, `set_lyrics(id, text, format)`; blank text deletes.
-- Types: `Song`, `NewSong`, `SongId`, `Lyrics`, `LyricsFormat` (`as_str`/`parse`), `SongQuery`,
+- Types: `Song` (effective metadata incl. `year`, `genre`), `NewSong`, `SongId`, `Lyrics`, `LyricsFormat` (`as_str`/`parse`), `SongQuery`,
   `ScanReport` (`changed()`), `TagExpr` (`parse`/`FromStr`, `clauses()`, `Display`).
 - `normalize_tag(&str)`: trim + lowercase; rejects empty, `,` and `|`.
 - Playback queries: `matching_ids(&TagExpr)`, `all_playable_ids()`; both skip missing songs
   and return ids ordered by id (callers shuffle).
 - Browsing: `search_songs(&SongQuery { text, tags, limit, offset }) -> (page, total)`;
-  `text` is a case-insensitive (ASCII) substring of title/artist/album/path (LIKE wildcards
+  `text` is a case-insensitive (ASCII) substring of title/artist/album/genre/path (LIKE wildcards
   escaped), missing songs included, ordered by artist (none last), album, title, id.
 
 ## Tag expressions
@@ -52,7 +59,7 @@ the canonical form. SQL: one `EXISTS (... tag IN (...))` per clause.
 3. New path whose hash matches a move target (oldest id first) → `moved` (row keeps id, tags,
    lyrics). Otherwise → `added`.
 
-Hash: xxh3 over `size` (LE u64) + first MiB + last MiB (non-overlapping). Metadata comes from
+Hash: xxh3 over `size` (LE u64) + first MiB + last MiB (non-overlapping). Metadata (title, artist, album, genre, year from the tag date) comes from
 `lofty`; unreadable tags are not an error (title falls back to the file stem). Per-file
 errors go into `ScanReport.errors` and don't abort the scan. A missing/non-dir root returns
 `Error::Io` and leaves the DB untouched.
