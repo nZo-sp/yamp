@@ -48,7 +48,8 @@ never starts it.
   jobs, events keep them live. Searches use `Tag::Search(generation)`; `downloads.add` is a
   plain command (the queued job arrives as a `download_progress` event). `Store` keeps the
   library song id of each `download_finished` (`downloaded_songs`), so only jobs finished
-  while connected can be enqueued. A `download_failed` event is also shown in the status
+  while connected can be enqueued. A snapshot clears both (job ids restart with the
+  daemon). A `download_failed` event is also shown in the status
   bar.
 - Lyrics editing: `e` sets a flag; the run loop drops the `EventStream` (so its reader
   thread doesn't steal the editor's keys), calls `ratatui::restore()`, awaits the editor

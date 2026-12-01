@@ -47,6 +47,10 @@ impl Store {
             Event::Snapshot(snap) => {
                 self.status = Some(snap.status);
                 self.queue = snap.queue;
+                // Job ids restart with the daemon, so old jobs (and their songs) can't be
+                // trusted; the download view refetches the list after each connect.
+                self.downloads.clear();
+                self.downloaded_songs.clear();
             }
             Event::StatusChanged { state } => {
                 if let Some(s) = &mut self.status {
@@ -221,6 +225,17 @@ mod tests {
         assert_eq!(st.queue.songs[0], a);
         assert_eq!(st.current_song(), Some(&a));
         assert!(st.queue.songs[1].tags.is_empty());
+    }
+
+    #[test]
+    fn snapshot_forgets_downloads() {
+        let mut st = Store::default();
+        st.downloaded_songs.insert(1, 42);
+        st.set_downloads(vec![]);
+        assert!(st.downloaded_songs.is_empty());
+        st.downloaded_songs.insert(1, 42);
+        st.apply(snapshot());
+        assert!(st.downloaded_songs.is_empty() && st.downloads.is_empty());
     }
 
     #[test]
