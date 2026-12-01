@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 use super::*;
-use crate::BoxFuture;
+use crate::{BoxFuture, Download};
 
 /// Downloads block until the test releases them via `release`.
 #[derive(Default)]
@@ -71,7 +71,7 @@ impl Provider for Fake {
         track: &'a RemoteTrack,
         dest_dir: &'a Path,
         progress: &'a watch::Sender<Progress>,
-    ) -> BoxFuture<'a, Result<PathBuf, Error>> {
+    ) -> BoxFuture<'a, Result<Download, Error>> {
         Box::pin(async move {
             let gate = self.gates.lock().unwrap().remove(&track.id);
             let n = self.running.fetch_add(1, Ordering::SeqCst) + 1;
@@ -86,7 +86,10 @@ impl Provider for Fake {
                     .unwrap_or(Err("gate dropped".into()))
                     .map_err(Error::Failed)?;
             }
-            Ok(dest_dir.join(format!("{}.m4a", track.id)))
+            Ok(Download {
+                path: dest_dir.join(format!("{}.m4a", track.id)),
+                meta: None,
+            })
         })
     }
 }

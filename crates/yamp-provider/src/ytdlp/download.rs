@@ -1,6 +1,9 @@
 //! `yt-dlp` downloads (D11): m4a if the track has it; otherwise mp3 through ffmpeg if
 //! present; otherwise a clear error.
 //!
+//! yt-dlp also prints the raw metadata fields; they are resolved (`meta.rs`) and the file
+//! is renamed to `Artist - Title [id].ext` (M3).
+//!
 //! yt-dlp runs in its own process group. If the download future is dropped before yt-dlp
 //! exits (cancel, shutdown), the whole group is killed (ffmpeg included) and partial files
 //! are removed.
@@ -13,11 +16,15 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::watch;
 
+use super::meta::{RawMeta, resolve_meta};
 use super::progress::{self, Line};
-use crate::{Error, Progress, RemoteTrack};
+use crate::{Download, Error, Progress, RemoteTrack, TrackMeta};
 
-/// Output file name inside the destination folder (spec 001).
+/// yt-dlp's output file name inside the destination folder (spec 001); kept when the
+/// resolved name can't be used.
 pub(super) const OUTPUT_TEMPLATE: &str = "%(uploader)s - %(title)s [%(id)s].%(ext)s";
+/// Byte cap of the `Artist - Title` part of a renamed file (names are limited to 255).
+const MAX_STEM: usize = 180;
 const NO_FORMAT: &str = "Requested format is not available";
 
 /// A YouTube video id: what we accept, so a request can't smuggle in arbitrary URLs/options.
@@ -39,8 +46,11 @@ pub(super) fn args(id: &str, dest_dir: &Path, ffmpeg: bool) -> Vec<OsString> {
         "--progress",
         "--progress-template",
         progress::TEMPLATE,
+        "--embed-metadata",
         "--print",
         progress::FILE_TEMPLATE,
+        "--print",
+        progress::META_TEMPLATE,
         "-o",
         OUTPUT_TEMPLATE,
     ]
@@ -75,7 +85,7 @@ pub(super) async fn download(
     track: &RemoteTrack,
     dest_dir: &Path,
     progress_tx: &watch::Sender<Progress>,
-) -> Result<PathBuf, Error> {
+) -> Result<Download, Error> {
     if !valid_id(&track.id) {
         return Err(Error::Failed(format!("invalid video id: {:?}", track.id)));
     }
@@ -98,7 +108,7 @@ pub(super) async fn download(
     let mut stderr = child.stderr.take().expect("piped stderr");
 
     let read_stdout = async {
-        let mut file = None;
+        let (mut file, mut meta) = (None, None);
         let mut lines = BufReader::new(stdout).split(b'\n');
         while let Ok(Some(line)) = lines.next_segment().await {
             match progress::parse_line(&line) {
@@ -106,17 +116,18 @@ pub(super) async fn download(
                     progress_tx.send_replace(p);
                 }
                 Line::File(f) => file = Some(f),
+                Line::Meta(m) => meta = Some(m),
                 Line::Other => {}
             }
         }
-        file
+        (file, meta)
     };
     let read_stderr = async {
         let mut buf = Vec::new();
         let _ = stderr.read_to_end(&mut buf).await;
         buf
     };
-    let (file, err) = tokio::join!(read_stdout, read_stderr);
+    let ((file, meta), err) = tokio::join!(read_stdout, read_stderr);
     let status = child
         .wait()
         .await
@@ -137,7 +148,12 @@ pub(super) async fn download(
     match file {
         Some(f) if f.is_file() => {
             guard.dir = PathBuf::new(); // success: keep everything
-            Ok(f)
+            let meta = parse_meta(meta.as_deref(), track);
+            let path = match &meta {
+                Some(m) => rename(f, m, &track.id),
+                None => f,
+            };
+            Ok(Download { path, meta })
         }
         Some(f) => Err(Error::Failed(format!(
             "yt-dlp reported {} but it does not exist",
@@ -146,6 +162,77 @@ pub(super) async fn download(
         None => Err(Error::Failed(
             "yt-dlp did not report a downloaded file".into(),
         )),
+    }
+}
+
+/// Resolves the printed metadata; `None` (with a warning) if yt-dlp printed none or garbage.
+fn parse_meta(json: Option<&[u8]>, track: &RemoteTrack) -> Option<TrackMeta> {
+    let Some(json) = json else {
+        tracing::warn!(id = %track.id, "yt-dlp printed no metadata");
+        return None;
+    };
+    match serde_json::from_slice::<serde_json::Value>(json) {
+        Ok(v) if v.is_object() => Some(resolve_meta(&RawMeta::from_json(&v), &track.title)),
+        _ => {
+            let text = String::from_utf8_lossy(json);
+            tracing::warn!(id = %track.id, "unreadable yt-dlp metadata: {text}");
+            None
+        }
+    }
+}
+
+/// `Artist - Title [id].ext` (or `Title [id].ext`) for `meta`, safe as a file name: no
+/// `/`, NUL or control characters, no leading `.`, at most [`MAX_STEM`] bytes before the
+/// ` [id]`.
+pub(super) fn file_name(meta: &TrackMeta, id: &str, ext: &str) -> String {
+    let stem = match &meta.artist {
+        Some(a) => format!("{a} - {}", meta.title),
+        None => meta.title.clone(),
+    };
+    let stem: String = stem
+        .chars()
+        .map(|c| if c == '/' { '_' } else { c })
+        .filter(|c| !c.is_control())
+        .collect();
+    let mut stem = stem.trim().trim_start_matches('.').trim_start().to_owned();
+    if stem.len() > MAX_STEM {
+        let mut end = MAX_STEM;
+        while !stem.is_char_boundary(end) {
+            end -= 1;
+        }
+        stem.truncate(end);
+        stem.truncate(stem.trim_end().len());
+    }
+    let name = if stem.is_empty() {
+        format!("[{id}]")
+    } else {
+        format!("{stem} [{id}]")
+    };
+    if ext.is_empty() {
+        name
+    } else {
+        format!("{name}.{ext}")
+    }
+}
+
+/// Renames yt-dlp's file to [`file_name`]; keeps yt-dlp's name if the target exists or the
+/// rename fails.
+fn rename(path: PathBuf, meta: &TrackMeta, id: &str) -> PathBuf {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let target = path.with_file_name(file_name(meta, id, ext));
+    if target == path {
+        return path;
+    }
+    if target.exists() {
+        tracing::warn!(target = %target.display(), "rename target exists, keeping yt-dlp's name");
+        return path;
+    }
+    match std::fs::rename(&path, &target) {
+        Ok(()) => target,
+        Err(e) => {
+            tracing::warn!(file = %path.display(), "cannot rename download: {e}");
+            path
+        }
     }
 }
 

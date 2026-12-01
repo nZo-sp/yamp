@@ -128,7 +128,7 @@ impl Provider for YtDlp {
         track: &'a RemoteTrack,
         dest_dir: &'a Path,
         progress: &'a watch::Sender<Progress>,
-    ) -> BoxFuture<'a, Result<PathBuf, Error>> {
+    ) -> BoxFuture<'a, Result<crate::Download, Error>> {
         Box::pin(download::download(
             &self.bin,
             self.ffmpeg,

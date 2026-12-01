@@ -24,7 +24,7 @@ async fn run_fake(
     dir: &Path,
     id: &str,
     ffmpeg: bool,
-) -> (Result<PathBuf, Error>, watch::Receiver<Progress>) {
+) -> (Result<Download, Error>, watch::Receiver<Progress>) {
     let (tx, rx) = watch::channel(Progress::default());
     let r = download(&fake_bin(), ffmpeg, &RemoteTrack::from_id(id), dir, &tx).await;
     (r, rx)
@@ -91,20 +91,100 @@ async fn bad_id_fails_without_running() {
     assert!(matches!(r, Err(Error::Failed(m)) if m.starts_with("invalid video id")));
 }
 
-#[tokio::test]
-async fn success_reports_progress_and_the_file() {
-    let script = format!(
+/// A fake run: the recorded progress, then yt-dlp's file `name` and the `meta` line (if any).
+fn success_script(name: &str, meta: Option<&str>) -> String {
+    let meta = meta.map_or(String::new(), |m| format!("echo 'yamp-meta {m}'\n"));
+    format!(
         "grep -v '^yamp-file' '{}'\n\
-         touch \"$DEST/Up - T [abc].m4a\"\n\
-         echo \"yamp-file $DEST/Up - T [abc].m4a\"\n",
+         touch \"$DEST/{name}\"\n\
+         echo \"yamp-file $DEST/{name}\"\n{meta}",
         fixture("download_m4a.stdout").display()
-    );
-    let dir = dest(&script);
+    )
+}
+
+#[tokio::test]
+async fn success_resolves_meta_and_renames() {
+    let meta = r#"{"title": "Muse - Uprising (Official Video)", "uploader": "MuseVEVO", "channel": "Muse", "artist": null, "artists": null, "track": null, "album": null, "release_year": null, "upload_date": "20090907"}"#;
+    let dir = dest(&success_script(
+        "MuseVEVO - Muse - Uprising (Official Video) [abc].m4a",
+        Some(meta),
+    ));
     let (r, rx) = run_fake(dir.path(), "abc", true).await;
-    assert_eq!(r.unwrap(), dir.path().join("Up - T [abc].m4a"));
+    let d = r.unwrap();
+    assert_eq!(d.path, dir.path().join("Muse - Uprising [abc].m4a"));
+    assert!(d.path.is_file());
+    assert_eq!(
+        d.meta,
+        Some(TrackMeta {
+            title: "Uprising".into(),
+            artist: Some("Muse".into()),
+            album: None,
+            year: Some(2009),
+        })
+    );
     assert_eq!(rx.borrow().percent, Some(100.0));
     let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    assert!(args.contains("--embed-metadata\n"));
+    assert!(args.contains(&format!("{}\n", progress::META_TEMPLATE)));
     assert!(args.ends_with("--\nhttps://www.youtube.com/watch?v=abc\n"));
+}
+
+#[tokio::test]
+async fn without_usable_meta_the_name_is_kept() {
+    for meta in [None, Some("not json"), Some("[1, 2]")] {
+        let dir = dest(&success_script("Up - T [abc].m4a", meta));
+        let (r, _) = run_fake(dir.path(), "abc", true).await;
+        let d = r.unwrap();
+        assert_eq!(d.path, dir.path().join("Up - T [abc].m4a"), "{meta:?}");
+        assert_eq!(d.meta, None);
+    }
+}
+
+#[tokio::test]
+async fn an_existing_target_keeps_yt_dlps_name() {
+    let meta = r#"{"title": "A - B"}"#;
+    let dir = dest(&success_script("Up - A - B [abc].m4a", Some(meta)));
+    std::fs::write(dir.path().join("A - B [abc].m4a"), "other").unwrap();
+    let (r, _) = run_fake(dir.path(), "abc", true).await;
+    let d = r.unwrap();
+    assert_eq!(d.path, dir.path().join("Up - A - B [abc].m4a"));
+    assert_eq!(d.meta.unwrap().artist.as_deref(), Some("A"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("A - B [abc].m4a")).unwrap(),
+        "other"
+    );
+}
+
+#[test]
+fn file_names_are_safe() {
+    let m = |artist: Option<&str>, title: &str| TrackMeta {
+        title: title.into(),
+        artist: artist.map(Into::into),
+        ..TrackMeta::default()
+    };
+    assert_eq!(
+        file_name(&m(Some("AC/DC"), "T.N.T."), "x1", "m4a"),
+        "AC_DC - T.N.T. [x1].m4a"
+    );
+    assert_eq!(
+        file_name(&m(None, "..hidden"), "x1", "mp3"),
+        "hidden [x1].mp3"
+    );
+    assert_eq!(file_name(&m(None, "a\nb\0c"), "x1", "m4a"), "abc [x1].m4a");
+    assert_eq!(file_name(&m(None, " . "), "x1", "m4a"), "[x1].m4a");
+    assert_eq!(file_name(&m(None, "t"), "x1", ""), "t [x1]");
+
+    // Long multibyte names are cut on a char boundary, keeping the id and extension.
+    let long = "è".repeat(200);
+    let name = file_name(&m(Some("A"), &long), "Ml14kGHCBg0", "m4a");
+    assert!(name.ends_with(" [Ml14kGHCBg0].m4a"), "{name}");
+    let stem = name.strip_suffix(" [Ml14kGHCBg0].m4a").unwrap();
+    assert!(
+        stem.len() <= MAX_STEM && stem.len() >= MAX_STEM - 1,
+        "{}",
+        stem.len()
+    );
+    assert!(name.len() < 255);
 }
 
 #[tokio::test]
@@ -211,7 +291,7 @@ async fn real_download() {
     let dir = tempfile::tempdir().unwrap();
     let (tx, rx) = watch::channel(Progress::default());
     // Rostropovich, Bach cello suite 1 prelude (~2 min).
-    let path = download(
+    let d = download(
         &p.bin,
         p.ffmpeg,
         &RemoteTrack::from_id("Ml14kGHCBg0"),
@@ -220,7 +300,8 @@ async fn real_download() {
     )
     .await
     .unwrap();
-    println!("{} ({:?})", path.display(), *rx.borrow());
+    println!("{} ({:?}) {:?}", d.path.display(), *rx.borrow(), d.meta);
+    let path = d.path;
     let mut dec = yamp_audio::Decoder::open(&path).unwrap();
     println!("{:?}, {:?} ms", dec.spec(), dec.duration_ms());
     let mut buf = Vec::new();

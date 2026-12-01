@@ -345,7 +345,7 @@ async fn run_job(inner: Arc<Inner>, provider: Arc<dyn Provider>, job: DownloadJo
     // Keep the last reported progress on the finished job.
     let p = rx.borrow().clone();
     inner.update(id, |j| j.progress = p);
-    inner.finish(id, result);
+    inner.finish(id, result.map(|d| d.path));
 }
 
 #[cfg(test)]

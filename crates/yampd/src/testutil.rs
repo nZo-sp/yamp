@@ -94,7 +94,7 @@ impl Provider for FakeProvider {
         track: &'a RemoteTrack,
         dest_dir: &'a Path,
         progress: &'a tokio::sync::watch::Sender<Progress>,
-    ) -> BoxFuture<'a, Result<PathBuf, yamp_provider::Error>> {
+    ) -> BoxFuture<'a, Result<yamp_provider::Download, yamp_provider::Error>> {
         Box::pin(async move {
             if track.id == "fail" {
                 return Err(yamp_provider::Error::Failed("fake failure".into()));
@@ -105,7 +105,10 @@ impl Provider for FakeProvider {
             });
             let name = format!("{}.wav", track.id);
             wav(dest_dir, &name);
-            Ok(dest_dir.join(name))
+            Ok(yamp_provider::Download {
+                path: dest_dir.join(name),
+                meta: None,
+            })
         })
     }
 }

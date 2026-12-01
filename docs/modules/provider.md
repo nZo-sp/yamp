@@ -11,7 +11,8 @@ library.
   `Event`, `ProviderInfo`; tests (fake provider) in `manager_tests.rs`.
 
 ## Provider trait
-`name()`, `available()`, `search(query, limit)`, `download(track, dest_dir, &watch::Sender<Progress>) -> PathBuf`.
+`name()`, `available()`, `search(query, limit)`, `download(track, dest_dir, &watch::Sender<Progress>) -> Download { path, meta: Option<TrackMeta> }`.
+The manager currently keeps only `path` (the job's result).
 Methods return `BoxFuture` so the trait stays dyn-compatible (`Arc<dyn Provider>`).
 Dropping a `download` future must clean up (kill the child process).
 
@@ -59,7 +60,14 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   --audio-format "m4a>m4a/mp3"` (m4a kept, anything else → mp3). Without: `-f
   bestaudio[ext=m4a]`; yt-dlp's "Requested format is not available" becomes a clear
   "no m4a ... ffmpeg not installed" error. The final path comes from `--print
-  after_move:yamp-file %(filepath)s` and must exist.
+  after_move:yamp-file %(filepath)s` and must exist. `--embed-metadata` writes yt-dlp's
+  own tags.
+- Metadata + rename (M1, M3): `--print after_move:yamp-meta %(.{title,uploader,…})j` gives
+  the raw fields as JSON → `resolve_meta` (fallback title: `track.title`) → the file is
+  renamed to `file_name()`: `Artist - Title [id].ext` (or `Title [id].ext`), `/` → `_`,
+  control chars dropped, no leading `.`, `Artist - Title` capped at 180 bytes on a char
+  boundary. A missing/unparsable meta line → `meta: None`, no rename (warning). An existing
+  target or a failed rename keeps yt-dlp's name (warning).
 - Cancellation: yt-dlp runs in its own process group. Dropping the future before it exits
   runs `kill -s KILL -- -<pgid>` (ffmpeg included); on drop or failure, this id's
   `*.part`, `*.part-Frag*` and `*.ytdl` files (names containing `[<id>]`) are removed.

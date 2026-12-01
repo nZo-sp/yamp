@@ -66,7 +66,7 @@ Design choices made here (spec left them to the plan):
   (`resolve_meta`): prefer yt-dlp's artist/track/album; else split `Artist - Title`; strip
   the noise list; uploader fallback minus ` - Topic` / `VEVO`; year from release_year or
   upload_date. Table-driven tests built from the ~50 real titles in spec 003's session.
-- [ ] 7. [M] yt-dlp download changes (M1, M3): add `--embed-metadata`, `--print after_move:` of the
+- [x] 7. [M] yt-dlp download changes (M1, M3): add `--embed-metadata`, `--print after_move:` of the
   raw fields as JSON; resolve, rename to sanitized `Artist - Title [id].ext` (no `/`, no
   leading `.`, length cap, keep `[id]`; existing target → keep yt-dlp's name);
   `Provider::download` returns `Download { path, meta }`. Update fake-yt-dlp fixtures and

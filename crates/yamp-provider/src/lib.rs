@@ -53,6 +53,14 @@ pub struct TrackMeta {
     pub year: Option<i32>,
 }
 
+/// A finished download.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+    pub path: PathBuf,
+    /// Metadata the provider resolved, if any (the daemon writes it into the file's tags).
+    pub meta: Option<TrackMeta>,
+}
+
 /// Download progress; every field is optional because providers report what they can.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Progress {
@@ -87,12 +95,12 @@ pub trait Provider: Send + Sync + 'static {
         query: &'a str,
         limit: usize,
     ) -> BoxFuture<'a, Result<Vec<RemoteTrack>, Error>>;
-    /// Downloads `track` into `dest_dir` (created by the manager) and returns the file path.
-    /// Progress goes to `progress`.
+    /// Downloads `track` into `dest_dir` (created by the manager) and returns the file path
+    /// and resolved metadata. Progress goes to `progress`.
     fn download<'a>(
         &'a self,
         track: &'a RemoteTrack,
         dest_dir: &'a Path,
         progress: &'a watch::Sender<Progress>,
-    ) -> BoxFuture<'a, Result<PathBuf, Error>>;
+    ) -> BoxFuture<'a, Result<Download, Error>>;
 }

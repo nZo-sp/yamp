@@ -12,6 +12,7 @@ use crate::Progress;
 
 const PROGRESS_PREFIX: &[u8] = b"yamp-progress ";
 const FILE_PREFIX: &[u8] = b"yamp-file ";
+const META_PREFIX: &[u8] = b"yamp-meta ";
 
 /// `--progress-template`: status, downloaded, total, total estimate, speed (B/s), eta (s).
 pub(super) const TEMPLATE: &str = "download:yamp-progress %(progress.status)s \
@@ -19,11 +20,16 @@ pub(super) const TEMPLATE: &str = "download:yamp-progress %(progress.status)s \
     %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s";
 /// `--print` template for the final file path.
 pub(super) const FILE_TEMPLATE: &str = "after_move:yamp-file %(filepath)s";
+/// `--print` template for the raw metadata fields, as one JSON object (see `meta.rs`).
+pub(super) const META_TEMPLATE: &str = "after_move:yamp-meta \
+    %(.{title,uploader,channel,artist,artists,track,album,release_year,upload_date})j";
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Line {
     Progress(Progress),
     File(PathBuf),
+    /// The raw metadata JSON (unparsed).
+    Meta(Vec<u8>),
     Other,
 }
 
@@ -35,6 +41,9 @@ pub(super) fn parse_line(line: &[u8]) -> Line {
             return Line::Other;
         }
         return Line::File(PathBuf::from(OsString::from_vec(path.to_vec())));
+    }
+    if let Some(json) = line.strip_prefix(META_PREFIX) {
+        return Line::Meta(json.to_vec());
     }
     let Some(rest) = line.strip_prefix(PROGRESS_PREFIX) else {
         return Line::Other;
@@ -134,6 +143,10 @@ mod tests {
         assert_eq!(p.eta_secs, None);
         assert_eq!(p.percent, None);
 
+        assert_eq!(
+            parse_line(br#"yamp-meta {"title": "T"}"#),
+            Line::Meta(br#"{"title": "T"}"#.to_vec())
+        );
         // A bare prefix without the trailing space is just noise.
         assert_eq!(lines[5], Line::Other);
         assert_eq!(progress(&lines[6]).percent, Some(100.0));
