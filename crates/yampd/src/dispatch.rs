@@ -232,6 +232,21 @@ impl Dispatcher {
                     .await
             }
             Method::FetchLyrics { id } => json(self.fetch_lyrics(SongId(id)).await?),
+            Method::MarkLyricsSynced { id } => {
+                let song = self
+                    .lib(move |lib| {
+                        let id = SongId(id);
+                        Ok(match lib.mark_lyrics_synced(id)? {
+                            true => Some(song_dto(lib, lib.song(id)?)?),
+                            false => None,
+                        })
+                    })
+                    .await?;
+                if let Some(song) = song {
+                    self.emit(proto::Event::SongUpdated(song));
+                }
+                json(self.song_detail(SongId(id)).await?)
+            }
             Method::SetLyrics { id, text, format } => {
                 let format = match format {
                     proto::LyricsFormat::Plain => yamp_library::LyricsFormat::Plain,
@@ -513,6 +528,7 @@ impl Dispatcher {
                     yamp_library::LyricsSource::User => proto::LyricsSource::User,
                     yamp_library::LyricsSource::Lrclib => proto::LyricsSource::Lrclib,
                 },
+                needs_sync: l.needs_sync,
             });
             Ok(proto::SongDetail { song, lyrics })
         })
@@ -803,7 +819,7 @@ pub fn lib_err(e: yamp_library::Error) -> ApiError {
     use yamp_library::Error as E;
     let code = match &e {
         E::InvalidTag(..) | E::InvalidEdit(_) => ErrorCode::InvalidParams,
-        E::SongNotFound(_) => ErrorCode::NotFound,
+        E::SongNotFound(_) | E::NoLyrics(_) => ErrorCode::NotFound,
         E::Closed => ErrorCode::Unavailable,
         E::Db(_) | E::Io(..) | E::Meta(..) | E::SchemaTooNew(..) => ErrorCode::Internal,
     };

@@ -74,6 +74,10 @@ CREATE TABLE lyrics_checks (
     result     TEXT NOT NULL CHECK (result IN ('found', 'not_found', 'instrumental'))
 );
 "#,
+    r#"
+-- Timed lyrics fetched for a different duration (spec 008, S3).
+ALTER TABLE lyrics ADD COLUMN needs_sync INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -185,6 +189,8 @@ pub struct Lyrics {
     pub text: String,
     pub format: LyricsFormat,
     pub source: LyricsSource,
+    /// Timed lyrics whose stamps likely don't match the song (spec 008).
+    pub needs_sync: bool,
 }
 
 /// The stored answer of a lyrics lookup.
@@ -600,23 +606,25 @@ impl Library {
 
     pub fn lyrics(&self, id: SongId) -> Result<Option<Lyrics>> {
         self.ensure_song(id)?;
-        let row: Option<(String, String, String)> = self
+        let row: Option<(String, String, String, bool)> = self
             .conn
             .query_row(
-                "SELECT text, format, source FROM lyrics WHERE song_id = ?1",
+                "SELECT text, format, source, needs_sync FROM lyrics WHERE song_id = ?1",
                 [id.0],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        Ok(row.map(|(text, f, src)| Lyrics {
+        Ok(row.map(|(text, f, src, needs_sync)| Lyrics {
             text,
             // The CHECK constraints guarantee known values.
             format: LyricsFormat::parse(&f).unwrap_or(LyricsFormat::Plain),
             source: LyricsSource::parse(&src).unwrap_or(LyricsSource::User),
+            needs_sync,
         }))
     }
 
-    /// Sets the lyrics of a song. Empty (whitespace-only) text deletes them.
+    /// Sets the lyrics of a song (not flagged as needing sync). Empty (whitespace-only)
+    /// text deletes them.
     pub fn set_lyrics(
         &self,
         id: SongId,
@@ -624,19 +632,58 @@ impl Library {
         format: LyricsFormat,
         source: LyricsSource,
     ) -> Result<()> {
+        self.set_lyrics_flagged(id, text, format, source, false)
+    }
+
+    /// [`Self::set_lyrics`] with the needs-sync flag.
+    pub fn set_lyrics_flagged(
+        &self,
+        id: SongId,
+        text: &str,
+        format: LyricsFormat,
+        source: LyricsSource,
+        needs_sync: bool,
+    ) -> Result<()> {
         self.ensure_song(id)?;
         if text.trim().is_empty() {
             self.conn
                 .execute("DELETE FROM lyrics WHERE song_id = ?1", [id.0])?;
         } else {
             self.conn.execute(
-                "INSERT INTO lyrics (song_id, text, format, source) VALUES (?1, ?2, ?3, ?4)
+                "INSERT INTO lyrics (song_id, text, format, source, needs_sync)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(song_id) DO UPDATE SET text = excluded.text,
-                     format = excluded.format, source = excluded.source",
-                params![id.0, text, format.as_str(), source.as_str()],
+                     format = excluded.format, source = excluded.source,
+                     needs_sync = excluded.needs_sync",
+                params![id.0, text, format.as_str(), source.as_str(), needs_sync],
             )?;
         }
         Ok(())
+    }
+
+    /// Clears the needs-sync flag, keeping text and source. `Ok(true)` if it was set;
+    /// `Error::NoLyrics` when the song has none.
+    pub fn mark_lyrics_synced(&self, id: SongId) -> Result<bool> {
+        self.ensure_song(id)?;
+        let was: Option<bool> = self
+            .conn
+            .query_row(
+                "SELECT needs_sync FROM lyrics WHERE song_id = ?1",
+                [id.0],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match was {
+            None => Err(Error::NoLyrics(id)),
+            Some(false) => Ok(false),
+            Some(true) => {
+                self.conn.execute(
+                    "UPDATE lyrics SET needs_sync = 0 WHERE song_id = ?1",
+                    [id.0],
+                )?;
+                Ok(true)
+            }
+        }
     }
 
     /// The stored lookup answer, if the song's lyrics were ever looked up.
@@ -844,6 +891,7 @@ pub(crate) mod tests {
                 text: "[00:01.00]la".into(),
                 format: LyricsFormat::Lrc,
                 source: LyricsSource::User,
+                needs_sync: false,
             })
         );
         lib.set_lyrics(a, "  ", LyricsFormat::Plain, LyricsSource::User)
@@ -853,6 +901,33 @@ pub(crate) mod tests {
             lib.set_lyrics(SongId(7), "x", LyricsFormat::Plain, LyricsSource::User)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn lyrics_needs_sync() {
+        let lib = Library::open_in_memory().unwrap();
+        let a = lib.insert_song(&new_song("a.mp3")).unwrap();
+        assert!(matches!(lib.mark_lyrics_synced(a), Err(Error::NoLyrics(_))));
+        lib.set_lyrics_flagged(a, "[00:01]x", LyricsFormat::Lrc, LyricsSource::Lrclib, true)
+            .unwrap();
+        assert!(lib.lyrics(a).unwrap().unwrap().needs_sync);
+        assert!(lib.mark_lyrics_synced(a).unwrap());
+        let l = lib.lyrics(a).unwrap().unwrap();
+        assert_eq!(
+            (l.needs_sync, l.source, l.text.as_str()),
+            (false, LyricsSource::Lrclib, "[00:01]x")
+        );
+        assert!(!lib.mark_lyrics_synced(a).unwrap());
+        // plain set_lyrics clears the flag
+        lib.set_lyrics_flagged(a, "[00:01]x", LyricsFormat::Lrc, LyricsSource::Lrclib, true)
+            .unwrap();
+        lib.set_lyrics(a, "[00:03]x", LyricsFormat::Lrc, LyricsSource::User)
+            .unwrap();
+        assert!(!lib.lyrics(a).unwrap().unwrap().needs_sync);
+        assert!(matches!(
+            lib.mark_lyrics_synced(SongId(9)),
+            Err(Error::SongNotFound(_))
+        ));
     }
 
     #[test]
@@ -909,6 +984,7 @@ pub(crate) mod tests {
         let id = lib.song_by_path("a.mp3").unwrap().unwrap().id;
         let l = lib.lyrics(id).unwrap().unwrap();
         assert_eq!((l.text.as_str(), l.source), ("old", LyricsSource::User));
+        assert!(!l.needs_sync);
         assert_eq!(lib.lyrics_check(id).unwrap(), None);
     }
 

@@ -274,7 +274,7 @@ async fn library_routes() {
         .await;
     assert_eq!(
         v["lyrics"],
-        json!({"text": "hello", "format": "plain", "source": "user"})
+        json!({"text": "hello", "format": "plain", "source": "user", "needs_sync": false})
     );
 
     let v = a
@@ -286,6 +286,14 @@ async fn library_routes() {
         .await;
     assert_eq!(v["result"], "kept");
     assert_eq!(v["detail"]["lyrics"]["text"], "hello");
+    let v = a
+        .ok(
+            "POST",
+            &format!("/library/songs/{id}/lyrics/synced"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(v["lyrics"]["needs_sync"], false);
 
     let v = a
         .ok(

@@ -106,6 +106,10 @@ pub enum Method {
     /// an earlier check and `lyrics_auto_fetch`. Lyrics the user wrote are kept.
     #[serde(rename = "library.fetch_lyrics")]
     FetchLyrics { id: SongId },
+    /// `POST /library/songs/{id}/lyrics/synced`: clears the lyrics' needs-sync flag,
+    /// keeping text and source. `not_found` when the song has no lyrics.
+    #[serde(rename = "library.mark_lyrics_synced")]
+    MarkLyricsSynced { id: SongId },
     /// `PATCH /library/songs/{id}`: only the given fields change; `""` (year `0`) clears
     /// a field, the title can't be cleared. Written into the file when possible, else
     /// kept as a library-only override (see [`crate::dto::SongEdit`]).
@@ -222,6 +226,7 @@ pub const METHOD_NAMES: &[&str] = &[
     "library.remove_tag",
     "library.set_lyrics",
     "library.fetch_lyrics",
+    "library.mark_lyrics_synced",
     "library.update_song",
     "library.tags",
     "library.rescan",

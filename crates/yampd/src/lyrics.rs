@@ -123,7 +123,12 @@ impl Dispatcher {
                 };
                 lib.set_lyrics_check(id, check)?;
                 let mut changed = None;
-                if let LyricsResult::Found { text, synced, .. } = &found {
+                if let LyricsResult::Found {
+                    text,
+                    synced,
+                    needs_sync,
+                } = &found
+                {
                     // The user may have written lyrics while the request ran.
                     let user = lib
                         .lyrics(id)?
@@ -136,7 +141,7 @@ impl Dispatcher {
                     } else {
                         LyricsFormat::Plain
                     };
-                    lib.set_lyrics(id, text, format, LyricsSource::Lrclib)?;
+                    lib.set_lyrics_flagged(id, text, format, LyricsSource::Lrclib, *needs_sync)?;
                     changed = Some(song_dto(lib, lib.song(id)?)?);
                 }
                 Ok((result, changed))

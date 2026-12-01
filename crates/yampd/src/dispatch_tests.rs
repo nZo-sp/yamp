@@ -338,6 +338,7 @@ async fn library_queries_and_edits() {
             text: "[00:01]la".into(),
             format: proto::LyricsFormat::Lrc,
             source: proto::LyricsSource::User,
+            needs_sync: false,
         })
     );
     assert_eq!(
@@ -796,6 +797,7 @@ async fn fetch_lyrics_stores_synced_lyrics() {
             text: "[00:01.00]la".into(),
             format: proto::LyricsFormat::Lrc,
             source: proto::LyricsSource::Lrclib,
+            needs_sync: false,
         })
     );
     assert_eq!(
@@ -874,6 +876,52 @@ async fn fetch_lyrics_replaces_fetched_plain_with_synced() {
     let r = f.fetch(a).await;
     assert_eq!(r.result, proto::FetchResult::NotFound);
     assert_eq!(r.detail.lyrics.unwrap().text, "[00:02.00]timed");
+}
+
+#[tokio::test]
+async fn fetch_lyrics_other_duration_needs_sync_until_marked() {
+    let mut f = fixture(&["a.wav"]).await;
+    let a = f.id("a.wav").await;
+    // the fallback needs a known artist (S1)
+    let _: proto::SongEdit = f
+        .ok("library.update_song", json!({"id": a, "artist": "Band"}))
+        .await;
+    // `get` misses; search only has a synced hit for a longer (video) version
+    f.lrclib.reply_search_only(
+        json!({"duration": 95.0, "syncedLyrics": "[00:20.00]la", "instrumental": false}),
+    );
+    let r = f.fetch(a).await;
+    assert_eq!(r.result, proto::FetchResult::Found);
+    let l = r.detail.lyrics.unwrap();
+    assert!(l.needs_sync);
+    assert_eq!(l.format, proto::LyricsFormat::Lrc);
+    f.drain();
+
+    let d: SongDetail = f.ok("library.mark_lyrics_synced", json!({"id": a})).await;
+    let l = d.lyrics.unwrap();
+    assert_eq!(
+        (l.needs_sync, l.source),
+        (false, proto::LyricsSource::Lrclib)
+    );
+    assert_eq!(f.next_event().await, Event::SongUpdated(d.song.clone()));
+    // already synced: same reply, no event
+    let _: SongDetail = f.ok("library.mark_lyrics_synced", json!({"id": a})).await;
+    assert!(f.drain().is_empty());
+}
+
+#[tokio::test]
+async fn mark_lyrics_synced_errors() {
+    let f = fixture(&["a.wav"]).await;
+    let a = f.id("a.wav").await;
+    assert_eq!(
+        f.code("library.mark_lyrics_synced", json!({"id": a})).await,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        f.code("library.mark_lyrics_synced", json!({"id": 999}))
+            .await,
+        ErrorCode::NotFound
+    );
 }
 
 #[tokio::test]

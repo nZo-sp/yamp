@@ -100,6 +100,7 @@ fn all_methods() -> Vec<Method> {
             format: LyricsFormat::Lrc,
         },
         Method::FetchLyrics { id: 3 },
+        Method::MarkLyricsSynced { id: 3 },
         Method::UpdateSong {
             id: 3,
             title: Some("T".into()),
@@ -392,13 +393,14 @@ fn dto_wire_format() {
             text: "[00:01]hi".into(),
             format: LyricsFormat::Lrc,
             source: LyricsSource::Lrclib,
+            needs_sync: false,
         }),
     };
     let v = serde_json::to_value(&detail).unwrap();
     assert_eq!(v["id"], 2);
     assert_eq!(
         v["lyrics"],
-        json!({"text": "[00:01]hi", "format": "lrc", "source": "lrclib"})
+        json!({"text": "[00:01]hi", "format": "lrc", "source": "lrclib", "needs_sync": false})
     );
     assert_eq!(
         serde_json::from_value::<SongDetail>(v.clone()).unwrap(),
@@ -408,6 +410,7 @@ fn dto_wire_format() {
     // older daemons send no source
     let old: Lyrics = serde_json::from_value(json!({"text": "x", "format": "plain"})).unwrap();
     assert_eq!(old.source, LyricsSource::User);
+    assert!(!old.needs_sync);
 
     let fetch = LyricsFetch {
         result: FetchResult::NotFound,

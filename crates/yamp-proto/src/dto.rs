@@ -67,6 +67,10 @@ pub struct Lyrics {
     /// Missing in replies from older daemons → `user`.
     #[serde(default)]
     pub source: LyricsSource,
+    /// Timed lyrics fetched for a different duration: the stamps likely need shifting
+    /// (spec 008). Missing in replies from older daemons → `false`.
+    #[serde(default)]
+    pub needs_sync: bool,
 }
 
 /// What `library.fetch_lyrics` did.

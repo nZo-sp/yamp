@@ -1839,6 +1839,7 @@ mod tests {
             text: text.into(),
             format,
             source: yamp_proto::LyricsSource::Lrclib,
+            needs_sync: false,
         });
         Ok(serde_json::to_value(d).unwrap())
     }
@@ -2004,6 +2005,7 @@ mod tests {
                 text: "x".into(),
                 format,
                 source: yamp_proto::LyricsSource::Lrclib,
+                needs_sync: false,
             });
             fetch_message(&yamp_proto::LyricsFetch { result, detail: d })
         };

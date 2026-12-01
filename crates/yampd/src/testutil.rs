@@ -26,7 +26,8 @@ pub struct TestDaemon {
 /// (`/api/search` wraps a record in a list; a 404 reply gives `[]`), and counts the request.
 #[derive(Clone)]
 pub struct LrclibStub {
-    state: Arc<Mutex<(u16, serde_json::Value)>>,
+    /// Status, record, and "search only" (`/api/get` answers 404).
+    state: Arc<Mutex<(u16, serde_json::Value, bool)>>,
     hits: Arc<std::sync::atomic::AtomicUsize>,
     pub url: String,
 }
@@ -36,25 +37,28 @@ impl LrclibStub {
         use axum::extract::State;
         use axum::http::StatusCode;
         type St = (
-            Arc<Mutex<(u16, serde_json::Value)>>,
+            Arc<Mutex<(u16, serde_json::Value, bool)>>,
             Arc<std::sync::atomic::AtomicUsize>,
         );
         async fn get(State((s, n)): State<St>) -> (StatusCode, axum::Json<serde_json::Value>) {
             n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let (code, body) = s.lock().unwrap().clone();
+            let (code, body, search_only) = s.lock().unwrap().clone();
+            if search_only {
+                return (StatusCode::NOT_FOUND, axum::Json(serde_json::json!({})));
+            }
             (StatusCode::from_u16(code).unwrap(), axum::Json(body))
         }
         async fn search(State((s, n)): State<St>) -> (StatusCode, axum::Json<serde_json::Value>) {
             n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let (code, body) = s.lock().unwrap().clone();
+            let (code, body, _) = s.lock().unwrap().clone();
             match code {
                 200 => (StatusCode::OK, axum::Json(serde_json::json!([body]))),
                 404 => (StatusCode::OK, axum::Json(serde_json::json!([]))),
                 c => (StatusCode::from_u16(c).unwrap(), axum::Json(body)),
             }
         }
-        let state: Arc<Mutex<(u16, serde_json::Value)>> =
-            Arc::new(Mutex::new((404, serde_json::json!({}))));
+        let state: Arc<Mutex<(u16, serde_json::Value, bool)>> =
+            Arc::new(Mutex::new((404, serde_json::json!({}), false)));
         let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let app = axum::Router::new()
             .route("/api/get", axum::routing::get(get))
@@ -68,7 +72,12 @@ impl LrclibStub {
 
     /// Sets the answer: an HTTP status and the record (for 200).
     pub fn reply(&self, status: u16, body: serde_json::Value) {
-        *self.state.lock().unwrap() = (status, body);
+        *self.state.lock().unwrap() = (status, body, false);
+    }
+
+    /// `/api/get` misses (404); `/api/search` returns `[record]`.
+    pub fn reply_search_only(&self, record: serde_json::Value) {
+        *self.state.lock().unwrap() = (200, record, true);
     }
 
     /// Requests seen so far (`get` + `search`).

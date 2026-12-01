@@ -30,6 +30,8 @@ pub enum Error {
     InvalidEdit(&'static str),
     #[error("song {0} not found")]
     SongNotFound(SongId),
+    #[error("song {0} has no lyrics")]
+    NoLyrics(SongId),
     #[error("the library thread is gone")]
     Closed,
     #[error("database schema version {0} is newer than this build supports ({1})")]

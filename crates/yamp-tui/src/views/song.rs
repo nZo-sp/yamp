@@ -361,6 +361,7 @@ mod tests {
                 text: t.into(),
                 format: LyricsFormat::Plain,
                 source: Default::default(),
+                needs_sync: false,
             }),
         });
         v
