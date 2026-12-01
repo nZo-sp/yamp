@@ -81,7 +81,7 @@ Design choices made here (spec left them to the plan, or settled with the user):
 - [x] 7. [M] Download tab = jobs list (T5): remove the search pane and provider picker
   from `download.rs`; list shows provider, state, progress, path; keys `↑↓`/`jk`/`g`/`G`,
   `Enter`/`a`/`A` enqueue, `i` song modal. Tests: updated `download.rs` tests.
-- [ ] 8. [S] Help, docs, manual check: `KEYMAP` + `docs/modules/tui.md` + README TUI
+- [x] 8. [S] Help, docs, manual check: `KEYMAP` + `docs/modules/tui.md` + README TUI
   section + `AGENTS.md`; manual pty run against a real daemon: hints, error expiry, logs,
   queue edits, song edit (writable and read-only file), search → download → auto-play.
 

@@ -94,11 +94,21 @@ daemon restarts. Quitting it (`q`) leaves the music playing, unless this `yamp` 
 daemon: then it asks `Stop the daemon too? [Y/n]` (`Enter`/`y` stop, `n` keep playing,
 `Esc` don't quit).
 
-Views (`Tab` / `Shift-Tab`): **Now playing** (song, progress, queue), **Library** (search,
-tag filter, enqueue), **Song** (tags and lyrics; `e` opens the lyrics in `$VISUAL` /
-`$EDITOR`), **Download** (provider search, downloads with live progress). Press `?` for
-the full keymap. The most used keys work everywhere: `space` play/pause, `n`/`p`
-next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `/` library search.
+Views (`Tab` / `Shift-Tab`): **Now playing** (song, progress, queue: `Enter` jump, `d`
+remove, `J`/`K` move), **Library** (`f` text filter, `t` tag filter, enqueue),
+**Download** (jobs with live progress), **Logs** (what happened in this session, UTC
+times). Two popups open over any view:
+- **Search** (`/`): one query, searched in the library and with the download provider
+  (10 hits each; `o` changes provider). `Enter` plays a hit (a remote one is downloaded
+  first, then played), `a`/`A` add it at the end / next, `d` only downloads, `i` shows the
+  song. A remote hit marked `✓` is already in the library.
+- **Song** (`i` on a queue entry, library row, finished download or search hit): tags,
+  lyrics (`e` opens them in `$VISUAL` / `$EDITOR`) and `E` to edit title, artist, album,
+  year and genre (written to the file's tags when possible).
+
+The status bar shows the last message (errors fade after 5 s) and the main keys of where
+you are; `?` shows the full keymap. The most used keys work everywhere: `space`
+play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `/` search.
 
 ## Downloads (yt-dlp)
 Requirements:
