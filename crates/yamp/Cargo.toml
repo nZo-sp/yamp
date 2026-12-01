@@ -1,0 +1,16 @@
+[package]
+name = "yamp"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "yamp"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+yamp-tui = { path = "../yamp-tui" }
+yampd = { path = "../yampd" }
+
+[lints]
+workspace = true

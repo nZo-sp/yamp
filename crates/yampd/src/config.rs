@@ -18,6 +18,8 @@ pub struct Paths {
     pub config_file: PathBuf,
     /// Default parent of the DB (`$XDG_DATA_HOME/yamp`).
     pub data_dir: PathBuf,
+    /// Logs of a background daemon (`$XDG_STATE_HOME/yamp`).
+    pub state_dir: PathBuf,
     /// Default library folder (`$HOME/Music`).
     pub music_dir: PathBuf,
     pub home: PathBuf,
@@ -36,9 +38,11 @@ impl Paths {
         let xdg = |k: &str| nonempty(k).filter(|p| p.is_absolute());
         let config_home = xdg("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
         let data_home = xdg("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+        let state_home = xdg("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
         Ok(Self {
             config_file: config_home.join("yamp/config.toml"),
             data_dir: data_home.join("yamp"),
+            state_dir: state_home.join("yamp"),
             music_dir: home.join("Music"),
             home,
         })
@@ -187,6 +191,7 @@ mod tests {
         assert_eq!(p.config_file, PathBuf::from("/h/.config/yamp/config.toml"));
         assert_eq!(p.data_dir, PathBuf::from("/h/.local/share/yamp"));
         assert_eq!(p.music_dir, PathBuf::from("/h/Music"));
+        assert_eq!(p.state_dir, PathBuf::from("/h/.local/state/yamp"));
         assert!(Paths::from_vars(|_| None).is_err());
 
         let rel = Paths::from_vars(|k| match k {

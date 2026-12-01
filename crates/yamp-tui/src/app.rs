@@ -107,11 +107,14 @@ pub struct App {
     edit_lyrics: bool,
     /// Number of successful connects; data fetched under an older count is refetched.
     connects: u64,
+    /// Pid of the daemon this process started, if any (see the quit prompt).
+    #[expect(dead_code, reason = "read by the quit prompt (plan 005 task 4)")]
+    owned_pid: Option<u32>,
     quit: bool,
 }
 
 impl App {
-    pub fn new(client: Client<Tag>) -> Self {
+    pub fn new(client: Client<Tag>, owned_pid: Option<u32>) -> Self {
         Self {
             client,
             store: Store::default(),
@@ -123,6 +126,7 @@ impl App {
             help: false,
             edit_lyrics: false,
             connects: 0,
+            owned_pid,
             quit: false,
         }
     }

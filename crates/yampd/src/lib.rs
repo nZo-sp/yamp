@@ -1,4 +1,4 @@
-//! `yampd`: the yamp player daemon.
+//! The yamp player daemon (`yamp --daemon`).
 
 mod config;
 mod dispatch;
@@ -11,7 +11,7 @@ mod testutil;
 
 use std::sync::Arc;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use tracing_subscriber::EnvFilter;
 use yamp_audio::StreamSpec;
 use yamp_library::{Library, LibraryHandle};
@@ -23,32 +23,10 @@ use crate::config::{Config, Paths};
 use crate::dispatch::Dispatcher;
 use crate::settings::SettingsStore;
 
-/// Command-line options.
-#[derive(Debug, Default)]
-struct Args {
-    /// Dev entry point: play the whole library shuffled right after startup.
-    dev_play: bool,
-}
-
-impl Args {
-    fn parse(args: impl Iterator<Item = String>) -> Result<Self> {
-        let mut out = Self::default();
-        for arg in args {
-            match arg.as_str() {
-                "--dev-play" => out.dev_play = true,
-                "-h" | "--help" => {
-                    println!("usage: yampd [--dev-play]");
-                    std::process::exit(0);
-                }
-                other => bail!("unknown argument {other:?} (try --help)"),
-            }
-        }
-        Ok(out)
-    }
-}
-
-fn main() -> Result<()> {
-    let args = Args::parse(std::env::args().skip(1))?;
+/// Runs the daemon in the foreground until SIGINT/SIGTERM or `daemon.shutdown`. Logs to
+/// stdout (`RUST_LOG`, default `info`). `dev_play`: play the whole library shuffled right
+/// after the first scan.
+pub fn run_daemon(dev_play: bool) -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         // No color codes in the journal (systemd) or in redirected logs.
@@ -57,17 +35,40 @@ fn main() -> Result<()> {
 
     let paths = Paths::from_env()?;
     let config = Config::load_or_init(&paths)?;
-    tracing::info!(path = %paths.config_file.display(), ?config, "yampd starting");
+    tracing::info!(path = %paths.config_file.display(), ?config, "yamp daemon starting");
 
     // A single-threaded runtime keeps the idle footprint small; audio decoding and SQLite
     // run on their own OS threads.
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    rt.block_on(run(config, paths, args))
+    rt.block_on(run(config, paths, dev_play))
 }
 
-async fn run(config: Config, paths: Paths, args: Args) -> Result<()> {
+/// The address a client should use to reach the daemon, from the config file (written with
+/// defaults if missing). An unspecified bind address (`0.0.0.0`, `::`) maps to loopback.
+pub fn client_addr() -> Result<std::net::SocketAddr> {
+    let config = Config::load_or_init(&Paths::from_env()?)?;
+    Ok(connect_addr(config.bind, config.port))
+}
+
+fn connect_addr(bind: std::net::IpAddr, port: u16) -> std::net::SocketAddr {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    let ip = match bind {
+        IpAddr::V4(a) if a.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(a) if a.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        other => other,
+    };
+    std::net::SocketAddr::new(ip, port)
+}
+
+/// Path of the log file for a daemon started in the background:
+/// `$XDG_STATE_HOME/yamp/daemon.log` (fallback `~/.local/state`).
+pub fn daemon_log_path() -> Result<std::path::PathBuf> {
+    Ok(Paths::from_env()?.state_dir.join("daemon.log"))
+}
+
+async fn run(config: Config, paths: Paths, dev_play: bool) -> Result<()> {
     let lib = Library::open(&config.db_path)
         .with_context(|| format!("opening {}", config.db_path.display()))?;
     let library = LibraryHandle::spawn(lib)?;
@@ -90,7 +91,7 @@ async fn run(config: Config, paths: Paths, args: Args) -> Result<()> {
     }));
 
     // The scan runs on its own connection and thread (see `Dispatcher::rescan`).
-    let (d, dev_play) = (daemon.clone(), args.dev_play);
+    let d = daemon.clone();
     tokio::spawn(async move {
         match d.rescan().await {
             // The scanner logs its own summary.
@@ -166,10 +167,13 @@ async fn log_events(player: PlayerHandle) {
     }
 }
 
-/// Resolves on SIGINT or SIGTERM.
+/// Resolves on SIGINT or SIGTERM. SIGHUP is ignored, so a background daemon outlives the
+/// terminal that started it.
 async fn shutdown_signal() {
     use tokio::signal::unix::{SignalKind, signal};
     let mut term = signal(SignalKind::terminate()).expect("install SIGTERM handler");
+    // Registering a handler replaces the default action (exit); the signals are never read.
+    let _hup = signal(SignalKind::hangup()).expect("install SIGHUP handler");
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {}
         _ = term.recv() => {}
@@ -180,14 +184,11 @@ async fn shutdown_signal() {
 mod tests {
     use super::*;
 
-    fn parse(args: &[&str]) -> Result<Args> {
-        Args::parse(args.iter().map(|s| s.to_string()))
-    }
-
     #[test]
-    fn args() {
-        assert!(!parse(&[]).unwrap().dev_play);
-        assert!(parse(&["--dev-play"]).unwrap().dev_play);
-        assert!(parse(&["--nope"]).is_err());
+    fn connect_addr_maps_unspecified_to_loopback() {
+        let a = |s: &str| s.parse().unwrap();
+        assert_eq!(connect_addr(a("0.0.0.0"), 1).to_string(), "127.0.0.1:1");
+        assert_eq!(connect_addr(a("::"), 1).to_string(), "[::1]:1");
+        assert_eq!(connect_addr(a("10.0.0.2"), 1).to_string(), "10.0.0.2:1");
     }
 }

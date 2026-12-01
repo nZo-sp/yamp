@@ -1,12 +1,12 @@
-# Module: yamp-tui (binary `yamp`)
+# Module: yamp-tui (TUI library)
 
 ## Purpose
-Terminal client (`ratatui` + `crossterm`). Talks to the daemon only over `/ws` (D2) and
-never starts it.
+Terminal client (`ratatui` + `crossterm`), run by the `yamp` binary (see `yamp.md`). Talks
+to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 
 ## Main files
-- `crates/yamp-tui/src/main.rs`: args (`--addr HOST:PORT`, default `127.0.0.1:7373`),
-  current-thread tokio runtime, `ratatui::init()`/`restore()`.
+- `crates/yamp-tui/src/lib.rs`: `run(addr, owned_pid)`: current-thread tokio runtime,
+  `ratatui::init()`/`restore()`. `owned_pid` = pid of a daemon this process started.
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror) and `Conn`.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (tab order), `Tag` (what a

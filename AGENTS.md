@@ -119,5 +119,6 @@ doc is deleted.
 | `docs/modules/audio.md` | Audio engine: decoder, resampler, node pipeline, outputs, flush/position logic |
 | `docs/modules/player.md` | Queue logic (commands, effects, edge-case choices), player actor |
 | `docs/modules/provider.md` | Provider trait, ProviderManager (download jobs), yt-dlp provider |
-| `docs/modules/tui.md` | TUI client: WS client, state store, event loop, views, keymap |
-| `docs/modules/yampd.md` | Daemon binary: config file, startup, shutdown |
+| `docs/modules/tui.md` | TUI library: WS client, state store, event loop, views, keymap |
+| `docs/modules/yampd.md` | Daemon library: config file, startup, shutdown |
+| `docs/modules/yamp.md` | The `yamp` binary: arg modes, auto start/attach |
