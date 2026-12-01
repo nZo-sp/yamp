@@ -2,7 +2,7 @@
 //! folder of generated WAVs.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use yamp_audio::StreamSpec;
 use yamp_audio::testutil::write_wav;
@@ -18,6 +18,63 @@ pub struct TestDaemon {
     /// Holds `music/`, `lib.db` and `config.toml`.
     pub dir: tempfile::TempDir,
     pub d: Dispatcher,
+    /// The LRCLIB stand-in the dispatcher talks to.
+    pub lrclib: LrclibStub,
+}
+
+/// A local LRCLIB stand-in. Every `/api/get` and `/api/search` answers with `reply`
+/// (`/api/search` wraps a record in a list; a 404 reply gives `[]`), and counts the request.
+#[derive(Clone)]
+pub struct LrclibStub {
+    state: Arc<Mutex<(u16, serde_json::Value)>>,
+    hits: Arc<std::sync::atomic::AtomicUsize>,
+    pub url: String,
+}
+
+impl LrclibStub {
+    pub async fn start() -> Self {
+        use axum::extract::State;
+        use axum::http::StatusCode;
+        type St = (
+            Arc<Mutex<(u16, serde_json::Value)>>,
+            Arc<std::sync::atomic::AtomicUsize>,
+        );
+        async fn get(State((s, n)): State<St>) -> (StatusCode, axum::Json<serde_json::Value>) {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let (code, body) = s.lock().unwrap().clone();
+            (StatusCode::from_u16(code).unwrap(), axum::Json(body))
+        }
+        async fn search(State((s, n)): State<St>) -> (StatusCode, axum::Json<serde_json::Value>) {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let (code, body) = s.lock().unwrap().clone();
+            match code {
+                200 => (StatusCode::OK, axum::Json(serde_json::json!([body]))),
+                404 => (StatusCode::OK, axum::Json(serde_json::json!([]))),
+                c => (StatusCode::from_u16(c).unwrap(), axum::Json(body)),
+            }
+        }
+        let state: Arc<Mutex<(u16, serde_json::Value)>> =
+            Arc::new(Mutex::new((404, serde_json::json!({}))));
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let app = axum::Router::new()
+            .route("/api/get", axum::routing::get(get))
+            .route("/api/search", axum::routing::get(search))
+            .with_state((state.clone(), hits.clone()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/api", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Self { state, hits, url }
+    }
+
+    /// Sets the answer: an HTTP status and the record (for 200).
+    pub fn reply(&self, status: u16, body: serde_json::Value) {
+        *self.state.lock().unwrap() = (status, body);
+    }
+
+    /// Requests seen so far (`get` + `search`).
+    pub fn hits(&self) -> usize {
+        self.hits.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 /// Writes a 30 s WAV at `dir/name` (creating parent dirs).
@@ -59,9 +116,11 @@ pub async fn daemon(songs: &[&str]) -> TestDaemon {
         dir.path().to_path_buf(),
     );
     let providers = ProviderManager::new(vec![Arc::new(FakeProvider)], PathBuf::new());
-    let d = Dispatcher::new(player, library, settings, providers);
+    let lrclib = LrclibStub::start().await;
+    let lyrics = yamp_provider::lyrics::Lrclib::new(lrclib.url.clone());
+    let d = Dispatcher::new(player, library, settings, providers, lyrics);
     d.rescan().await.unwrap();
-    TestDaemon { dir, d }
+    TestDaemon { dir, d, lrclib }
 }
 
 /// The metadata `fake` resolves for `tagged*` ids.

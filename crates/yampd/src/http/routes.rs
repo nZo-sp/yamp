@@ -394,6 +394,14 @@ pub static ROUTES: &[Route] = &[
         example: Some(r#"{"text": "[00:12.00]First line", "format": "lrc"}"#),
     },
     Route {
+        verb: Verb::Post,
+        path: "/library/songs/{id}/lyrics/fetch",
+        method: "library.fetch_lyrics",
+        summary: "Look the lyrics up on lrclib.net now and store them (timed when available); lyrics you wrote are kept. Returns `{result: found|not_found|instrumental|kept, detail}`.",
+        params: &[ID],
+        example: None,
+    },
+    Route {
         verb: Verb::Get,
         path: "/library/tags",
         method: "library.tags",
@@ -438,6 +446,13 @@ pub static ROUTES: &[Route] = &[
                 "Download folder, relative to library_path.",
             ),
             p("volume", In::Body, Ty::Int, false, "Volume, 0..=100."),
+            p(
+                "lyrics_auto_fetch",
+                In::Body,
+                Ty::Bool,
+                false,
+                "Look up lyrics on lrclib.net the first time a song without lyrics plays.",
+            ),
         ],
         example: Some(r#"{"library_path": "/home/me/Music"}"#),
     },

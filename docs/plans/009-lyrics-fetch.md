@@ -25,29 +25,30 @@ All of spec 005 (L1–L11).
 - [x] 1. [M] `yamp-provider` LRCLIB client: `reqwest` dep, `Lrclib::new(base_url)`,
   `lookup(&LyricsQuery) -> Result<LyricsResult>` (get → 404 → search, best-hit rules,
   instrumental, error classes: network/5xx/429 = `Failed`). Unit tests for best-hit choice
-  on JSON fixtures; tests against a local axum stub server for get/404→search/5xx; an
+  (inline JSON); tests against a local axum stub server for get/404→search/5xx; an
   `#[ignore]` real lookup.
 - [x] 2. [S] `yamp-library`: migration (`source` column default `user`, `lyrics_checks`),
   `LyricsSource`, `set_lyrics(id, text, format, source)`, `lyrics_check(id)`,
   `set_lyrics_check(id, result)`. Tests: migration of an old DB, cascade, move keeps both.
-- [ ] 3. [S] `yamp-proto`: `Lyrics.source` (default `user`), `LyricsFetch`/`FetchResult`,
-  `Method::FetchLyrics`, `lyrics_auto_fetch` in `Settings`/`SettingsSet`. Round-trip tests.
-- [ ] 4. [M] `yampd` fetch service + manual method: config field + settings get/set;
-  `lyrics.rs` with the overwrite rules (L7) and outcome handling (L6); `library.fetch_lyrics`
-  in the dispatcher + `POST /library/songs/{id}/lyrics/fetch` route + agent index. Tests with
-  a stub LRCLIB server: found synced/plain, kept user lyrics, replace fetched plain,
-  not found, 5xx → `provider_failed` and no check stored.
-- [ ] 5. [M] `yampd` auto-fetch: the player bridge hands `track_changed` song ids to the
+- [x] 3. [L] (was tasks 3 [S] + 4 [M]: the proto method needs its route and dispatcher
+  arm to pass the HTTP tests.) `yamp-proto`: `Lyrics.source` (default `user`),
+  `LyricsFetch`/`FetchResult`, `Method::FetchLyrics`, `lyrics_auto_fetch` in
+  `Settings`/`SettingsSet`. `yampd`: `[lyrics] auto_fetch` config + settings get/set;
+  `lyrics.rs` with the overwrite rules (L7) and outcome handling (L6);
+  `library.fetch_lyrics` + `POST /library/songs/{id}/lyrics/fetch` + agent index. Tests with
+  a stub LRCLIB server (`testutil::LrclibStub`): found synced/plain, kept user lyrics,
+  replace fetched plain, not found, instrumental, 5xx/429 → `provider_failed`, no check stored.
+- [ ] 4. [M] `yampd` auto-fetch: the player bridge hands `track_changed` song ids to the
   service; skip when setting off, lyrics present or check present; single worker, no
   duplicate ids in flight; `song_updated` on found. Tests: triggers once, second play no
   request, error → retried on next play, setting off → no request.
-- [ ] 6. [S] TUI `lrc.rs` parser (L10) + `line_at(position_ms)`. Table tests (formats,
+- [ ] 5. [S] TUI `lrc.rs` parser (L10) + `line_at(position_ms)`. Table tests (formats,
   multi-stamp, offset, tags, unsorted input).
-- [ ] 7. [L] TUI: current-song lyrics in `Store` (refresh on `track_changed` and on
+- [ ] 6. [L] TUI: current-song lyrics in `Store` (refresh on `track_changed` and on
   `song_updated` for the current id); Now playing split / stacked layout with the rolling,
   centred, highlighted panel (L9); song modal `F` fetch + status message + source label;
   keymap/help. Render tests for split, stacked, compact (no lyrics), no-lrc (queue only).
-- [ ] 8. [S] Docs: module docs, README (method, setting, privacy note), AGENTS index;
+- [ ] 7. [S] Docs: module docs, README (method, setting, privacy note), AGENTS index;
   manual check with a real daemon and terminal.
 
 ## Review notes

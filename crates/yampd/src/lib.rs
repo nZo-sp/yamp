@@ -77,7 +77,8 @@ async fn run(config: Config, paths: Paths, dev_play: bool) -> Result<()> {
     let settings = SettingsStore::new(config.clone(), paths.config_file.clone(), paths.home);
     let ytdlp = Arc::new(YtDlp::detect().await);
     let providers = ProviderManager::new(vec![ytdlp], config.downloads_dir());
-    let daemon = Dispatcher::new(player.clone(), library, settings, providers);
+    let lyrics = yamp_provider::lyrics::Lrclib::default();
+    let daemon = Dispatcher::new(player.clone(), library, settings, providers, lyrics);
 
     // Bind before the scan so a busy port fails fast.
     let addr = std::net::SocketAddr::new(config.bind, config.port);

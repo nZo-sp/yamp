@@ -14,6 +14,7 @@ pub struct SettingsPatch {
     pub library_path: Option<String>,
     pub downloads_subdir: Option<String>,
     pub volume: Option<u8>,
+    pub lyrics_auto_fetch: Option<bool>,
 }
 
 /// What an update changed.
@@ -99,6 +100,9 @@ impl SettingsStore {
         if let Some(v) = patch.volume {
             next.volume = v;
         }
+        if let Some(on) = patch.lyrics_auto_fetch {
+            next.lyrics.auto_fetch = on;
+        }
         next.validate()
             .map_err(|e| ApiError::invalid_params(e.to_string()))?;
         next.save(&self.file)
@@ -140,6 +144,7 @@ fn to_settings(c: &Config) -> Settings {
         library_path: c.library_path.display().to_string(),
         downloads_subdir: c.providers.ytdlp.subdir.display().to_string(),
         volume: c.volume,
+        lyrics_auto_fetch: c.lyrics.auto_fetch,
         bind: c.bind.to_string(),
         port: c.port,
     }
@@ -194,6 +199,17 @@ mod tests {
             saved(dir.path()).providers.ytdlp.subdir,
             Path::new("yt/new")
         );
+
+        assert!(s.get().lyrics_auto_fetch);
+        let a = s
+            .update(SettingsPatch {
+                lyrics_auto_fetch: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(!a.settings.lyrics_auto_fetch);
+        assert!(!s.config().lyrics.auto_fetch);
+        assert!(!saved(dir.path()).lyrics.auto_fetch);
 
         let before = s.get();
         for bad in [

@@ -10,6 +10,7 @@ use tokio::sync::broadcast;
 use yamp_library::{Library, LibraryHandle, MetaEdit, SongId, SongQuery, TagExpr};
 use yamp_player::{Command, PlayerError, PlayerHandle, PlayerState, QueueError, Source};
 use yamp_proto::{self as proto, ApiError, ErrorCode, Method};
+use yamp_provider::lyrics::Lrclib;
 use yamp_provider::{JobId, ProviderManager};
 
 use crate::settings::{SettingsPatch, SettingsStore};
@@ -20,6 +21,9 @@ pub const DEFAULT_SEARCH: u32 = 10;
 pub const DEFAULT_PAGE: u32 = 100;
 pub const MAX_PAGE: u32 = 1000;
 const EVENT_CAPACITY: usize = 256;
+
+#[path = "lyrics.rs"]
+mod lyrics;
 /// Delay between the `daemon.shutdown` reply and the shutdown itself.
 const SHUTDOWN_REPLY_GRACE: std::time::Duration = std::time::Duration::from_millis(100);
 
@@ -32,6 +36,7 @@ struct Inner {
     library: LibraryHandle,
     settings: SettingsStore,
     providers: ProviderManager,
+    lyrics: Lrclib,
     /// Every event for clients: library/song events from here, player events through the
     /// bridge task.
     events: broadcast::Sender<Push>,
@@ -65,6 +70,7 @@ impl Dispatcher {
         library: LibraryHandle,
         settings: SettingsStore,
         providers: ProviderManager,
+        lyrics: Lrclib,
     ) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         tokio::spawn(bridge(player.subscribe(), library.clone(), events.clone()));
@@ -75,6 +81,7 @@ impl Dispatcher {
             library,
             settings,
             providers,
+            lyrics,
             events,
             scan_lock: tokio::sync::Mutex::new(()),
             shutdown: tokio::sync::Notify::new(),
@@ -219,6 +226,7 @@ impl Dispatcher {
                 self.edit_song(id, move |lib, id| lib.remove_tag(id, &tag).map(drop))
                     .await
             }
+            Method::FetchLyrics { id } => json(self.fetch_lyrics(SongId(id)).await?),
             Method::SetLyrics { id, text, format } => {
                 let format = match format {
                     proto::LyricsFormat::Plain => yamp_library::LyricsFormat::Plain,
@@ -266,11 +274,13 @@ impl Dispatcher {
                 library_path,
                 downloads_subdir,
                 volume,
+                lyrics_auto_fetch,
             } => {
                 let patch = SettingsPatch {
                     library_path,
                     downloads_subdir,
                     volume,
+                    lyrics_auto_fetch,
                 };
                 json(self.update_settings(patch).await?)
             }
@@ -488,6 +498,10 @@ impl Dispatcher {
                 format: match l.format {
                     yamp_library::LyricsFormat::Plain => proto::LyricsFormat::Plain,
                     yamp_library::LyricsFormat::Lrc => proto::LyricsFormat::Lrc,
+                },
+                source: match l.source {
+                    yamp_library::LyricsSource::User => proto::LyricsSource::User,
+                    yamp_library::LyricsSource::Lrclib => proto::LyricsSource::Lrclib,
                 },
             });
             Ok(proto::SongDetail { song, lyrics })

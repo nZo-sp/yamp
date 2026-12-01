@@ -5,18 +5,24 @@ use serde_json::{Value, json};
 use yamp_proto::{ErrorCode, Event, PlaybackState, Queue, Settings, SongDetail, SongPage, Status};
 
 use super::*;
-use crate::testutil::{TestDaemon, daemon, wav};
+use crate::testutil::{LrclibStub, TestDaemon, daemon, wav};
 
 struct Fixture {
     dir: tempfile::TempDir,
     d: Dispatcher,
     events: broadcast::Receiver<Push>,
+    lrclib: LrclibStub,
 }
 
 async fn fixture(songs: &[&str]) -> Fixture {
-    let TestDaemon { dir, d } = daemon(songs).await;
+    let TestDaemon { dir, d, lrclib } = daemon(songs).await;
     let events = d.subscribe();
-    Fixture { dir, d, events }
+    Fixture {
+        dir,
+        d,
+        events,
+        lrclib,
+    }
 }
 
 impl Fixture {
@@ -330,7 +336,8 @@ async fn library_queries_and_edits() {
         detail.lyrics,
         Some(proto::Lyrics {
             text: "[00:01]la".into(),
-            format: proto::LyricsFormat::Lrc
+            format: proto::LyricsFormat::Lrc,
+            source: proto::LyricsSource::User,
         })
     );
     assert_eq!(
@@ -751,4 +758,138 @@ async fn daemon_info_and_shutdown() {
         json!({})
     );
     waiter.await.expect("shutdown notified");
+}
+
+// ---- lyrics (spec 005) ----
+
+impl Fixture {
+    async fn check(&self, id: i64) -> Option<yamp_library::LyricsCheck> {
+        self.d
+            .0
+            .library
+            .call(move |lib| lib.lyrics_check(SongId(id)))
+            .await
+            .unwrap()
+    }
+
+    async fn fetch(&self, id: i64) -> proto::LyricsFetch {
+        self.ok("library.fetch_lyrics", json!({"id": id})).await
+    }
+}
+
+/// An LRCLIB record matching the 30 s test WAVs.
+fn record(plain: Option<&str>, synced: Option<&str>) -> Value {
+    json!({"duration": 30.0, "plainLyrics": plain, "syncedLyrics": synced, "instrumental": false})
+}
+
+#[tokio::test]
+async fn fetch_lyrics_stores_synced_lyrics() {
+    let mut f = fixture(&["a.wav"]).await;
+    let a = f.id("a.wav").await;
+    f.lrclib
+        .reply(200, record(Some("la"), Some("[00:01.00]la")));
+    let r = f.fetch(a).await;
+    assert_eq!(r.result, proto::FetchResult::Found);
+    assert_eq!(
+        r.detail.lyrics,
+        Some(proto::Lyrics {
+            text: "[00:01.00]la".into(),
+            format: proto::LyricsFormat::Lrc,
+            source: proto::LyricsSource::Lrclib,
+        })
+    );
+    assert_eq!(
+        f.next_event().await,
+        Event::SongUpdated(r.detail.song.clone())
+    );
+    assert_eq!(f.check(a).await, Some(yamp_library::LyricsCheck::Found));
+}
+
+#[tokio::test]
+async fn fetch_lyrics_not_found_and_instrumental_store_only_the_check() {
+    let mut f = fixture(&["a.wav", "b.wav"]).await;
+    let (a, b) = (f.id("a.wav").await, f.id("b.wav").await);
+    f.lrclib.reply(404, json!({}));
+    let r = f.fetch(a).await;
+    assert_eq!(
+        (r.result, r.detail.lyrics),
+        (proto::FetchResult::NotFound, None)
+    );
+    assert_eq!(f.check(a).await, Some(yamp_library::LyricsCheck::NotFound));
+
+    f.lrclib
+        .reply(200, json!({"duration": 30.0, "instrumental": true}));
+    let r = f.fetch(b).await;
+    assert_eq!(
+        (r.result, r.detail.lyrics),
+        (proto::FetchResult::Instrumental, None)
+    );
+    assert_eq!(
+        f.check(b).await,
+        Some(yamp_library::LyricsCheck::Instrumental)
+    );
+    assert!(f.drain().is_empty(), "no song_updated without new lyrics");
+}
+
+#[tokio::test]
+async fn fetch_lyrics_keeps_user_lyrics() {
+    let mut f = fixture(&["a.wav"]).await;
+    let a = f.id("a.wav").await;
+    let _: SongDetail = f
+        .ok("library.set_lyrics", json!({"id": a, "text": "mine"}))
+        .await;
+    f.drain();
+    f.lrclib.reply(200, record(None, Some("[00:01.00]theirs")));
+    let r = f.fetch(a).await;
+    assert_eq!(r.result, proto::FetchResult::Kept);
+    assert_eq!(r.detail.lyrics.unwrap().text, "mine");
+    assert_eq!(f.lrclib.hits(), 0, "no request");
+    assert_eq!(f.check(a).await, None);
+    assert!(f.drain().is_empty());
+}
+
+#[tokio::test]
+async fn fetch_lyrics_replaces_fetched_plain_with_synced() {
+    let f = fixture(&["a.wav"]).await;
+    let a = f.id("a.wav").await;
+    f.lrclib.reply(200, record(Some("plain words"), None));
+    let r = f.fetch(a).await;
+    let l = r.detail.lyrics.unwrap();
+    assert_eq!(
+        (l.format, l.source),
+        (proto::LyricsFormat::Plain, proto::LyricsSource::Lrclib)
+    );
+
+    f.lrclib
+        .reply(200, record(Some("plain words"), Some("[00:02.00]timed")));
+    let r = f.fetch(a).await;
+    let l = r.detail.lyrics.unwrap();
+    assert_eq!(
+        (l.text.as_str(), l.format),
+        ("[00:02.00]timed", proto::LyricsFormat::Lrc)
+    );
+
+    // a later miss keeps what was fetched before
+    f.lrclib.reply(404, json!({}));
+    let r = f.fetch(a).await;
+    assert_eq!(r.result, proto::FetchResult::NotFound);
+    assert_eq!(r.detail.lyrics.unwrap().text, "[00:02.00]timed");
+}
+
+#[tokio::test]
+async fn fetch_lyrics_failure_stores_nothing() {
+    let f = fixture(&["a.wav"]).await;
+    let a = f.id("a.wav").await;
+    for status in [500, 429] {
+        f.lrclib.reply(status, json!({}));
+        assert_eq!(
+            f.code("library.fetch_lyrics", json!({"id": a})).await,
+            ErrorCode::ProviderFailed
+        );
+    }
+    assert_eq!(f.check(a).await, None);
+    assert_eq!(
+        f.code("library.fetch_lyrics", json!({"id": 999})).await,
+        ErrorCode::NotFound
+    );
 }

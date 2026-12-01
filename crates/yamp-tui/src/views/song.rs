@@ -354,6 +354,7 @@ mod tests {
             lyrics: lyrics.map(|t| Lyrics {
                 text: t.into(),
                 format: LyricsFormat::Plain,
+                source: Default::default(),
             }),
         });
         v

@@ -51,10 +51,41 @@ pub enum LyricsFormat {
     Lrc,
 }
 
+/// Who wrote the lyrics: the user, or a fetch from LRCLIB (spec 005).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LyricsSource {
+    #[default]
+    User,
+    Lrclib,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lyrics {
     pub text: String,
     pub format: LyricsFormat,
+    /// Missing in replies from older daemons → `user`.
+    #[serde(default)]
+    pub source: LyricsSource,
+}
+
+/// What `library.fetch_lyrics` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FetchResult {
+    /// Lyrics were found and stored (`detail.lyrics` has them).
+    Found,
+    NotFound,
+    Instrumental,
+    /// The song has lyrics the user wrote; nothing was fetched or changed.
+    Kept,
+}
+
+/// Result of `library.fetch_lyrics`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LyricsFetch {
+    pub result: FetchResult,
+    pub detail: SongDetail,
 }
 
 /// One page of `library.songs`.
@@ -147,6 +178,9 @@ pub struct Settings {
     pub downloads_subdir: String,
     /// Volume at startup, 0..=100.
     pub volume: u8,
+    /// Look up lyrics (lrclib.net) the first time a song without lyrics plays.
+    #[serde(default = "yes")]
+    pub lyrics_auto_fetch: bool,
     /// Read-only: changing it needs a config edit and a restart.
     pub bind: String,
     /// Read-only: changing it needs a config edit and a restart.
@@ -217,4 +251,8 @@ pub struct DownloadJob {
     pub path: Option<String>,
     /// When `failed`.
     pub error: Option<String>,
+}
+
+fn yes() -> bool {
+    true
 }

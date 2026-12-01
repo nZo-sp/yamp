@@ -99,6 +99,7 @@ fn all_methods() -> Vec<Method> {
             text: "la".into(),
             format: LyricsFormat::Lrc,
         },
+        Method::FetchLyrics { id: 3 },
         Method::UpdateSong {
             id: 3,
             title: Some("T".into()),
@@ -114,6 +115,7 @@ fn all_methods() -> Vec<Method> {
             library_path: Some("/m".into()),
             downloads_subdir: None,
             volume: Some(5),
+            lyrics_auto_fetch: Some(false),
         },
         Method::Providers {},
         Method::ProviderSearch {
@@ -373,25 +375,51 @@ fn dto_wire_format() {
         lyrics: Some(Lyrics {
             text: "[00:01]hi".into(),
             format: LyricsFormat::Lrc,
+            source: LyricsSource::Lrclib,
         }),
     };
     let v = serde_json::to_value(&detail).unwrap();
     assert_eq!(v["id"], 2);
-    assert_eq!(v["lyrics"], json!({"text": "[00:01]hi", "format": "lrc"}));
-    assert_eq!(serde_json::from_value::<SongDetail>(v).unwrap(), detail);
+    assert_eq!(
+        v["lyrics"],
+        json!({"text": "[00:01]hi", "format": "lrc", "source": "lrclib"})
+    );
+    assert_eq!(
+        serde_json::from_value::<SongDetail>(v.clone()).unwrap(),
+        detail
+    );
+
+    // older daemons send no source
+    let old: Lyrics = serde_json::from_value(json!({"text": "x", "format": "plain"})).unwrap();
+    assert_eq!(old.source, LyricsSource::User);
+
+    let fetch = LyricsFetch {
+        result: FetchResult::NotFound,
+        detail: detail.clone(),
+    };
+    let fv = serde_json::to_value(&fetch).unwrap();
+    assert_eq!(fv["result"], "not_found");
+    assert_eq!(fv["detail"], v);
+    assert_eq!(serde_json::from_value::<LyricsFetch>(fv).unwrap(), fetch);
 
     let settings = Settings {
         library_path: "/m".into(),
         downloads_subdir: "downloads".into(),
         volume: 70,
+        lyrics_auto_fetch: false,
         bind: "127.0.0.1".into(),
         port: 7373,
     };
     assert_eq!(
         serde_json::to_value(&settings).unwrap(),
         json!({"library_path": "/m", "downloads_subdir": "downloads", "volume": 70,
-               "bind": "127.0.0.1", "port": 7373})
+               "lyrics_auto_fetch": false, "bind": "127.0.0.1", "port": 7373})
     );
+    // older daemons: auto-fetch defaults to on
+    let old: Settings = serde_json::from_value(json!({"library_path": "/m",
+        "downloads_subdir": "d", "volume": 1, "bind": "b", "port": 1}))
+    .unwrap();
+    assert!(old.lyrics_auto_fetch);
 }
 
 #[test]

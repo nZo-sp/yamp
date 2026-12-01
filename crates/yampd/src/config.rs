@@ -59,6 +59,20 @@ pub struct Config {
     /// Output volume, 0..=100.
     pub volume: u8,
     pub providers: ProvidersConfig,
+    pub lyrics: LyricsConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LyricsConfig {
+    /// Look up lyrics (lrclib.net) the first time a song without lyrics plays.
+    pub auto_fetch: bool,
+}
+
+impl Default for LyricsConfig {
+    fn default() -> Self {
+        Self { auto_fetch: true }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -92,6 +106,7 @@ impl Default for Config {
             db_path: PathBuf::new(),
             volume: DEFAULT_VOLUME,
             providers: ProvidersConfig::default(),
+            lyrics: LyricsConfig::default(),
         }
     }
 }
@@ -216,6 +231,7 @@ mod tests {
         assert_eq!(c.db_path, PathBuf::from("/h/.local/share/yamp/library.db"));
         assert_eq!(c.library_path, PathBuf::from("/h/Music"));
         assert_eq!(c.providers.ytdlp.subdir, PathBuf::from("downloads"));
+        assert!(c.lyrics.auto_fetch);
     }
 
     #[test]
@@ -231,6 +247,9 @@ mod tests {
         assert_eq!(c.volume, DEFAULT_VOLUME);
         assert_eq!(c.db_path, Config::defaults(&p).db_path);
         assert_eq!(c.providers.ytdlp.subdir, PathBuf::from("yt"));
+        assert!(c.lyrics.auto_fetch);
+        let off = Config::parse("[lyrics]\nauto_fetch = false\n", &p).unwrap();
+        assert!(!off.lyrics.auto_fetch);
     }
 
     #[test]

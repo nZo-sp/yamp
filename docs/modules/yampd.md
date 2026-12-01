@@ -14,10 +14,11 @@ hosts the services and the dispatcher that every API call goes through.
 - `crates/yampd/src/http/`: HTTP server (see `api.md`).
 - `crates/yampd/src/dispatch.rs`: `Dispatcher` (D2) and player/library → proto conversions;
   tests in `dispatch_tests.rs`.
+- `crates/yampd/src/lyrics.rs`: lyrics lookups (child module of `dispatch`, see *Lyrics*).
 
 ## Startup
 1. Open the DB at `db_path`, move it to the library thread (`LibraryHandle`).
-2. Detect yt-dlp/ffmpeg (`YtDlp::detect`) and build the `ProviderManager` with the
+2. Build the LRCLIB client (`Lrclib::default()`); detect yt-dlp/ffmpeg (`YtDlp::detect`) and build the `ProviderManager` with the
    downloads folder (`Config::downloads_dir()` = `library_path/providers.ytdlp.subdir`).
 3. Start the player on cpal; if no device opens, warn and use a null output (48 kHz stereo).
 4. Build the `Dispatcher`, bind `bind:port` (fails fast if busy) and spawn the HTTP server
@@ -75,8 +76,18 @@ manager at `Config::downloads_dir()`.
 - Error mapping: `InvalidTag`/`InvalidEdit` → `invalid_params`, `Meta` → `internal`, `SongNotFound` → `not_found`,
   `NoMatch` → `no_match`, `EmptyLibrary` → `empty_library`, closed services → `unavailable`.
 
+## Lyrics (spec 005)
+`lookup_lyrics(id, Mode)`: reads song, lyrics and check on the library thread; lyrics with
+source `user` → `Kept` (manual) / skip (auto, task 4 of plan 009); `Auto` also skips songs
+with any lyrics or a check. Then `Lrclib::lookup` (title, artist, album, duration). On an
+answer: stores the check (`found`/`not_found`/`instrumental`); on `Found` stores the lyrics
+(`lrc` if synced, else `plain`; source `lrclib`) unless the user wrote lyrics meanwhile
+(→ `Kept`), and emits `song_updated`. A lookup error stores nothing and maps to
+`provider_failed`. A miss never deletes lyrics fetched earlier.
+`library.fetch_lyrics` = `Mode::Manual` + `song_detail` → `LyricsFetch`.
+
 ## Settings
-`settings.get` returns `library_path`, `downloads_subdir`, `volume`, and read-only `bind`/`port`.
+`settings.get` returns `library_path`, `downloads_subdir`, `volume`, `lyrics_auto_fetch`, and read-only `bind`/`port`.
 `settings.set` validates (library path: absolute after `~` expansion and an existing dir;
 subdir: relative, no `..`; volume ≤ 100), saves the file atomically, then applies: a volume
 change goes to the player; a `library_path` change sends `SetLibraryRoot` and starts a
@@ -102,6 +113,7 @@ first run. Fields (all optional):
 | `db_path` | `$XDG_DATA_HOME/yamp/library.db` (fallback `~/.local/share`) |
 | `volume` | `70` (0..=100) |
 | `providers.ytdlp.subdir` | `downloads` (relative to `library_path`) |
+| `lyrics.auto_fetch` | `true` (setting `lyrics_auto_fetch`) |
 
 ## Invariants / gotchas
 - Unknown keys are rejected (`deny_unknown_fields`) so typos fail loudly.

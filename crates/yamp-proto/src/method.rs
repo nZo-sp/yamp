@@ -102,6 +102,10 @@ pub enum Method {
         #[serde(default = "plain")]
         format: LyricsFormat,
     },
+    /// `POST /library/songs/{id}/lyrics/fetch`: looks the lyrics up now (LRCLIB), ignoring
+    /// an earlier check and `lyrics_auto_fetch`. Lyrics the user wrote are kept.
+    #[serde(rename = "library.fetch_lyrics")]
+    FetchLyrics { id: SongId },
     /// `PATCH /library/songs/{id}`: only the given fields change; `""` (year `0`) clears
     /// a field, the title can't be cleared. Written into the file when possible, else
     /// kept as a library-only override (see [`crate::dto::SongEdit`]).
@@ -137,6 +141,8 @@ pub enum Method {
         downloads_subdir: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         volume: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lyrics_auto_fetch: Option<bool>,
     },
     /// `GET /providers`
     #[serde(rename = "providers.list")]
@@ -199,6 +205,7 @@ pub const METHOD_NAMES: &[&str] = &[
     "library.add_tag",
     "library.remove_tag",
     "library.set_lyrics",
+    "library.fetch_lyrics",
     "library.update_song",
     "library.tags",
     "library.rescan",
