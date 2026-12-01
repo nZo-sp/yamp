@@ -175,6 +175,22 @@ pub enum Method {
     /// `POST /daemon/shutdown`: replies `{}`, then the daemon shuts down gracefully.
     #[serde(rename = "daemon.shutdown")]
     DaemonShutdown {},
+    /// WebSocket only: send this connection `spectrum` events at `fps` frames per second
+    /// while playing (`0` = off, max [`SPECTRUM_MAX_FPS`]). Replies `{}`.
+    #[serde(rename = "spectrum.subscribe")]
+    SpectrumSubscribe { fps: u32 },
+}
+
+/// Highest rate accepted by `spectrum.subscribe`.
+pub const SPECTRUM_MAX_FPS: u32 = 30;
+/// Bands in a `spectrum` event.
+pub const SPECTRUM_BANDS: usize = 64;
+
+impl Method {
+    /// Methods served only over the WebSocket (no REST route).
+    pub fn ws_only(name: &str) -> bool {
+        name == "spectrum.subscribe"
+    }
 }
 
 fn plain() -> LyricsFormat {
@@ -217,6 +233,7 @@ pub const METHOD_NAMES: &[&str] = &[
     "downloads.add",
     "daemon.info",
     "daemon.shutdown",
+    "spectrum.subscribe",
 ];
 
 impl Method {

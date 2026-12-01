@@ -47,4 +47,10 @@ pub enum Event {
     Error {
         message: String,
     },
+    /// Only to a connection that sent `spectrum.subscribe`, never broadcast:
+    /// [`crate::SPECTRUM_BANDS`] levels (0..=255 over -70..0 dBFS), log-spaced
+    /// 40 Hz–16 kHz (band `i` starts at `40 · 400^(i/64)` Hz).
+    Spectrum {
+        bands: Vec<u8>,
+    },
 }

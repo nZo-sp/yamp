@@ -149,6 +149,8 @@ impl Store {
             }
             // Shown by the app; nothing to store.
             Event::Error { .. } => {}
+            // Not drawn yet (plan 010 task 5).
+            Event::Spectrum { .. } => {}
         }
         let current = self.current_song().map(|s| s.id);
         if self

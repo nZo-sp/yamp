@@ -11,7 +11,7 @@ pub use dto::*;
 pub use envelope::{Outcome, Request, Response, ServerMessage};
 pub use error::{ApiError, ErrorBody, ErrorCode};
 pub use event::Event;
-pub use method::{METHOD_NAMES, Method};
+pub use method::{METHOD_NAMES, Method, SPECTRUM_BANDS, SPECTRUM_MAX_FPS};
 
 #[cfg(test)]
 mod tests;

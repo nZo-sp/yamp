@@ -74,6 +74,15 @@ pub fn markdown(base: &str) -> String {
             None => writeln!(w, "- `{name}`"),
         };
     }
+    let _ = writeln!(
+        w,
+        "\nWebSocket only:\n\n\
+         - `spectrum.subscribe` `{{\"fps\": 0..={max}}}`: while playing, this connection gets \
+         `spectrum` events `{{\"bands\": [{bands} × 0..=255]}}` (levels over -70..0 dBFS, \
+         log-spaced 40 Hz–16 kHz) at `fps` per second; `0` turns them off. Other clients get none.",
+        max = yamp_proto::SPECTRUM_MAX_FPS,
+        bands = yamp_proto::SPECTRUM_BANDS,
+    );
     md
 }
 
@@ -291,8 +300,10 @@ mod tests {
         }
         // Every method has a route.
         for name in METHOD_NAMES {
-            assert!(ROUTES.iter().any(|r| r.method == *name), "{name}");
+            let routed = ROUTES.iter().any(|r| r.method == *name);
+            assert_eq!(routed, !yamp_proto::Method::ws_only(name), "{name}");
         }
+        assert!(md.contains("- `spectrum.subscribe` `{\"fps\""));
     }
 
     #[test]

@@ -33,14 +33,15 @@ control, and the fallback for older daemons.
   `Analyzer`; `bands(&mut seen) -> Option<[u8; 64]>` = `None` if no new samples since
   `seen`). `Engine::spectrum()`, `PlayerHandle::spectrum()`. Tests with `NullOutput`:
   playing a sine yields frames, pause yields `None`, seek clears.
-- [ ] 3. [S] Proto: `Method::SpectrumSubscribe {fps: u32}` (`spectrum.subscribe`) and
-  `Event::Spectrum {bands: Vec<u8>}`; round-trip tests.
-- [ ] 4. [M] Daemon: dispatcher validates `fps` (0..=30) and returns `invalid_request`
-  "websocket only" (REST path); `ws.rs` intercepts the method before dispatch, keeps the
+- [x] 3. [S] Proto: `Method::SpectrumSubscribe {fps: u32}` (`spectrum.subscribe`) and
+  `Event::Spectrum {bands: Vec<u8>}`; round-trip tests. Also `SPECTRUM_MAX_FPS`,
+  `SPECTRUM_BANDS`, `Method::ws_only`; to keep the build green this task already added the
+  dispatcher arm (`check_spectrum_fps`, REST → `invalid_request`), the index's "WebSocket
+  only" entry + route-test exemption, and a no-op `Event::Spectrum` arm in the TUI `Store`.
+- [ ] 4. [M] Daemon: `ws.rs` intercepts the method before dispatch, keeps the
   connection's rate and tracks the playback state (snapshot + `status_changed`), runs an
   `interval` only while subscribed **and** Playing, sends `spectrum` when `bands()` returns
-  `Some`. Route-table test exempts WS-only methods; index lists it in the WS section.
-  ws tests: subscribe → frames while playing, `fps: 0` → none, bad fps → `invalid_params`,
+  `Some`. ws tests: subscribe → frames while playing, `fps: 0` → none, bad fps → `invalid_params`,
   other clients get none.
 - [ ] 5. [M] TUI data: `Store` spectrum state (64 smoothed bands, last frame time,
   `unsupported` per connection); fall per frame scaled by rate; bars → 0 after 300 ms

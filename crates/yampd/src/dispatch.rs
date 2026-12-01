@@ -373,6 +373,11 @@ impl Dispatcher {
                 });
                 Ok(serde_json::json!({}))
             }
+            // Handled per connection by the WebSocket server; reaching here means REST.
+            Method::SpectrumSubscribe { fps } => {
+                check_spectrum_fps(fps)?;
+                Err(ApiError::new(ErrorCode::InvalidRequest, "websocket only"))
+            }
         }
     }
 
@@ -781,6 +786,17 @@ fn json(v: impl Serialize) -> ApiResult<Value> {
 
 fn parse_tags(s: &str) -> ApiResult<TagExpr> {
     TagExpr::parse(s).map_err(|e| ApiError::invalid_params(e.to_string()))
+}
+
+/// `spectrum.subscribe` rate check (0 = off).
+pub fn check_spectrum_fps(fps: u32) -> Result<(), ApiError> {
+    if fps > proto::SPECTRUM_MAX_FPS {
+        return Err(ApiError::invalid_params(format!(
+            "fps must be 0..={}",
+            proto::SPECTRUM_MAX_FPS
+        )));
+    }
+    Ok(())
 }
 
 pub fn lib_err(e: yamp_library::Error) -> ApiError {

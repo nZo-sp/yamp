@@ -131,6 +131,7 @@ fn all_methods() -> Vec<Method> {
         },
         Method::DaemonInfo {},
         Method::DaemonShutdown {},
+        Method::SpectrumSubscribe { fps: 20 },
     ]
 }
 
@@ -150,6 +151,15 @@ fn every_method_round_trips_and_is_named() {
         let text = serde_json::to_string(&req).unwrap();
         assert_eq!(Request::parse(&text).unwrap(), req, "{text}");
     }
+}
+
+#[test]
+fn spectrum_subscribe_wire_and_ws_only() {
+    let m = Method::from_parts("spectrum.subscribe", json!({"fps": 10})).unwrap();
+    assert_eq!(m, Method::SpectrumSubscribe { fps: 10 });
+    assert!(Method::from_parts("spectrum.subscribe", json!({})).is_err());
+    assert!(Method::ws_only("spectrum.subscribe"));
+    assert!(!Method::ws_only("status"));
 }
 
 #[test]
@@ -294,6 +304,12 @@ fn event_wire_format() {
         (
             Event::Position { position_ms: 500 },
             json!({"event": "position", "data": {"position_ms": 500}}),
+        ),
+        (
+            Event::Spectrum {
+                bands: vec![0, 128, 255],
+            },
+            json!({"event": "spectrum", "data": {"bands": [0, 128, 255]}}),
         ),
         (
             Event::LoopChanged { enabled: false },
