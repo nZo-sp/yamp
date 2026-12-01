@@ -98,7 +98,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active plan: none. Plans 001–003 are `done` (archived); 004 is `draft`.
+Active plan: `docs/plans/004-tui.md`. Plans 001–003 are `done` (archived).
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -117,4 +117,5 @@ doc is deleted.
 | `docs/modules/audio.md` | Audio engine: decoder, resampler, node pipeline, outputs, flush/position logic |
 | `docs/modules/player.md` | Queue logic (commands, effects, edge-case choices), player actor |
 | `docs/modules/provider.md` | Provider trait, ProviderManager (download jobs), yt-dlp provider |
+| `docs/modules/tui.md` | TUI client: WS client, state store, event loop, views, keymap |
 | `docs/modules/yampd.md` | Daemon binary: config file, startup, shutdown |
