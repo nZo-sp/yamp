@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/003-metadata-and-tui.md
 depends_on: [docs/plans/archive/004-tui.md, docs/plans/archive/006-metadata-daemon.md]
 ---
@@ -86,3 +86,18 @@ Design choices made here (spec left them to the plan, or settled with the user):
   queue edits, song edit (writable and read-only file), search → download → auto-play.
 
 ## Review notes
+Diff (`46de546^..HEAD`) checked against spec 003 part B: T1–T5 implemented as planned.
+- Manual check (pty, temp library with a read-only file, isolated daemon): key hints per
+  view/modal, error expiry after 5 s, Logs entries, queue jump/move/remove, song form on a
+  writable file and on a read-only one (warning in the status bar and log), search modal
+  from any view with both sections filling in, `✓` marker, `Enter` on a marked hit plays
+  the library song without a new download, `d` on a remote hit queues a job (shown in the
+  Download tab with its provider) and its failure is logged.
+- Not checked by hand: a real download → auto-play. YouTube answered every download from
+  this machine with "Sign in to confirm you're not a bot", so jobs failed. The marker was
+  checked with a fake `… [<id>].wav` file; the daemon side of `enqueue` was checked in
+  plan 006.
+- Known limits: the search modal fetches `providers.list` once per connect (a provider that
+  becomes available later shows after a reconnect); `o` reruns both searches, not only the
+  remote one; the `?` overlay is one column under ~140 columns and is clipped at the
+  bottom of short terminals (longer now with the Search section).
