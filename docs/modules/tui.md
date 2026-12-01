@@ -42,11 +42,13 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   instead of lyrics and queue (`draw_visualizer`: `◂ N fps ▸` on the top border, right,
   with `Hit::SpectrumRate(-1/1)` over the arrows; "spectrum not supported by this daemon"
   when unsupported);
-  `anim.rs`: pure functions of the frame clock: fake equalizer, `bars` (eighth-block
-  columns, shared with the spectrum), icon pulse/blink, marquee;
-  `spectrum.rs`: the live spectrum: `columns` (64 bands → N columns, max of each group),
-  `equalizer` (the small 2-row widget: real levels while playing, flat when paused, hidden
-  when stopped) and `visualizer` (full size, rows green → yellow → red by height);
+  `anim.rs`: pure functions of the frame clock: fake equalizer (eighth blocks), icon
+  pulse/blink, marquee;
+  `spectrum.rs`: the live spectrum, drawn in braille dots like btop (two bars per cell,
+  4 dot rows per cell, so full bars stay apart): `columns` (64 bands → N bars, max of each
+  group), `equalizer` (the small 2-row widget: real levels while playing, one dot per bar
+  when paused, hidden when stopped) and `visualizer` (full size, rows green → yellow → red
+  by height);
   `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
   prompt, lyrics format choice, metadata form; lyrics header `(lrc|plain · yours|lrclib)`);

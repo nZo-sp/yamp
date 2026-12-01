@@ -1454,14 +1454,14 @@ mod tests {
                 .map(|l| l.chars().skip(54).take(24).collect())
                 .collect()
         };
-        let full = "█".repeat(24);
+        let full = "⣿".repeat(24);
         // No frame yet: flat bars.
-        assert_eq!(eq(&app), [" ".repeat(24), "▁".repeat(24)]);
+        assert_eq!(eq(&app), [" ".repeat(24), "⣀".repeat(24)]);
         app.store.spectrum.push(&[255; 64], app.now);
         assert_eq!(eq(&app), [full.clone(), full.clone()]);
         // Frames stopped coming: back to flat on the frame tick.
         app.now += crate::state::SPECTRUM_STALE;
-        assert_eq!(eq(&app)[1], "▁".repeat(24));
+        assert_eq!(eq(&app)[1], "⣀".repeat(24));
         // An older daemon: the fake animation instead.
         app.store.spectrum.push(&[255; 64], app.now);
         app.store.spectrum.unsupported = true;
@@ -1588,7 +1588,7 @@ mod tests {
         assert!(
             r[13..22]
                 .iter()
-                .all(|l| l[l.find('█').unwrap()..].starts_with(&"█".repeat(78)))
+                .all(|l| l[l.find('⣿').unwrap()..].starts_with(&"⣿".repeat(78)))
         );
 
         // `r` cycles the rate up and wraps.
