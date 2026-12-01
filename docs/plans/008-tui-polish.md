@@ -30,7 +30,7 @@ All of spec 004 (P1–P9), `yamp-tui` only.
 - [x] 3. [M] Animation: fake equalizer widget, any height (deterministic from the frame clock; flat when
   paused, hidden when stopped), pulsing `▶` / blinking `⏸`, `♪` on the Now playing tab,
   marquee title. Tests for each state.
-- [ ] 4. [L] Boombox layout (P1b): display window (icon, title, artist, progress), 2-row
+- [x] 4. [L] Boombox layout (P1b): display window (icon, title, artist, progress), 2-row
   equalizer + LED volume panel on the right, tape-deck key row (rounded, raised/pressed
   drawing, key letter in the bottom border; ▶/⏸/↻ held by state; ~150 ms flash on key
   use); compact one-line keys under ~24 rows. Render tests for raised/pressed, held state,

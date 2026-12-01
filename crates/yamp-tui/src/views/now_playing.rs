@@ -1,15 +1,15 @@
-//! Now playing (song, progress, volume, loop) above the queue, with a cursor over the
+//! Now playing (display window, equalizer, LED volume, tape-deck keys) above the queue, with a cursor over the
 //! queue for jump / remove / move.
 
 use std::cell::Cell;
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
-use yamp_proto::{Method, PlaybackState, Queue, Song};
+use yamp_proto::{Method, PlaybackState, Queue, Song, Status};
 
 use super::{Action, anim, fmt_ms};
 use crate::app::App;
@@ -71,53 +71,245 @@ impl QueueView {
     }
 }
 
+/// A transport key of the player box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Prev,
+    Stop,
+    Play,
+    Pause,
+    Next,
+    Loop,
+}
+
+impl Button {
+    pub const ALL: [Button; 6] = [
+        Button::Prev,
+        Button::Stop,
+        Button::Play,
+        Button::Pause,
+        Button::Next,
+        Button::Loop,
+    ];
+
+    fn symbol(self) -> &'static str {
+        match self {
+            Button::Prev => "⏮",
+            Button::Stop => "⏹",
+            Button::Play => "▶",
+            Button::Pause => "⏸",
+            Button::Next => "⏭",
+            Button::Loop => "↻",
+        }
+    }
+
+    /// The keyboard key, shown in the key's bottom border.
+    fn key(self) -> &'static str {
+        match self {
+            Button::Prev => "p",
+            Button::Stop => "s",
+            Button::Play | Button::Pause => "space",
+            Button::Next => "n",
+            Button::Loop => "L",
+        }
+    }
+
+    /// Held down by the player state (▶ playing, ⏸ paused, ↻ loop on).
+    pub fn held(self, status: &Status) -> bool {
+        match self {
+            Button::Play => status.state == PlaybackState::Playing,
+            Button::Pause => status.state == PlaybackState::Paused,
+            Button::Loop => status.loop_on,
+            _ => false,
+        }
+    }
+
+    /// The colour of the lit face.
+    fn color(self) -> Color {
+        match self {
+            Button::Play => Color::Green,
+            Button::Pause => Color::Yellow,
+            Button::Loop => Color::Cyan,
+            _ => Color::White,
+        }
+    }
+}
+
+/// Height of the full player box (P1b); the compact one is [`COMPACT_HEIGHT`].
+const FULL_HEIGHT: u16 = 11;
+const COMPACT_HEIGHT: u16 = 6;
+/// Below this size the player box is compact (one-line buttons).
+const FULL_MIN_HEIGHT: u16 = 22;
+const FULL_MIN_WIDTH: u16 = 62;
+/// Width of a tape-deck key (fits `space` in the bottom border).
+const KEY_WIDTH: u16 = 9;
+/// Volume LED segments, 5 % each.
+const SEGMENTS: usize = 20;
+/// The right panel: `VOL ` + the segments.
+const PANEL_WIDTH: u16 = 4 + SEGMENTS as u16;
+
+/// Whether the player box uses the compact layout in a main area of this size.
+fn compact(area: Rect) -> bool {
+    area.height < FULL_MIN_HEIGHT || area.width < FULL_MIN_WIDTH
+}
+
 pub fn draw(f: &mut Frame, area: Rect, app: &App) {
-    let [top, queue] = Layout::vertical([Constraint::Length(6), Constraint::Min(0)]).areas(area);
-    draw_player(f, top, app);
+    let height = if compact(area) {
+        COMPACT_HEIGHT
+    } else {
+        FULL_HEIGHT
+    };
+    let [top, queue] =
+        Layout::vertical([Constraint::Length(height), Constraint::Min(0)]).areas(area);
+    if let Some(status) = &app.store.status {
+        let block = super::block().title(" Now playing ");
+        let inner = block.inner(top);
+        f.render_widget(block, top);
+        if compact(area) {
+            draw_compact(f, inner, app, status);
+        } else {
+            draw_full(f, inner, app, status);
+        }
+    }
     draw_queue(f, queue, app);
 }
 
-fn draw_player(f: &mut Frame, area: Rect, app: &App) {
-    let Some(status) = &app.store.status else {
-        return;
+/// Boombox: display window and equalizer + volume panel side by side, keys below.
+fn draw_full(f: &mut Frame, area: Rect, app: &App, status: &Status) {
+    let [upper, keys] = Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).areas(area);
+    let [display, _, panel, _] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(1),
+        Constraint::Length(PANEL_WIDTH),
+        Constraint::Length(1),
+    ])
+    .areas(upper);
+
+    let window = super::block().border_style(Style::new().fg(Color::DarkGray));
+    let inner = window.inner(display);
+    f.render_widget(window, display);
+    let [title, sub, _, gauge] = Layout::vertical([Constraint::Length(1); 4]).areas(inner);
+    f.render_widget(title_line(app, status, title.width), title);
+    if let Some(s) = app.store.current_song() {
+        f.render_widget(Line::from(format!("   {}", artist_album(s))).dim(), sub);
+    }
+    f.render_widget(progress_line(app, status, gauge.width), gauge);
+
+    let [_, eq, _, vol, steps] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(2),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(panel);
+    if app.store.current_song().is_some() {
+        let lines = anim::equalizer(eq.width, eq.height, status.state, app.anim_time());
+        f.render_widget(Paragraph::new(lines), eq);
+    }
+    f.render_widget(led_volume(status.volume), vol);
+    f.render_widget(volume_steps(status.volume), steps);
+
+    let row: [Rect; 6] = Layout::horizontal([Constraint::Length(KEY_WIDTH); 6])
+        .spacing(1)
+        .flex(Flex::Center)
+        .areas(keys);
+    for (b, r) in Button::ALL.into_iter().zip(row) {
+        draw_key(f, r, b, pressed(app, status, b));
+    }
+}
+
+/// Short terminals: title (+ 1-row equalizer), artist, progress, one-line buttons.
+fn draw_compact(f: &mut Frame, area: Rect, app: &App, status: &Status) {
+    let [title, sub, gauge, buttons] = Layout::vertical([Constraint::Length(1); 4]).areas(area);
+    const EQ_WIDTH: u16 = 12;
+    let [title, eq] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(EQ_WIDTH + 1)]).areas(title);
+    f.render_widget(title_line(app, status, title.width), title);
+    if app.store.current_song().is_some() {
+        let lines = anim::equalizer(EQ_WIDTH, eq.height, status.state, app.anim_time());
+        f.render_widget(Paragraph::new(lines), eq);
+    }
+    if let Some(s) = app.store.current_song() {
+        f.render_widget(Line::from(format!("   {}", artist_album(s))).dim(), sub);
+    }
+    f.render_widget(progress_line(app, status, gauge.width), gauge);
+
+    let mut spans = vec![Span::raw(" ")];
+    for b in Button::ALL {
+        let key = if b.key() == "space" { "␣" } else { b.key() };
+        let style = if pressed(app, status, b) {
+            Style::new().bg(b.color()).fg(Color::Black).bold()
+        } else {
+            Style::new().bg(Color::DarkGray).fg(Color::White)
+        };
+        spans.push(Span::styled(format!(" {} {key} ", b.symbol()), style));
+        spans.push(Span::raw(" "));
+    }
+    spans.push(Span::raw(format!(" vol {:>3}%", status.volume)));
+    f.render_widget(Line::from(spans), buttons);
+}
+
+/// Pressed: held by the player state, or flashing after its key was used.
+fn pressed(app: &App, status: &Status, b: Button) -> bool {
+    b.held(status) || app.flashing(b)
+}
+
+/// A tape-deck key: rounded, the key letter in the bottom border. Raised = bold border;
+/// pressed = lit face, dim border.
+fn draw_key(f: &mut Frame, area: Rect, b: Button, pressed: bool) {
+    let (border, face) = if pressed {
+        (
+            Style::new().fg(Color::DarkGray),
+            Style::new().bg(b.color()).fg(Color::Black).bold(),
+        )
+    } else {
+        (Style::new().bold(), Style::new().bold())
     };
-    let block = super::block().title(" Now playing ");
+    // Pad short labels; `space` goes unpadded so a bit of border shows on each side.
+    let label = match b.key() {
+        k if k.len() < 5 => format!(" {k} "),
+        k => k.to_string(),
+    };
+    let block = super::block()
+        .border_style(border)
+        .title_bottom(Line::from(label).centered())
+        .title_style(Style::new().dim());
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let [title, sub, gauge, info] = Layout::vertical([Constraint::Length(1); 4]).areas(inner);
+    f.render_widget(Paragraph::new(b.symbol()).centered().style(face), inner);
+}
 
-    let (icon, color) = match status.state {
-        PlaybackState::Playing => ("▶", Color::Green),
-        PlaybackState::Paused => ("⏸", Color::Yellow),
-        PlaybackState::Stopped => ("■", Color::DarkGray),
-    };
+/// Icon (pulsing / blinking) and the title, scrolling while playing.
+fn title_line(app: &App, status: &Status, width: u16) -> Line<'static> {
+    let (icon, color) = state_icon(status.state);
     let t = app.anim_time();
     let mut icon_style = Style::new().fg(color).bold();
     if !anim::icon_bright(status.state, t) {
         icon_style = icon_style.dim();
     }
-    const EQ_WIDTH: u16 = 12;
-    let [title, eq] =
-        Layout::horizontal([Constraint::Min(0), Constraint::Length(EQ_WIDTH + 1)]).areas(title);
-    let song = app.store.current_song();
-    let name = song.map_or("nothing playing", |s| s.title.as_str());
-    let room = usize::from(title.width.saturating_sub(4));
+    let name = app
+        .store
+        .current_song()
+        .map_or("nothing playing", |s| s.title.as_str());
+    let room = usize::from(width.saturating_sub(4));
     let playing = status.state == PlaybackState::Playing;
-    f.render_widget(
-        Line::from(vec![
-            Span::styled(format!(" {icon} "), icon_style),
-            Span::raw(anim::marquee(name, room, playing, t)).bold(),
-        ]),
-        title,
-    );
-    if song.is_some() {
-        let lines = anim::equalizer(EQ_WIDTH, eq.height, status.state, t);
-        f.render_widget(Paragraph::new(lines), eq);
-    }
-    if let Some(s) = song {
-        f.render_widget(Line::from(format!("   {}", artist_album(s))).dim(), sub);
-    }
+    Line::from(vec![
+        Span::styled(format!(" {icon} "), icon_style),
+        Span::raw(anim::marquee(name, room, playing, t)).bold(),
+    ])
+}
 
+fn state_icon(state: PlaybackState) -> (&'static str, Color) {
+    match state {
+        PlaybackState::Playing => ("▶", Color::Green),
+        PlaybackState::Paused => ("⏸", Color::Yellow),
+        PlaybackState::Stopped => ("■", Color::DarkGray),
+    }
+}
+
+/// ` ━━━●──── 1:23 / 4:56`, `width` cells.
+fn progress_line(app: &App, status: &Status, width: u16) -> Line<'static> {
     let position = app.store.position_now(app.now);
     let label = format!(
         " {} / {}",
@@ -128,24 +320,48 @@ fn draw_player(f: &mut Frame, area: Rect, app: &App) {
         Some(d) if d > 0 => (position as f64 / d as f64).clamp(0.0, 1.0),
         _ => 0.0,
     };
-    let bar_width = gauge.width.saturating_sub(label.chars().count() as u16 + 1);
+    let bar_width = width.saturating_sub(label.chars().count() as u16 + 1);
     let mut spans = vec![Span::raw(" ")];
-    spans.extend(progress_bar(bar_width.saturating_sub(1), ratio, color));
+    spans.extend(progress_bar(
+        bar_width.saturating_sub(1),
+        ratio,
+        state_icon(status.state).1,
+    ));
     spans.push(Span::raw(label));
-    f.render_widget(Line::from(spans), gauge);
+    Line::from(spans)
+}
 
-    let loop_span = if status.loop_on {
-        Span::styled("loop on", Style::new().fg(Color::Cyan))
-    } else {
-        Span::raw("loop off").dim()
-    };
-    f.render_widget(
-        Line::from(vec![
-            Span::raw(format!(" vol {:>3}%   ", status.volume)),
-            loop_span,
-        ]),
-        info,
-    );
+/// `VOL ■■■■■■■■■■■■■□□□□□□□`: one segment per 5 %, green → yellow → red.
+fn led_volume(volume: u8) -> Line<'static> {
+    let lit = usize::from(volume.min(100)).div_ceil(5);
+    let mut spans = vec![Span::raw("VOL ").bold()];
+    spans.extend((0..SEGMENTS).map(|i| {
+        if i < lit {
+            Span::styled("■", Style::new().fg(led_color(i)))
+        } else {
+            Span::styled("□", Style::new().fg(Color::DarkGray))
+        }
+    }));
+    Line::from(spans)
+}
+
+fn led_color(segment: usize) -> Color {
+    match segment {
+        0..12 => Color::Green,
+        12..16 => Color::Yellow,
+        _ => Color::Red,
+    }
+}
+
+/// `−` under the first segment, `+` under the last, the percentage between.
+fn volume_steps(volume: u8) -> Line<'static> {
+    let pct = format!("{volume}%");
+    Line::from(vec![
+        Span::raw("    "),
+        Span::raw("−").bold(),
+        Span::raw(format!("{pct:^w$}", w = SEGMENTS - 2)),
+        Span::raw("+").bold(),
+    ])
 }
 
 /// A `width`-cell progress bar: `━` played (in `color`), a `●` knob, `─` to go (dim).
@@ -226,6 +442,7 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App) {
 mod tests {
     use super::*;
     use crossterm::event::KeyModifiers;
+    use ratatui::style::Modifier;
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
@@ -263,6 +480,55 @@ mod tests {
         assert_eq!(text(5, 0.0), "●────");
         assert_eq!(text(5, 0.5), "━━●──");
         assert_eq!(text(5, 1.0), "━━━━●");
+    }
+
+    #[test]
+    fn led_volume_lights_segments_by_5_percent() {
+        let text = |v| led_volume(v).to_string();
+        assert_eq!(text(0), format!("VOL {}", "□".repeat(20)));
+        assert_eq!(text(65), format!("VOL {}{}", "■".repeat(13), "□".repeat(7)));
+        assert_eq!(text(100), format!("VOL {}", "■".repeat(20)));
+        // Any volume above a step lights its segment.
+        assert_eq!(text(1).matches('■').count(), 1);
+        let line = led_volume(100);
+        assert_eq!(line.spans[1].style.fg, Some(Color::Green));
+        assert_eq!(line.spans[13].style.fg, Some(Color::Yellow));
+        assert_eq!(line.spans[20].style.fg, Some(Color::Red));
+        // `−` and `+` line up with the first and last segment.
+        let steps = volume_steps(65).to_string();
+        assert_eq!(steps.chars().position(|c| c == '−'), Some(4));
+        assert_eq!(steps.chars().position(|c| c == '+'), Some(23));
+        assert!(steps.contains("65%"));
+    }
+
+    #[test]
+    fn keys_draw_raised_or_pressed() {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 3)).unwrap();
+        t.draw(|f| {
+            draw_key(f, Rect::new(0, 0, 9, 3), Button::Play, false);
+            draw_key(f, Rect::new(10, 0, 9, 3), Button::Pause, true);
+        })
+        .unwrap();
+        let buf = t.backend().buffer();
+        let row = |y| (0..20).map(|x| buf[(x, y)].symbol()).collect::<String>();
+        assert_eq!(row(0), "╭───────╮ ╭───────╮ ");
+        assert_eq!(row(2), "╰─space─╯ ╰─space─╯ ");
+        // Raised: bold border, plain face.
+        assert!(buf[(0, 0)].modifier.contains(Modifier::BOLD));
+        assert_eq!(buf[(4, 1)].symbol(), "▶");
+        assert_eq!(buf[(4, 1)].bg, Color::Reset);
+        // Pressed: lit face, dim border.
+        assert!(!buf[(10, 0)].modifier.contains(Modifier::BOLD));
+        assert_eq!(buf[(10, 0)].fg, Color::DarkGray);
+        assert_eq!(buf[(14, 1)].symbol(), "⏸");
+        assert_eq!(buf[(11, 1)].bg, Color::Yellow);
+    }
+
+    #[test]
+    fn compact_on_short_or_narrow_areas() {
+        assert!(!compact(Rect::new(0, 0, 80, 22)));
+        assert!(compact(Rect::new(0, 0, 80, 21)));
+        assert!(compact(Rect::new(0, 0, 61, 40)));
     }
 
     #[test]

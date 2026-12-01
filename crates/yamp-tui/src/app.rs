@@ -16,7 +16,7 @@ use crate::state::{Conn, Store};
 use crate::views::download::Downloads;
 use crate::views::library::Library;
 use crate::views::logs::Logs;
-use crate::views::now_playing::QueueView;
+use crate::views::now_playing::{Button, QueueView};
 use crate::views::quit::{self, Answer, QuitPrompt};
 use crate::views::search::Search;
 use crate::views::song::SongView;
@@ -39,6 +39,8 @@ fn resume_terminal(terminal: &mut DefaultTerminal) -> std::io::Result<()> {
 
 /// Time between animation frames (only while [`App::animating`]).
 pub const FRAME: std::time::Duration = std::time::Duration::from_millis(100);
+/// How long a transport key shows pressed after its key was used.
+pub const FLASH: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// Sleeps until `deadline`, or forever without one.
 async fn sleep_until(deadline: Option<tokio::time::Instant>) {
@@ -162,6 +164,8 @@ pub struct App {
     pub now: std::time::Instant,
     /// When the app started; animations are functions of `now - started`.
     pub started: std::time::Instant,
+    /// The transport key last used and when; it shows pressed for [`FLASH`].
+    pub flash: Option<(Button, std::time::Instant)>,
 }
 
 impl App {
@@ -188,6 +192,7 @@ impl App {
             quit: false,
             now: std::time::Instant::now(),
             started: std::time::Instant::now(),
+            flash: None,
         }
     }
 
@@ -249,13 +254,28 @@ impl App {
     }
 
     /// Whether something on screen moves, so the loop must redraw every [`FRAME`]:
-    /// playing (progress, animation) or paused (blinking icon).
+    /// playing (progress, animation), paused (blinking icon) or a key flash pending.
     pub fn animating(&self) -> bool {
         use yamp_proto::PlaybackState;
-        self.store
-            .status
-            .as_ref()
-            .is_some_and(|s| matches!(s.state, PlaybackState::Playing | PlaybackState::Paused))
+        let flash = self.flash.is_some_and(|(_, at)| self.now < at + FLASH);
+        flash
+            || self
+                .store
+                .status
+                .as_ref()
+                .is_some_and(|s| matches!(s.state, PlaybackState::Playing | PlaybackState::Paused))
+    }
+
+    /// Whether `b` is in its flash at the frame time.
+    pub fn flashing(&self, b: Button) -> bool {
+        self.flash
+            .is_some_and(|(f, at)| f == b && self.now >= at && self.now < at + FLASH)
+    }
+
+    /// Flashes a transport key, then sends its command.
+    fn press(&mut self, b: Button, method: Method) {
+        self.flash = Some((b, std::time::Instant::now()));
+        self.command(method);
     }
 
     /// Time since the app started, the clock of the animations.
@@ -535,11 +555,20 @@ impl App {
         match key.code {
             KeyCode::Char('q') => return self.request_quit(),
             KeyCode::Char('?') => self.help = true,
-            KeyCode::Char(' ') => self.command(Method::Toggle {}),
-            KeyCode::Char('n') => self.command(Method::Next {}),
-            KeyCode::Char('p') => self.command(Method::Prev {}),
-            KeyCode::Char('s') => self.command(Method::Stop {}),
-            KeyCode::Char('L') => self.command(Method::Loop { enabled: None }),
+            KeyCode::Char(' ') => {
+                // Flash the key space switches to.
+                let playing = self
+                    .store
+                    .status
+                    .as_ref()
+                    .is_some_and(|s| s.state == yamp_proto::PlaybackState::Playing);
+                let b = if playing { Button::Pause } else { Button::Play };
+                self.press(b, Method::Toggle {});
+            }
+            KeyCode::Char('n') => self.press(Button::Next, Method::Next {}),
+            KeyCode::Char('p') => self.press(Button::Prev, Method::Prev {}),
+            KeyCode::Char('s') => self.press(Button::Stop, Method::Stop {}),
+            KeyCode::Char('L') => self.press(Button::Loop, Method::Loop { enabled: None }),
             KeyCode::Char('C') => self.command(Method::QueueClear {}),
             KeyCode::Char('+' | '=') => self.change_volume(VOLUME_STEP as i16),
             KeyCode::Char('-') => self.change_volume(-(VOLUME_STEP as i16)),
@@ -1187,6 +1216,109 @@ mod tests {
         let tail = |s: &str| s.chars().rev().take(15).collect::<String>();
         assert_ne!(tail(&a[2]), tail(&b[2]));
         assert!(b[4].contains("0:05 / 0:10"), "{}", b[4]);
+    }
+
+    fn render(app: &App, w: u16, h: u16) -> ratatui::buffer::Buffer {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        t.draw(|f| views::draw(f, app)).unwrap();
+        t.backend().buffer().clone()
+    }
+
+    fn rows(buf: &ratatui::buffer::Buffer) -> Vec<String> {
+        let a = buf.area;
+        (0..a.height)
+            .map(|y| (0..a.width).map(|x| buf[(x, y)].symbol()).collect())
+            .collect()
+    }
+
+    fn playing_status(state: yamp_proto::PlaybackState, loop_on: bool) -> yamp_proto::Status {
+        yamp_proto::Status {
+            state,
+            current: Some(0),
+            song: Some(song(1)),
+            position_ms: 0,
+            duration_ms: Some(10_000),
+            volume: 65,
+            loop_on,
+        }
+    }
+
+    #[tokio::test]
+    async fn boombox_holds_keys_by_state() {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(S::Playing, true));
+        app.store.position_at = Some(app.started);
+        app.now = app.started;
+        let buf = render(&app, 80, 24);
+        let r = rows(&buf);
+        // Box: rows 1-11; display window + panel, keys on rows 8-10.
+        assert!(r[1].contains("Now playing"), "{}", r[1]);
+        assert!(r[3].contains("song 1"), "{}", r[3]);
+        assert!(r[6].contains("0:00 / 0:10"), "{}", r[6]);
+        assert!(r[6].contains("VOL ■■■■■■■■■■■■■□□□□□□□"), "{}", r[6]);
+        assert!(r[7].contains("65%"), "{}", r[7]);
+        for label in ["─ p ─", "─ s ─", "─space─", "─ n ─", "─ L ─"] {
+            assert!(r[10].contains(label), "{label}: {}", r[10]);
+        }
+        assert!(r[12].contains("Queue"), "{}", r[12]);
+        let face = |sym: &str| {
+            let x = r[9].chars().position(|c| c.to_string() == sym).unwrap() as u16;
+            buf[(x, 9)].bg
+        };
+        // Playing + loop: ▶ and ↻ pressed, the rest raised.
+        assert_eq!(face("▶"), ratatui::style::Color::Green);
+        assert_eq!(face("↻"), ratatui::style::Color::Cyan);
+        assert_eq!(face("⏸"), ratatui::style::Color::Reset);
+        assert_eq!(face("⏭"), ratatui::style::Color::Reset);
+
+        app.store.status = Some(playing_status(S::Paused, false));
+        let buf = render(&app, 80, 24);
+        let r = rows(&buf);
+        let face = |sym: &str| {
+            let x = r[9].chars().position(|c| c.to_string() == sym).unwrap() as u16;
+            buf[(x, 9)].bg
+        };
+        assert_eq!(face("▶"), ratatui::style::Color::Reset);
+        assert_eq!(face("⏸"), ratatui::style::Color::Yellow);
+        assert_eq!(face("↻"), ratatui::style::Color::Reset);
+    }
+
+    #[tokio::test]
+    async fn keys_flash_briefly() {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(S::Stopped, false));
+        app.on_key(key(KeyCode::Char('n')));
+        let (b, at) = app.flash.unwrap();
+        assert_eq!(b, Button::Next);
+        app.now = at;
+        assert!(app.flashing(Button::Next) && !app.flashing(Button::Prev));
+        assert!(app.animating(), "a pending flash needs frames");
+        app.now = at + FLASH;
+        assert!(!app.flashing(Button::Next));
+        assert!(!app.animating(), "stopped, flash over");
+        // Space flashes the key it switches to.
+        app.on_key(key(KeyCode::Char(' ')));
+        assert_eq!(app.flash.unwrap().0, Button::Play);
+        app.store.status = Some(playing_status(S::Playing, false));
+        app.on_key(key(KeyCode::Char(' ')));
+        assert_eq!(app.flash.unwrap().0, Button::Pause);
+    }
+
+    #[tokio::test]
+    async fn short_terminal_gets_one_line_buttons() {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(S::Playing, false));
+        let r = rows(&render(&app, 80, 20));
+        assert!(
+            r[5].contains(" ⏮ p   ⏹ s   ▶ ␣   ⏸ ␣   ⏭ n   ↻ L "),
+            "{}",
+            r[5]
+        );
+        assert!(r[5].contains("vol  65%"), "{}", r[5]);
+        assert!(r[7].contains("Queue"), "{}", r[7]);
     }
 
     fn remote(id: &str) -> yamp_proto::RemoteTrack {
