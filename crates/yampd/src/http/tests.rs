@@ -246,6 +246,21 @@ async fn library_routes() {
         .await;
     assert_eq!(v["lyrics"], json!({"text": "hello", "format": "plain"}));
 
+    let v = a
+        .ok(
+            "PATCH",
+            &format!("/library/songs/{id}"),
+            json!({"artist": "Band", "year": 2001}),
+        )
+        .await;
+    assert_eq!(v["file_written"], true);
+    assert_eq!((&v["song"]["artist"], &v["song"]["year"]), (&json!("Band"), &json!(2001)));
+    assert_eq!(
+        a.err("PATCH", &format!("/library/songs/{id}"), json!({"bogus": 1}))
+            .await,
+        e(400, "invalid_params")
+    );
+
     let v = a.ok("GET", "/library/songs?tags=live", Value::Null).await;
     assert_eq!(v["total"], 1);
     let v = a.ok("GET", "/library/tags", Value::Null).await;

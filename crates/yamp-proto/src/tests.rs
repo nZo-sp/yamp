@@ -10,6 +10,8 @@ fn song(id: SongId) -> Song {
         artist: Some("ar".into()),
         album: None,
         duration_ms: Some(1000),
+        year: None,
+        genre: None,
         missing: false,
         tags: vec!["rock".into()],
     }
@@ -93,6 +95,14 @@ fn all_methods() -> Vec<Method> {
             id: 3,
             text: "la".into(),
             format: LyricsFormat::Lrc,
+        },
+        Method::UpdateSong {
+            id: 3,
+            title: Some("T".into()),
+            artist: None,
+            album: Some(String::new()),
+            year: Some(1997),
+            genre: None,
         },
         Method::Tags {},
         Method::Rescan {},
@@ -302,7 +312,7 @@ fn event_wire_format() {
             }),
             json!({"event": "queue_changed", "data": {"current": 0, "songs": [{
                 "id": 1, "path": "a/1.mp3", "title": "t1", "artist": "ar", "album": null,
-                "duration_ms": 1000, "missing": false, "tags": ["rock"]
+                "duration_ms": 1000, "year": null, "genre": null, "missing": false, "tags": ["rock"]
             }]}}),
         ),
         (

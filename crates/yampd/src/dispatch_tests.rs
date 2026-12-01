@@ -317,6 +317,59 @@ async fn library_queries_and_edits() {
 }
 
 #[tokio::test]
+async fn update_song_writes_the_file_or_keeps_an_override() {
+    let mut f = fixture(&["a.wav", "b.wav"]).await;
+    let a = f.id("a.wav").await;
+    let b = f.id("b.wav").await;
+    f.ok::<proto::Song>("library.add_tag", json!({"id": a, "tag": "rock"}))
+        .await;
+    f.drain();
+
+    let r: proto::SongEdit = f
+        .ok(
+            "library.update_song",
+            json!({"id": a, "title": " New ", "artist": "Band", "year": 1997, "genre": "Rock"}),
+        )
+        .await;
+    assert!(r.file_written, "{:?}", r.warning);
+    assert_eq!(
+        (r.song.title.as_str(), r.song.artist.as_deref()),
+        ("New", Some("Band"))
+    );
+    assert_eq!((r.song.year, r.song.genre.as_deref()), (Some(1997), Some("Rock")));
+    assert_eq!(r.song.tags, ["rock"]);
+    assert_eq!(f.next_event().await, Event::SongUpdated(r.song.clone()));
+    // The DB matches the rewritten file: a rescan changes nothing.
+    let report: proto::ScanReport = f.ok("library.rescan", Value::Null).await;
+    assert_eq!((report.updated, report.unchanged), (0, 2));
+
+    // A file that can't be written: the edit is kept as an override.
+    std::fs::remove_file(f.dir.path().join("music/b.wav")).unwrap();
+    f.ok::<proto::ScanReport>("library.rescan", Value::Null).await;
+    let r: proto::SongEdit = f
+        .ok("library.update_song", json!({"id": b, "artist": "Kept"}))
+        .await;
+    assert!(!r.file_written);
+    assert!(r.warning.is_some());
+    assert_eq!(r.song.artist.as_deref(), Some("Kept"));
+
+    assert_eq!(
+        f.code("library.update_song", json!({"id": a})).await,
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
+        f.code("library.update_song", json!({"id": a, "title": " "}))
+            .await,
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
+        f.code("library.update_song", json!({"id": 999, "title": "x"}))
+            .await,
+        ErrorCode::NotFound
+    );
+}
+
+#[tokio::test]
 async fn rescan_reports_and_emits_library_changed() {
     let mut f = fixture(&["a.wav"]).await;
     let r: proto::ScanReport = f.ok("library.rescan", Value::Null).await;

@@ -15,10 +15,25 @@ pub struct Song {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub duration_ms: Option<u64>,
+    #[serde(default)]
+    pub year: Option<i32>,
+    #[serde(default)]
+    pub genre: Option<String>,
     /// The file is gone from disk; the song can't be played.
     pub missing: bool,
     /// Sorted, normalized tags.
     pub tags: Vec<String>,
+}
+
+/// Result of `library.update_song`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SongEdit {
+    pub song: Song,
+    /// The change was written into the file's tags. If `false`, it is kept in the library
+    /// only (it still survives rescans) and `warning` says why the file wasn't written.
+    pub file_written: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 /// A song with its lyrics (`library.song`).

@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::broadcast;
-use yamp_library::{Library, LibraryHandle, SongId, SongQuery, TagExpr};
+use yamp_library::{Library, LibraryHandle, MetaEdit, SongId, SongQuery, TagExpr};
 use yamp_player::{Command, PlayerError, PlayerHandle, PlayerState, QueueError, Source};
 use yamp_proto::{self as proto, ApiError, ErrorCode, Method};
 use yamp_provider::ProviderManager;
@@ -43,6 +43,7 @@ struct Inner {
 
 /// What subscribers receive.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)] // `Resync` is rare; boxing every event buys nothing
 pub enum Push {
     Event(proto::Event),
     /// Events were lost upstream: subscribers should send a fresh snapshot.
@@ -217,6 +218,28 @@ impl Dispatcher {
                 self.edit_song(id, move |lib, id| lib.set_lyrics(id, &text, format))
                     .await?;
                 json(self.song_detail(SongId(id)).await?)
+            }
+            Method::UpdateSong {
+                id,
+                title,
+                artist,
+                album,
+                year,
+                genre,
+            } => {
+                let edit = MetaEdit {
+                    title,
+                    artist,
+                    album,
+                    year,
+                    genre,
+                }
+                .normalized()
+                .map_err(lib_err)?;
+                if edit.is_empty() {
+                    return Err(ApiError::invalid_params("nothing to change"));
+                }
+                json(self.update_song(SongId(id), edit).await?)
             }
             Method::Tags {} => {
                 let tags = self.lib(|lib| lib.all_tags()).await?;
@@ -422,6 +445,42 @@ impl Dispatcher {
             .await?;
         self.emit(proto::Event::SongUpdated(song.clone()));
         json(song)
+    }
+
+    /// `library.update_song`: writes the edit into the file (blocking thread), then records
+    /// it in the DB, as file values or, if the write failed, as overrides.
+    async fn update_song(&self, id: SongId, edit: MetaEdit) -> ApiResult<proto::SongEdit> {
+        let song = self.lib(move |lib| lib.song(id)).await?;
+        let path = self.0.settings.config().library_path.join(&song.rel_path);
+        let to_write = edit.clone();
+        let write = tokio::task::spawn_blocking(move || {
+            if song.missing {
+                Err("the file is missing".to_string())
+            } else {
+                yamp_library::write_meta(&path, &to_write).map_err(|e| e.to_string())
+            }
+        })
+        .await
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+        let (written, warning) = match write {
+            Ok(state) => (Some(state), None),
+            Err(e) => {
+                tracing::warn!(song = %id, "metadata kept in the library only: {e}");
+                (None, Some(e))
+            }
+        };
+        let song = self
+            .lib(move |lib| {
+                let s = lib.apply_edit(id, &edit, written)?;
+                song_dto(lib, s)
+            })
+            .await?;
+        self.emit(proto::Event::SongUpdated(song.clone()));
+        Ok(proto::SongEdit {
+            song,
+            file_written: written.is_some(),
+            warning,
+        })
     }
 
     /// Rescans the library folder on a separate DB connection (so the library thread
@@ -704,6 +763,8 @@ fn song_dto(lib: &Library, s: yamp_library::Song) -> yamp_library::Result<proto:
         artist: s.artist,
         album: s.album,
         duration_ms: s.duration_ms,
+        year: s.year,
+        genre: s.genre,
         missing: s.missing,
     })
 }
@@ -721,6 +782,8 @@ pub fn songs_dto(lib: &Library, ids: &[SongId]) -> yamp_library::Result<Vec<prot
                 artist: None,
                 album: None,
                 duration_ms: None,
+                year: None,
+                genre: None,
                 missing: true,
                 tags: Vec::new(),
             }),

@@ -61,6 +61,7 @@ port, case-insensitive); a missing Host is rejected. An `Origin` header, if pres
   summary, documented params and, for bodies, an `example`); the index picks it up. Tests
   fail if a method has no route or an example uses an undeclared field. Routes
   sharing a path are merged into one axum `MethodRouter`.
+- Verbs: `GET`, `POST`, `PUT`, `PATCH` (`library.update_song`), `DELETE`.
 - Path params use axum `{name}` syntax and are percent-decoded.
 - Index sections come from the first path segment (`title()`); `/providers` and
   `/downloads` share the "Downloads" section. Curl samples substitute `{id}` = 1,

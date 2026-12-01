@@ -49,7 +49,7 @@ Design choices made here (spec left them to the plan):
   overrides); scanner matches a new file to a missing song by `[token]` when the hash
   doesn't match. Tests on temp m4a/mp3 fixtures: edit then rescan = unchanged; retag +
   rename keeps id/tags/lyrics.
-- [ ] 3. [M] API `library.update_song` (M4, M9): proto method + `UpdateSong` result
+- [x] 3. [M] API `library.update_song` (M4, M9): proto method + `UpdateSong` result
   `{song, file_written, warning}`; `PATCH /library/songs/{id}`; dispatcher writes on a
   blocking thread, falls back to overrides, emits `song_updated`; `Song` DTO `year`/`genre`.
   Tests: dispatcher (writable, read-only file → override), route, proto round trip.

@@ -44,6 +44,10 @@ manager at `Config::downloads_dir()`.
 `dispatch(Method) -> Result<Value, ApiError>`:
 - `player.*` return the new `Status`; `queue.add`/`queue.clear`/`queue.get` return the `Queue`;
   tag/lyrics edits return the song (`set_lyrics` the `SongDetail`) and emit `song_updated`.
+- `library.update_song`: `MetaEdit::normalized()` (empty title / bad year / no field →
+  `invalid_params`), then `write_meta` on a blocking thread (a missing song counts as a
+  failed write), then `apply_edit` with the file state or, on failure, as overrides
+  (logged at `warn`). Returns `SongEdit`; emits `song_updated`.
 - `providers.list` → `[ProviderInfo]`; `providers.search` (limit default 10) →
   `[RemoteTrack]`; `downloads.list` → `[DownloadJob]`; `downloads.add` → the `DownloadJob`.
   Provider errors: unknown → `not_found`, unavailable/shut down → `unavailable`, failed →
@@ -60,7 +64,7 @@ manager at `Config::downloads_dir()`.
 - `daemon.info` → `DaemonInfo {name: "yamp", version, pid}`. `daemon.shutdown` replies `{}`
   and fires the shutdown `Notify` 100 ms later; `shutdown_requested()` resolves on it (also
   if it fired before the call).
-- Error mapping: `InvalidTag` → `invalid_params`, `SongNotFound` → `not_found`,
+- Error mapping: `InvalidTag`/`InvalidEdit` → `invalid_params`, `Meta` → `internal`, `SongNotFound` → `not_found`,
   `NoMatch` → `no_match`, `EmptyLibrary` → `empty_library`, closed services → `unavailable`.
 
 ## Settings

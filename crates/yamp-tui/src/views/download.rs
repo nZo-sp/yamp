@@ -402,6 +402,8 @@ mod tests {
             artist: None,
             album: None,
             duration_ms: None,
+            year: None,
+            genre: None,
             missing: false,
             tags: vec![],
         }

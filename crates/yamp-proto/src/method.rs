@@ -91,6 +91,23 @@ pub enum Method {
         #[serde(default = "plain")]
         format: LyricsFormat,
     },
+    /// `PATCH /library/songs/{id}`: only the given fields change; `""` (year `0`) clears
+    /// a field, the title can't be cleared. Written into the file when possible, else
+    /// kept as a library-only override (see [`crate::dto::SongEdit`]).
+    #[serde(rename = "library.update_song")]
+    UpdateSong {
+        id: SongId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artist: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        album: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        year: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        genre: Option<String>,
+    },
     /// `GET /library/tags`
     #[serde(rename = "library.tags")]
     Tags {},
@@ -161,6 +178,7 @@ pub const METHOD_NAMES: &[&str] = &[
     "library.add_tag",
     "library.remove_tag",
     "library.set_lyrics",
+    "library.update_song",
     "library.tags",
     "library.rescan",
     "settings.get",

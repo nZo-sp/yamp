@@ -7,6 +7,7 @@ pub enum Verb {
     Get,
     Post,
     Put,
+    Patch,
     Delete,
 }
 
@@ -16,6 +17,7 @@ impl Verb {
             Self::Get => "GET",
             Self::Post => "POST",
             Self::Put => "PUT",
+            Self::Patch => "PATCH",
             Self::Delete => "DELETE",
         }
     }
@@ -281,6 +283,21 @@ pub static ROUTES: &[Route] = &[
         summary: "Remove one tag from a song.",
         params: &[ID, TAG],
         example: None,
+    },
+    Route {
+        verb: Verb::Patch,
+        path: "/library/songs/{id}",
+        method: "library.update_song",
+        summary: "Edit a song's metadata; only the given fields change. Written into the file's tags when possible, else kept in the library only. Returns `{song, file_written, warning}`.",
+        params: &[
+            ID,
+            p("title", In::Body, Ty::Str, false, "New title (can't be empty)."),
+            p("artist", In::Body, Ty::Str, false, "New artist; `\"\"` clears it."),
+            p("album", In::Body, Ty::Str, false, "New album; `\"\"` clears it."),
+            p("year", In::Body, Ty::Int, false, "New year (1..=9999); `0` clears it."),
+            p("genre", In::Body, Ty::Str, false, "New genre; `\"\"` clears it."),
+        ],
+        example: Some(r#"{"artist": "Afterhours", "title": "Male di miele", "year": 1997}"#),
     },
     Route {
         verb: Verb::Put,
