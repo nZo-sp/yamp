@@ -37,6 +37,9 @@ fn resume_terminal(terminal: &mut DefaultTerminal) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Time between animation frames (only while [`App::animating`]).
+pub const FRAME: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// Sleeps until `deadline`, or forever without one.
 async fn sleep_until(deadline: Option<tokio::time::Instant>) {
     match deadline {
@@ -154,6 +157,9 @@ pub struct App {
     /// When to give up waiting for the `daemon.shutdown` reply.
     stop_deadline: Option<tokio::time::Instant>,
     quit: bool,
+    /// The time of the frame being drawn (set before each draw), for the position
+    /// estimate and animations.
+    pub now: std::time::Instant,
 }
 
 impl App {
@@ -178,6 +184,7 @@ impl App {
             quit_prompt: QuitPrompt::Hidden,
             stop_deadline: None,
             quit: false,
+            now: std::time::Instant::now(),
         }
     }
 
@@ -188,10 +195,19 @@ impl App {
     ) -> anyhow::Result<()> {
         let mut input = EventStream::new();
         let mut dirty = true;
+        // The next animation frame; kept across loop turns so frequent input that needs
+        // no redraw can't starve it.
+        let mut next_frame = None;
         while !self.quit {
             if dirty {
+                self.now = std::time::Instant::now();
                 terminal.draw(|f| views::draw(f, &self))?;
             }
+            next_frame = match next_frame {
+                _ if !self.animating() => None,
+                None => Some(tokio::time::Instant::now() + FRAME),
+                Some(t) => Some(t),
+            };
             dirty = tokio::select! {
                 ev = input.next() => match ev {
                     Some(Ok(ev)) => self.on_term(ev),
@@ -210,6 +226,10 @@ impl App {
                 () = sleep_until(self.notice.as_ref().and_then(|n| n.until)) => {
                     self.expire_notice(tokio::time::Instant::now())
                 }
+                () = sleep_until(next_frame) => {
+                    next_frame = None;
+                    true
+                }
             };
             dirty |= self.sync_views();
             if std::mem::take(&mut self.edit_lyrics) {
@@ -223,6 +243,16 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// Whether something on screen moves, so the loop must redraw every [`FRAME`]:
+    /// playing (progress, animation) or paused (blinking icon).
+    pub fn animating(&self) -> bool {
+        use yamp_proto::PlaybackState;
+        self.store
+            .status
+            .as_ref()
+            .is_some_and(|s| matches!(s.state, PlaybackState::Playing | PlaybackState::Paused))
     }
 
     /// Returns whether the screen needs a redraw.
@@ -534,11 +564,13 @@ impl App {
         if status.song.is_none() {
             return;
         }
-        let mut target = status.position_ms.saturating_add_signed(delta_ms);
-        if let Some(d) = status.duration_ms {
+        let duration = status.duration_ms;
+        let now = std::time::Instant::now();
+        let mut target = self.store.position_now(now).saturating_add_signed(delta_ms);
+        if let Some(d) = duration {
             target = target.min(d);
         }
-        status.position_ms = target;
+        self.store.set_position(target, now);
         self.command(Method::Seek {
             position_ms: target,
         });
@@ -888,6 +920,25 @@ mod tests {
         assert_eq!(app.hint_context(), "Library");
         app.library.open_filter();
         assert_eq!(app.hint_context(), "Prompts");
+    }
+
+    #[tokio::test]
+    async fn animates_only_while_playing_or_paused() {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, _rx) = owning_app();
+        assert!(!app.animating(), "no status yet");
+        for (state, on) in [(S::Playing, true), (S::Paused, true), (S::Stopped, false)] {
+            app.store.status = Some(yamp_proto::Status {
+                state,
+                current: None,
+                song: None,
+                position_ms: 0,
+                duration_ms: None,
+                volume: 50,
+                loop_on: false,
+            });
+            assert_eq!(app.animating(), on, "{state:?}");
+        }
     }
 
     #[tokio::test]

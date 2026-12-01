@@ -2,7 +2,7 @@
 //! by the other events. Pure data, no I/O.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use yamp_proto::{DownloadJob, Event, PlaybackState, Queue, Song, SongId, Status};
 
@@ -26,6 +26,9 @@ pub struct Store {
     pub downloaded_songs: BTreeMap<u64, SongId>,
     /// Bumped on `library_changed`, so views know to refetch their lists.
     pub library_rev: u64,
+    /// When `status.position_ms` was last set, so the position can be estimated between
+    /// the daemon's `position` events (see [`Store::position_now`]).
+    pub position_at: Option<Instant>,
 }
 
 impl Default for Store {
@@ -37,12 +40,38 @@ impl Default for Store {
             downloads: BTreeMap::new(),
             downloaded_songs: BTreeMap::new(),
             library_rev: 0,
+            position_at: None,
         }
     }
 }
 
 impl Store {
     pub fn apply(&mut self, ev: Event) {
+        self.apply_at(ev, Instant::now());
+    }
+
+    /// [`Store::apply`] with the time the event arrived.
+    pub fn apply_at(&mut self, ev: Event, now: Instant) {
+        // Every event that sets the position (or starts/stops its clock) restarts the
+        // estimate from `now`.
+        let restart = matches!(
+            ev,
+            Event::Snapshot(_)
+                | Event::StatusChanged { .. }
+                | Event::TrackChanged { .. }
+                | Event::Position { .. }
+        );
+        if let Event::StatusChanged { .. } = ev {
+            // Keep the position reached so far, so pausing doesn't jump back to the last
+            // `position` event.
+            let pos = self.position_now(now);
+            if let Some(s) = &mut self.status {
+                s.position_ms = pos;
+            }
+        }
+        if restart {
+            self.position_at = Some(now);
+        }
         match ev {
             Event::Snapshot(snap) => {
                 self.status = Some(snap.status);
@@ -130,6 +159,30 @@ impl Store {
             .retain(|id, _| self.downloads.contains_key(id));
     }
 
+    /// The position at `now`: while playing, the last known position plus the time since
+    /// it was set, clamped to the duration; otherwise the last known position.
+    pub fn position_now(&self, now: Instant) -> u64 {
+        let Some(s) = &self.status else {
+            return 0;
+        };
+        let mut pos = s.position_ms;
+        if s.state == PlaybackState::Playing
+            && let Some(at) = self.position_at
+        {
+            let elapsed = now.saturating_duration_since(at).as_millis();
+            pos = pos.saturating_add(u64::try_from(elapsed).unwrap_or(u64::MAX));
+        }
+        s.duration_ms.map_or(pos, |d| pos.min(d))
+    }
+
+    /// Sets the position (an optimistic seek), restarting the estimate from `now`.
+    pub fn set_position(&mut self, position_ms: u64, now: Instant) {
+        if let Some(s) = &mut self.status {
+            s.position_ms = position_ms;
+            self.position_at = Some(now);
+        }
+    }
+
     /// The song playing (or paused/selected) now.
     pub fn current_song(&self) -> Option<&Song> {
         self.status.as_ref()?.song.as_ref()
@@ -215,6 +268,43 @@ mod tests {
         st.apply(Event::QueueChanged(Queue::default()));
         assert!(st.queue.songs.is_empty());
         assert_eq!(st.status.as_ref().unwrap().current, None);
+    }
+
+    #[test]
+    fn position_is_estimated_while_playing() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut st = Store::default();
+        assert_eq!(st.position_now(t0), 0);
+        st.apply_at(snapshot(), t0); // playing at 300 of 1000
+        assert_eq!(st.position_now(t0 + ms(200)), 500);
+        // Clamped to the duration.
+        assert_eq!(st.position_now(t0 + ms(5000)), 1000);
+        // An event resets the estimate.
+        st.apply_at(Event::Position { position_ms: 400 }, t0 + ms(200));
+        assert_eq!(st.position_now(t0 + ms(300)), 500);
+        // Pausing keeps the position reached, then it stays put.
+        let paused = Event::StatusChanged {
+            state: PlaybackState::Paused,
+        };
+        st.apply_at(paused, t0 + ms(350));
+        assert_eq!(st.position_now(t0 + ms(350)), 550);
+        assert_eq!(st.position_now(t0 + ms(900)), 550);
+        // Resuming counts from the resume, not from the pause.
+        let playing = Event::StatusChanged {
+            state: PlaybackState::Playing,
+        };
+        st.apply_at(playing, t0 + ms(1000));
+        assert_eq!(st.position_now(t0 + ms(1100)), 650);
+        // An optimistic seek restarts it too.
+        st.set_position(100, t0 + ms(1100));
+        assert_eq!(st.position_now(t0 + ms(1150)), 150);
+        // Stopped: back to 0.
+        let stopped = Event::StatusChanged {
+            state: PlaybackState::Stopped,
+        };
+        st.apply_at(stopped, t0 + ms(1200));
+        assert_eq!(st.position_now(t0 + ms(1500)), 0);
     }
 
     #[test]

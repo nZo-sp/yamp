@@ -8,7 +8,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, LineGauge, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
 use yamp_proto::{Method, PlaybackState, Queue, Song};
 
 use super::{Action, fmt_ms};
@@ -104,25 +104,21 @@ fn draw_player(f: &mut Frame, area: Rect, app: &App) {
         f.render_widget(Line::from(format!("   {}", artist_album(s))).dim(), sub);
     }
 
-    let duration = status.duration_ms.unwrap_or(0);
-    let ratio = if duration > 0 {
-        (status.position_ms as f64 / duration as f64).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
+    let position = app.store.position_now(app.now);
     let label = format!(
-        " {} / {} ",
-        fmt_ms(status.position_ms),
+        " {} / {}",
+        fmt_ms(position),
         status.duration_ms.map_or_else(|| "--:--".into(), fmt_ms)
     );
-    f.render_widget(
-        LineGauge::default()
-            .ratio(ratio)
-            .label(label)
-            .filled_style(Style::new().fg(color))
-            .unfilled_style(Style::new().fg(Color::DarkGray)),
-        gauge,
-    );
+    let ratio = match status.duration_ms {
+        Some(d) if d > 0 => (position as f64 / d as f64).clamp(0.0, 1.0),
+        _ => 0.0,
+    };
+    let bar_width = gauge.width.saturating_sub(label.chars().count() as u16 + 1);
+    let mut spans = vec![Span::raw(" ")];
+    spans.extend(progress_bar(bar_width.saturating_sub(1), ratio, color));
+    spans.push(Span::raw(label));
+    f.render_widget(Line::from(spans), gauge);
 
     let loop_span = if status.loop_on {
         Span::styled("loop on", Style::new().fg(Color::Cyan))
@@ -136,6 +132,21 @@ fn draw_player(f: &mut Frame, area: Rect, app: &App) {
         ]),
         info,
     );
+}
+
+/// A `width`-cell progress bar: `━` played (in `color`), a `●` knob, `─` to go (dim).
+fn progress_bar(width: u16, ratio: f64, color: Color) -> Vec<Span<'static>> {
+    if width == 0 {
+        return vec![];
+    }
+    let w = usize::from(width);
+    // The knob takes one cell; it sits at the start at 0 and at the end at 1.
+    let played = ((w - 1) as f64 * ratio).round() as usize;
+    vec![
+        Span::styled("━".repeat(played), Style::new().fg(color)),
+        Span::styled("●", Style::new().fg(color).bold()),
+        Span::styled("─".repeat(w - 1 - played), Style::new().fg(Color::DarkGray)),
+    ]
 }
 
 fn artist_album(s: &Song) -> String {
@@ -224,6 +235,20 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn progress_bar_places_the_knob() {
+        let text = |w, r| -> String {
+            progress_bar(w, r, Color::Green)
+                .iter()
+                .map(|s| s.content.as_ref())
+                .collect()
+        };
+        assert_eq!(text(0, 0.5), "");
+        assert_eq!(text(5, 0.0), "●────");
+        assert_eq!(text(5, 0.5), "━━●──");
+        assert_eq!(text(5, 1.0), "━━━━●");
     }
 
     #[test]

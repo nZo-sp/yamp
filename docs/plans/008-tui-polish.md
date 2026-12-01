@@ -21,7 +21,7 @@ All of spec 004 (P1–P9), `yamp-tui` only.
 - `docs/modules/tui.md`, `README.md`.
 
 ## Tasks
-- [ ] 1. [M] Frame tick + smooth progress: `Store` keeps the instant of the last position
+- [x] 1. [M] Frame tick + smooth progress: `Store` keeps the instant of the last position
   event and gives `position_now(now)` (playing: + elapsed, clamped; else as is); `App::run`
   gets a ~100 ms tick branch, enabled only while Playing/Paused or a flash is pending;
   thicker `━` gauge with a `●` knob. Tests for the estimate and the tick condition.
