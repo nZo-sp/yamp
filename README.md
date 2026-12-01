@@ -70,6 +70,10 @@ curl -s -X POST localhost:7373/player/play                          # whole libr
 curl -s -X POST localhost:7373/player/play -d '{"tags": "rock|metal,live"}'
 curl -s -X POST localhost:7373/player/next
 curl -s -X POST localhost:7373/queue -d '{"tags": "chill", "position": "next"}'
+curl -s -X POST localhost:7373/player/jump -d '{"index": 3}'          # play queue entry 3
+curl -s -X POST localhost:7373/queue/move -d '{"from": 3, "to": 0}'
+curl -s -X DELETE localhost:7373/queue/2
+curl -s -X PATCH localhost:7373/library/songs/1 -d '{"artist": "Muse", "title": "Uprising", "year": 2009}'
 curl -s -X POST localhost:7373/player/volume -d '{"volume": 40}'
 curl -s 'localhost:7373/library/songs?q=love&limit=10'
 curl -s -X POST localhost:7373/library/songs/1/tags/rock
@@ -112,10 +116,16 @@ config file is ignored (`--ignore-config`).
 curl -s localhost:7373/providers
 curl -s 'localhost:7373/providers/ytdlp/search?q=bach+cello+suite&limit=5'
 curl -s -X POST localhost:7373/downloads -d '{"provider": "ytdlp", "id": "<id from search>"}'
+curl -s -X POST localhost:7373/downloads -d '{"provider": "ytdlp", "id": "<id>", "enqueue": "next"}'
 curl -s localhost:7373/downloads                                    # job states and progress
 ```
 Files go to `<library_path>/downloads/` (`[providers.ytdlp] subdir`, or `downloads_subdir`
-via `PUT /settings`) as `<uploader> - <title> [<id>].m4a|mp3`. When a download finishes,
-the library is rescanned and the song can be queued at once. Two downloads run at a time;
-the rest wait in the queue. Jobs live in memory only, and stopping the daemon cancels
-unfinished downloads.
+via `PUT /settings`) as `<Artist> - <Title> [<id>].m4a|mp3`. Artist, title, album and year
+come from yt-dlp's music fields when YouTube has them, else from the video title
+(`Artist - Title`, minus noise like `(Official Video)`), and are written into the file's
+tags. Wrong ones can be fixed with `PATCH /library/songs/{id}`. When a download finishes,
+the library is rescanned; with `enqueue` (`now`, `next` or `end`) the song is then added
+to the queue, even if no client is connected. Adding a track that is already downloaded
+(file still there) returns the finished job instead of downloading it again. Two
+downloads run at a time; the rest wait in the queue. Jobs live in memory only, and
+stopping the daemon cancels unfinished downloads.
