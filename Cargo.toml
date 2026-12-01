@@ -9,8 +9,13 @@ edition = "2024"
 [workspace.dependencies]
 # Added as crates start using them (cargo warns on unused ones).
 anyhow = "1"
+audioadapter-buffers = "5"
+cpal = "0.18"
 lofty = "0.25"
+rtrb = "0.4"
+rubato = "5"
 rusqlite = { version = "0.43", features = ["bundled"] }
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "pcm", "all-meta"] }
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 thiserror = "2"

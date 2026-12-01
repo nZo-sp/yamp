@@ -1,0 +1,196 @@
+//! Output to the default cpal device, re-opened after stream errors.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig, SupportedStreamConfig};
+
+use super::{Output, Sink};
+use crate::{Error, Result, StreamSpec};
+
+/// Minimum time between re-open attempts.
+const RETRY: Duration = Duration::from_secs(1);
+
+/// Plays through the default output device of the default host.
+pub struct CpalOutput {
+    config: SupportedStreamConfig,
+    stream: Option<cpal::Stream>,
+    sink: Option<Arc<Mutex<Sink>>>,
+    failed: Arc<AtomicBool>,
+    playing: bool,
+    last_attempt: Option<Instant>,
+}
+
+impl CpalOutput {
+    /// Opens the default device and picks its default config.
+    pub fn open() -> Result<Self> {
+        let config = default_config(None)?;
+        Ok(Self {
+            config,
+            stream: None,
+            sink: None,
+            failed: Arc::new(AtomicBool::new(false)),
+            playing: false,
+            last_attempt: None,
+        })
+    }
+
+    fn build(&mut self) -> Result<()> {
+        let sink = self
+            .sink
+            .clone()
+            .ok_or_else(|| Error::Output("output not started".into()))?;
+        let device = cpal::default_host()
+            .default_output_device()
+            .ok_or_else(|| Error::Output("no output device".into()))?;
+        let config: StreamConfig = self.config.config();
+        self.failed.store(false, Ordering::Release);
+        let stream = match self.config.sample_format() {
+            SampleFormat::F32 => build::<f32>(&device, &config, sink, self.failed.clone()),
+            SampleFormat::F64 => build::<f64>(&device, &config, sink, self.failed.clone()),
+            SampleFormat::I16 => build::<i16>(&device, &config, sink, self.failed.clone()),
+            SampleFormat::I32 => build::<i32>(&device, &config, sink, self.failed.clone()),
+            SampleFormat::U16 => build::<u16>(&device, &config, sink, self.failed.clone()),
+            SampleFormat::U8 => build::<u8>(&device, &config, sink, self.failed.clone()),
+            SampleFormat::I8 => build::<i8>(&device, &config, sink, self.failed.clone()),
+            other => Err(Error::Output(format!("unsupported sample format {other}"))),
+        }?;
+        if self.playing {
+            stream.play().map_err(|e| Error::Output(e.to_string()))?;
+        } else {
+            // Some backends start on build; ignore hosts that cannot pause.
+            let _ = stream.pause();
+        }
+        self.stream = Some(stream);
+        Ok(())
+    }
+}
+
+impl Output for CpalOutput {
+    fn spec(&self) -> StreamSpec {
+        StreamSpec::new(self.config.sample_rate(), self.config.channels())
+    }
+
+    fn start(&mut self, sink: Sink) -> Result<()> {
+        self.sink = Some(Arc::new(Mutex::new(sink)));
+        self.build()
+    }
+
+    fn play(&mut self) -> Result<()> {
+        self.playing = true;
+        match &self.stream {
+            Some(s) => s.play().map_err(|e| Error::Output(e.to_string())),
+            None => Ok(()), // maintain() will rebuild it
+        }
+    }
+
+    fn pause(&mut self) -> Result<()> {
+        self.playing = false;
+        if let Some(s) = &self.stream {
+            // Hosts that cannot pause keep running; the sink outputs silence then.
+            let _ = s.pause();
+        }
+        Ok(())
+    }
+
+    fn maintain(&mut self) -> Option<StreamSpec> {
+        if !self.failed.load(Ordering::Acquire) && self.stream.is_some() {
+            return None;
+        }
+        if self.last_attempt.is_some_and(|t| t.elapsed() < RETRY) {
+            return None;
+        }
+        self.last_attempt = Some(Instant::now());
+        self.stream = None;
+        let old = self.spec();
+        match default_config(Some(old.sample_rate)) {
+            Ok(config) => self.config = config,
+            Err(e) => {
+                tracing::warn!("audio device unavailable: {e}");
+                return None;
+            }
+        }
+        match self.build() {
+            Ok(()) => tracing::info!("audio device re-opened: {:?}", self.spec()),
+            Err(e) => {
+                tracing::warn!("re-opening audio device failed: {e}");
+                self.stream = None;
+                return None;
+            }
+        }
+        let new = self.spec();
+        (new != old).then_some(new)
+    }
+}
+
+/// The default device's default config, at `prefer_rate` if the device supports it.
+fn default_config(prefer_rate: Option<u32>) -> Result<SupportedStreamConfig> {
+    let device = cpal::default_host()
+        .default_output_device()
+        .ok_or_else(|| Error::Output("no output device".into()))?;
+    let default = device
+        .default_output_config()
+        .map_err(|e| Error::Output(e.to_string()))?;
+    let Some(rate) = prefer_rate.filter(|r| *r != default.sample_rate()) else {
+        return Ok(default);
+    };
+    let same_rate = device
+        .supported_output_configs()
+        .ok()
+        .and_then(|mut configs| {
+            configs
+                .find(|c| {
+                    c.channels() == default.channels()
+                        && c.sample_format() == default.sample_format()
+                        && (c.min_sample_rate()..=c.max_sample_rate()).contains(&rate)
+                })
+                .and_then(|c| c.try_with_sample_rate(rate))
+        });
+    Ok(same_rate.unwrap_or(default))
+}
+
+fn build<T>(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    sink: Arc<Mutex<Sink>>,
+    failed: Arc<AtomicBool>,
+) -> Result<cpal::Stream>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    let channels = usize::from(config.channels);
+    let mut scratch: Vec<f32> = Vec::new();
+    device
+        .build_output_stream(
+            *config,
+            move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+                // Uncontended except while a re-opened stream replaces this one.
+                let Ok(mut sink) = sink.try_lock() else {
+                    data.fill(T::EQUILIBRIUM);
+                    return;
+                };
+                if scratch.len() < data.len() {
+                    scratch.resize(data.len(), 0.0);
+                }
+                let buf = &mut scratch[..data.len()];
+                sink.fill(buf, channels);
+                for (d, s) in data.iter_mut().zip(buf.iter()) {
+                    *d = T::from_sample(*s);
+                }
+            },
+            move |err: cpal::Error| match err.kind() {
+                // Recoverable or informational: the stream keeps running.
+                cpal::ErrorKind::Xrun
+                | cpal::ErrorKind::DeviceChanged
+                | cpal::ErrorKind::RealtimeDenied => tracing::debug!("audio stream: {err}"),
+                _ => {
+                    tracing::warn!("audio stream error: {err}");
+                    failed.store(true, Ordering::Release);
+                }
+            },
+            None,
+        )
+        .map_err(|e| Error::Output(e.to_string()))
+}

@@ -98,7 +98,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active plan: `docs/plans/001-daemon-core.md` (spec 001 approved). Next task: 001 task 6.
+Active plan: `docs/plans/001-daemon-core.md` (spec 001 approved). Next task: 001 task 7.
 Plans 002–004 are `draft`.
 
 ## Docs index: what to read and when
@@ -113,4 +113,5 @@ doc is deleted.
 | `docs/plans/003-provider-ytdlp.md` | Provider trait/manager, yt-dlp search/download |
 | `docs/plans/004-tui.md` | TUI client |
 | `docs/modules/library.md` | Library DB schema, tags/lyrics queries, scanner, tag expressions |
+| `docs/modules/audio.md` | Audio engine: decoder, resampler, node pipeline, outputs, flush/position logic |
 | `docs/modules/yampd.md` | Daemon binary: config file, startup, shutdown |
