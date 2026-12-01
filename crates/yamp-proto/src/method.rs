@@ -42,6 +42,9 @@ pub enum Method {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         enabled: Option<bool>,
     },
+    /// `POST /player/jump`: play the queue entry at `index`.
+    #[serde(rename = "player.jump")]
+    Jump { index: usize },
     /// `GET /queue`
     #[serde(rename = "queue.get")]
     QueueGet {},
@@ -58,6 +61,14 @@ pub enum Method {
     /// `DELETE /queue`
     #[serde(rename = "queue.clear")]
     QueueClear {},
+    /// `DELETE /queue/{index}`. Removing the current entry plays the next one (or stops
+    /// at the end).
+    #[serde(rename = "queue.remove")]
+    QueueRemove { index: usize },
+    /// `POST /queue/move`: move the entry at `from` to `to`; the current song stays
+    /// current.
+    #[serde(rename = "queue.move")]
+    QueueMove { from: usize, to: usize },
     /// `GET /library/songs`: `q` searches title/artist/album/path, `tags` is a tag
     /// expression.
     #[serde(rename = "library.songs")]
@@ -169,9 +180,12 @@ pub const METHOD_NAMES: &[&str] = &[
     "player.seek",
     "player.volume",
     "player.loop",
+    "player.jump",
     "queue.get",
     "queue.add",
     "queue.clear",
+    "queue.remove",
+    "queue.move",
     "library.songs",
     "library.song",
     "library.set_tags",

@@ -144,6 +144,34 @@ async fn http_commands_drive_ws_events() {
     let tr = ws.wait("track_changed", |d| d["index"] == 2).await;
     assert_eq!(tr["song"]["id"], c);
 
+    // queue editing: jump, move, remove.
+    let st = ok(addr, "POST", "/player/jump", Some(json!({"index": 0}))).await;
+    assert_eq!(st["current"], 0);
+    let first = st["song"]["id"].clone();
+    ws.wait("track_changed", |d| {
+        d["index"] == 0 && d["song"]["id"] == first
+    })
+    .await;
+    let q = ok(
+        addr,
+        "POST",
+        "/queue/move",
+        Some(json!({"from": 0, "to": 3})),
+    )
+    .await;
+    assert_eq!(
+        (q["current"].as_u64(), &q["songs"][3]["id"]),
+        (Some(3), &first)
+    );
+    ws.wait("queue_changed", |d| d["current"] == 3).await;
+    let q = ok(addr, "DELETE", "/queue/3", None).await;
+    assert_eq!(q["songs"].as_array().unwrap().len(), 3);
+    ws.wait("queue_changed", |d| {
+        d["songs"].as_array().unwrap().len() == 3
+    })
+    .await;
+    ws.wait("status_changed", |d| d["state"] == "stopped").await;
+
     // play rock,live: the queue is replaced by the matches.
     ok(
         addr,

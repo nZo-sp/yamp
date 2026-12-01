@@ -42,7 +42,8 @@ manager events: `Updated` → `download_progress`, `Failed` → `download_failed
 only logged (`downloads.list` has the truth). `new` and every `settings.set` point the
 manager at `Config::downloads_dir()`.
 `dispatch(Method) -> Result<Value, ApiError>`:
-- `player.*` return the new `Status`; `queue.add`/`queue.clear`/`queue.get` return the `Queue`;
+- `player.*` (incl. `player.jump`) return the new `Status`; `queue.{get,add,clear,remove,move}`
+  return the `Queue`. Out-of-range queue indexes (`QueueError::OutOfRange`) → `invalid_params`;
   tag/lyrics edits return the song (`set_lyrics` the `SongDetail`) and emit `song_updated`.
 - `library.update_song`: `MetaEdit::normalized()` (empty title / bad year / no field →
   `invalid_params`), then `write_meta` on a blocking thread (a missing song counts as a

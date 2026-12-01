@@ -57,7 +57,7 @@ Design choices made here (spec left them to the plan):
   `jump(i)` with `Effect`s (removing the current song loads the next one, or stops at the
   end; moving keeps `current` on the same song; out of range → `QueueError::OutOfRange`);
   actor `Command`s. Tests for each edge case.
-- [ ] 5. [M] API queue editing (M7): `queue.remove {index}`, `queue.move {from, to}`,
+- [x] 5. [M] API queue editing (M7): `queue.remove {index}`, `queue.move {from, to}`,
   `player.jump {index}`; routes `DELETE /queue/{index}`, `POST /queue/move`,
   `POST /player/jump`; `OutOfRange` → `invalid_params`. Tests: dispatcher, routes, e2e
   event check (`queue_changed`, `track_changed`).

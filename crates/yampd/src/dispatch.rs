@@ -139,6 +139,7 @@ impl Dispatcher {
                 Ok(out)
             }
             Method::Loop { enabled } => self.player_cmd(Command::SetLoop(enabled)).await,
+            Method::Jump { index } => self.player_cmd(Command::Jump(index)).await,
             Method::QueueGet {} => json(self.queue().await?),
             Method::QueueAdd {
                 songs,
@@ -164,6 +165,14 @@ impl Dispatcher {
             }
             Method::QueueClear {} => {
                 self.send(Command::Clear).await?;
+                json(self.queue().await?)
+            }
+            Method::QueueRemove { index } => {
+                self.send(Command::Remove(index)).await?;
+                json(self.queue().await?)
+            }
+            Method::QueueMove { from, to } => {
+                self.send(Command::Move { from, to }).await?;
                 json(self.queue().await?)
             }
             Method::Songs {

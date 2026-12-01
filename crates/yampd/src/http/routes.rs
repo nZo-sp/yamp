@@ -172,6 +172,20 @@ pub static ROUTES: &[Route] = &[
         example: Some(r#"{"enabled": true}"#),
     },
     Route {
+        verb: Verb::Post,
+        path: "/player/jump",
+        method: "player.jump",
+        summary: "Play the queue entry at `index`.",
+        params: &[p(
+            "index",
+            In::Body,
+            Ty::Int,
+            true,
+            "Queue index (0-based).",
+        )],
+        example: Some(r#"{"index": 2}"#),
+    },
+    Route {
         verb: Verb::Get,
         path: "/queue",
         method: "queue.get",
@@ -217,6 +231,38 @@ pub static ROUTES: &[Route] = &[
         summary: "Stop and empty the queue.",
         params: &[],
         example: None,
+    },
+    Route {
+        verb: Verb::Delete,
+        path: "/queue/{index}",
+        method: "queue.remove",
+        summary: "Remove the queue entry at `index`. Removing the current entry plays the next \
+                  one (or stops at the end).",
+        params: &[p(
+            "index",
+            In::Path,
+            Ty::Int,
+            true,
+            "Queue index (0-based).",
+        )],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/queue/move",
+        method: "queue.move",
+        summary: "Move the queue entry at `from` to `to`; the current song stays current.",
+        params: &[
+            p(
+                "from",
+                In::Body,
+                Ty::Int,
+                true,
+                "Index of the entry to move.",
+            ),
+            p("to", In::Body, Ty::Int, true, "Its new index."),
+        ],
+        example: Some(r#"{"from": 3, "to": 0}"#),
     },
     Route {
         verb: Verb::Get,

@@ -171,6 +171,43 @@ async fn player_methods_return_the_status() {
 }
 
 #[tokio::test]
+async fn queue_remove_move_and_jump() {
+    let f = fixture(&["a.wav", "b.wav", "c.wav"]).await;
+    let (a, b, c) = (
+        f.id("a.wav").await,
+        f.id("b.wav").await,
+        f.id("c.wav").await,
+    );
+    let ids = |q: &Queue| q.songs.iter().map(|s| s.id).collect::<Vec<_>>();
+    f.ok::<Value>("queue.add", json!({"songs": [a, b, c]}))
+        .await;
+
+    let s: Status = f.ok("player.jump", json!({"index": 2})).await;
+    assert_eq!((s.current, s.song.unwrap().id), (Some(2), c));
+    assert_eq!(s.state, PlaybackState::Playing);
+
+    let q: Queue = f.ok("queue.move", json!({"from": 2, "to": 0})).await;
+    assert_eq!((ids(&q), q.current), (vec![c, a, b], Some(0)));
+
+    let q: Queue = f.ok("queue.remove", json!({"index": 0})).await;
+    assert_eq!((ids(&q), q.current), (vec![a, b], Some(0)));
+    let s: Status = f.ok("status", Value::Null).await;
+    assert_eq!(s.song.unwrap().id, a);
+
+    for (m, p) in [
+        ("player.jump", json!({"index": 2})),
+        ("queue.remove", json!({"index": 5})),
+        ("queue.move", json!({"from": 0, "to": 2})),
+    ] {
+        assert_eq!(
+            f.code(m, p.clone()).await,
+            ErrorCode::InvalidParams,
+            "{m} {p}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn play_and_enqueue_by_tags_and_ids() {
     let f = fixture(&["a.wav", "b.wav", "c.wav"]).await;
     let (a, b) = (f.id("a.wav").await, f.id("b.wav").await);

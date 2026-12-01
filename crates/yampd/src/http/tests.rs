@@ -180,6 +180,34 @@ async fn queue_routes() {
         a.err("POST", "/queue", json!({"songs": [999]})).await,
         e(404, "not_found")
     );
+    let other = a.id("a.wav").await;
+    a.ok("POST", "/queue", json!({"songs": [other]})).await;
+    let v = a.ok("POST", "/player/jump", json!({"index": 1})).await;
+    assert_eq!(
+        (v["current"].as_u64(), &v["song"]["id"]),
+        (Some(1), &json!(other))
+    );
+    let v = a
+        .ok("POST", "/queue/move", json!({"from": 1, "to": 0}))
+        .await;
+    assert_eq!(
+        (v["current"].as_u64(), &v["songs"][0]["id"]),
+        (Some(0), &json!(other))
+    );
+    let v = a.ok("DELETE", "/queue/1", Value::Null).await;
+    assert_eq!(v["songs"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        a.err("DELETE", "/queue/7", Value::Null).await,
+        e(400, "invalid_params")
+    );
+    assert_eq!(
+        a.err("DELETE", "/queue/x", Value::Null).await,
+        e(400, "invalid_params")
+    );
+    assert_eq!(
+        a.err("POST", "/player/jump", json!({"index": 3})).await,
+        e(400, "invalid_params")
+    );
     let v = a.ok("DELETE", "/queue", Value::Null).await;
     assert_eq!(v, json!({"current": null, "songs": []}));
 }

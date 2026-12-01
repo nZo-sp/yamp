@@ -22,8 +22,8 @@ yamp crates (the TUI links it without SQLite or audio).
   `Method::from_parts(name, params)` treats missing/`null` params as `{}`, returns
   `unknown_method` for names not in `METHOD_NAMES` and `invalid_params` for bad params.
   Unknown param fields are rejected.
-- Names mirror REST: `status`, `player.{play,pause,toggle,stop,next,prev,seek,volume,loop}`,
-  `queue.{get,add,clear}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,update_song,tags,rescan}`,
+- Names mirror REST: `status`, `player.{play,pause,toggle,stop,next,prev,seek,volume,loop,jump}`,
+  `queue.{get,add,clear,remove,move}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,update_song,tags,rescan}`,
   `settings.{get,set}`, `providers.{list,search}`, `downloads.{list,add}`, `daemon.{info,shutdown}`. Defaults: `queue.add` position `end`, `set_lyrics` format `plain`.
 - WS request `{"id", "method", "params"}` (`Request::parse` returns the error `Response`
   on failure, with the id when readable). Response `{"id", "result"}` or

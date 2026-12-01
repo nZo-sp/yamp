@@ -65,6 +65,7 @@ fn all_methods() -> Vec<Method> {
         Method::Seek { position_ms: 5000 },
         Method::Volume { volume: 40 },
         Method::Loop { enabled: None },
+        Method::Jump { index: 2 },
         Method::QueueGet {},
         Method::QueueAdd {
             songs: Some(vec![1, 2]),
@@ -72,6 +73,8 @@ fn all_methods() -> Vec<Method> {
             position: EnqueuePosition::Now,
         },
         Method::QueueClear {},
+        Method::QueueRemove { index: 1 },
+        Method::QueueMove { from: 0, to: 3 },
         Method::Songs {
             q: Some("x".into()),
             tags: None,
