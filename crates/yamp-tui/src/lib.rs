@@ -3,6 +3,7 @@
 mod app;
 mod client;
 mod editor;
+mod notice;
 mod state;
 mod views;
 

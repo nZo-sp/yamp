@@ -6,73 +6,114 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 
-/// (section, [(keys, what they do)]).
-type Section = (&'static str, &'static [(&'static str, &'static str)]);
+/// One key binding: keys, what they do, and the short label shown in the status bar's
+/// hints (`None` = only in the `?` overlay).
+type Binding = (&'static str, &'static str, Option<&'static str>);
+/// (section, bindings). View sections are named after `View::title`.
+type Section = (&'static str, &'static [Binding]);
 
 /// Keep in sync with `docs/modules/tui.md`.
 pub const KEYMAP: &[Section] = &[
     (
         "Global",
         &[
-            ("space", "play / pause"),
-            ("n  p", "next / previous"),
-            ("+  -", "volume ±5"),
-            ("←  →", "seek ±5 s"),
-            ("L", "toggle loop"),
-            ("s", "stop"),
-            ("C", "clear queue"),
-            ("/", "search the library"),
-            ("Tab  S-Tab", "switch view"),
-            ("?", "this help"),
+            ("space", "play / pause", None),
+            ("n  p", "next / previous", None),
+            ("+  -", "volume ±5", None),
+            ("←  →", "seek ±5 s", None),
+            ("L", "toggle loop", None),
+            ("s", "stop", None),
+            ("C", "clear queue", None),
+            ("/", "search the library", None),
+            ("Tab  S-Tab", "switch view", None),
+            ("?", "this help", None),
             (
                 "q  C-c",
                 "quit (asks whether to stop a daemon this yamp started)",
+                None,
             ),
         ],
     ),
-    ("Now playing", &[("i", "current song details")]),
+    (
+        "Now playing",
+        &[("i", "current song details", Some("info"))],
+    ),
     (
         "Library",
         &[
-            ("↑↓ jk  g G", "move"),
-            ("[ ]  PgUp PgDn", "page"),
-            ("⏎  a  A", "play now / add at end / add next"),
-            ("/  t  x", "search / tag expression / clear both"),
-            ("P", "play tags (replaces the queue)"),
-            ("i", "song details"),
-            ("R", "rescan the library"),
+            ("↑↓ jk  g G", "move", None),
+            ("[ ]  PgUp PgDn", "page", None),
+            (
+                "⏎  a  A",
+                "play now / add at end / add next",
+                Some("play/end/next"),
+            ),
+            (
+                "/  t  x",
+                "search / tag expression / clear both",
+                Some("filter"),
+            ),
+            ("P", "play tags (replaces the queue)", Some("play tags")),
+            ("i", "song details", Some("info")),
+            ("R", "rescan the library", Some("rescan")),
         ],
     ),
     (
         "Song",
         &[
-            ("⏎", "play now"),
-            ("↑↓ jk", "select tag"),
-            ("t  d", "add / remove tag"),
-            ("e", "edit lyrics in $EDITOR"),
-            ("J K  PgUp PgDn", "scroll lyrics"),
+            ("⏎", "play now", Some("play")),
+            ("↑↓ jk", "select tag", None),
+            ("t  d", "add / remove tag", Some("tag +/-")),
+            ("e", "edit lyrics in $EDITOR", Some("lyrics")),
+            ("J K  PgUp PgDn", "scroll lyrics", None),
         ],
     ),
     (
         "Download",
         &[
-            ("/", "search the provider"),
-            ("o", "next provider"),
-            ("w", "switch results / downloads"),
-            ("↑↓ jk  g G", "move"),
-            ("⏎  d", "download the result"),
-            ("⏎  a  A", "finished: play now / add at end / next"),
-            ("i", "finished: song details"),
+            ("/", "search the provider", Some("search")),
+            ("o", "next provider", Some("provider")),
+            ("w", "switch results / downloads", Some("pane")),
+            ("↑↓ jk  g G", "move", None),
+            ("⏎  d", "download the result", Some("download")),
+            ("⏎  a  A", "finished: play now / add at end / next", None),
+            ("i", "finished: song details", None),
         ],
     ),
     (
         "Prompts",
         &[
-            ("⏎  Esc", "submit / cancel"),
-            ("C-u  C-w", "clear / delete word"),
+            ("⏎  Esc", "submit / cancel", Some("submit/cancel")),
+            ("C-u  C-w", "clear / delete word", None),
         ],
     ),
 ];
+
+/// The status bar's key hints for `section`: its hinted bindings, then `? help`, as one
+/// line of at most `width` cells (whole entries are dropped from the right).
+pub fn hints(section: &str, width: usize) -> String {
+    let entries = KEYMAP
+        .iter()
+        .filter(|s| s.0 == section)
+        .flat_map(|s| s.1.iter())
+        .filter_map(|(keys, _, hint)| {
+            let keys = keys.split_whitespace().collect::<Vec<_>>().join(" ");
+            hint.map(|h| format!("{keys} {h}"))
+        })
+        .chain(std::iter::once("? help".to_string()));
+    let mut out = String::new();
+    for e in entries {
+        let sep = if out.is_empty() { 0 } else { 2 };
+        if out.chars().count() + sep + e.chars().count() > width {
+            break;
+        }
+        if sep > 0 {
+            out.push_str("  ");
+        }
+        out.push_str(&e);
+    }
+    out
+}
 
 const KEY_WIDTH: usize = 16;
 /// Sections in the left column when there is room for two (the rest go right).
@@ -88,7 +129,7 @@ fn lines(sections: impl Iterator<Item = &'static Section>) -> Vec<Line<'static>>
             *section,
             Style::new().bold().fg(Color::Cyan),
         )));
-        for (k, what) in *keys {
+        for (k, what, _) in *keys {
             lines.push(Line::from(vec![
                 Span::raw(format!("  {k:<KEY_WIDTH$}")).bold(),
                 Span::raw(*what),
@@ -146,6 +187,34 @@ mod tests {
         (0..h)
             .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n")
             .collect()
+    }
+
+    #[test]
+    fn every_view_has_hints_that_fit() {
+        for v in crate::app::View::ALL {
+            let title = v.title();
+            assert!(
+                KEYMAP.iter().any(|s| s.0 == title),
+                "no KEYMAP section for {title}"
+            );
+            let full = hints(title, 500);
+            assert!(full.ends_with("? help"), "{title}: {full}");
+            for w in [0, 6, 20, 40] {
+                let h = hints(title, w);
+                assert!(h.chars().count() <= w, "{title} at {w}: {h}");
+            }
+        }
+    }
+
+    #[test]
+    fn hints_truncate_whole_entries_from_the_right() {
+        assert_eq!(
+            hints("Library", 500),
+            "⏎ a A play/end/next  / t x filter  P play tags  i info  R rescan  ? help"
+        );
+        assert_eq!(hints("Library", 33), "⏎ a A play/end/next  / t x filter");
+        assert_eq!(hints("Library", 5), "");
+        assert_eq!(hints("Now playing", 14), "i info  ? help");
     }
 
     #[test]

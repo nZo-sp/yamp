@@ -11,6 +11,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror) and `Conn`.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (tab order), `Tag` (what a
   reply is for).
+- `crates/yamp-tui/src/notice.rs`: `Notice { text, level: Info | Error, until }`, the
+  status bar's message; errors expire after `ERROR_TTL` (5 s).
 - `crates/yamp-tui/src/editor.rs`: `edit(text, ext)` runs `$VISUAL`/`$EDITOR` (default
   `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
@@ -92,11 +94,21 @@ Now playing: `i` opens the current song. Song: `Enter` enqueue now, `t` add tag,
 remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `J`/`K` or `PgUp`/`PgDn`
 scroll lyrics.
 Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status
-bar, which also shows daemon `error` events. The next command clears it.
+bar, which also shows daemon `error` events.
+
+## Status bar
+Left: connection state, then the quit prompt or the current `Notice` (`App::info` /
+`App::error`; a newer one replaces the older). Errors are red and expire after 5 s through
+a `select!` branch that sleeps until `notice.until` (no timer while no error is shown);
+info stays until replaced, and a new command clears it. Right: key hints for
+`App::hint_context()` (a focused prompt → `Prompts`, else the view's title), built by
+`help::hints` from the `KEYMAP` entries with a hint label, then `? help`; whole entries
+are dropped from the right when the message leaves too little room.
 
 ## Invariants / gotchas
-- The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` and this doc.
-  Change them together.
+- The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` (which also
+  feeds the status bar hints) and this doc. Change them together. Every `View::title`
+  must name a `KEYMAP` section (tested).
 - Volume and seek update `Store` optimistically before the request, so repeated keys add
   up; the daemon's event then confirms or corrects the value.
 - `ratatui::init()` installs a panic hook that restores the terminal; keep all terminal

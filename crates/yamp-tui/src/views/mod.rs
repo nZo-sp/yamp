@@ -17,6 +17,7 @@ use ratatui::widgets::{Paragraph, Tabs};
 use yamp_proto::{Method, SongId};
 
 use crate::app::{App, View};
+use crate::notice::Level;
 use crate::state::Conn;
 
 /// What the app must do after a view handled a key.
@@ -83,15 +84,27 @@ fn draw_status_bar(f: &mut Frame, area: Rect, app: &App) {
             Style::new().fg(Color::Red),
         ),
     };
-    let mut spans = vec![conn];
+    let mut spans = vec![Span::raw(" "), conn];
     if let Some(q) = app.quit_prompt.text() {
         spans.push(Span::raw("  "));
         spans.push(Span::styled(q, Style::new().fg(Color::Yellow).bold()));
     } else if let Some(n) = &app.notice {
         spans.push(Span::raw("  "));
-        spans.push(Span::styled(n.clone(), Style::new().fg(Color::Red)));
+        let style = match n.level {
+            Level::Info => Style::new(),
+            Level::Error => Style::new().fg(Color::Red).bold(),
+        };
+        spans.push(Span::styled(n.text.clone(), style));
     }
-    f.render_widget(Paragraph::new(Line::from(spans)).reversed(), area);
+    let left = Line::from(spans);
+    // The message wins; the hints get what is left (2-cell gap, 1 at the right edge).
+    let room = (area.width as usize).saturating_sub(left.width() + 3);
+    let hints = help::hints(app.hint_context(), room);
+    f.render_widget(Paragraph::new(left).reversed(), area);
+    if !hints.is_empty() {
+        let right = Line::from(format!("{hints} ")).dim().right_aligned();
+        f.render_widget(Paragraph::new(right).reversed(), area);
+    }
 }
 
 /// `m:ss` (or `h:mm:ss`).

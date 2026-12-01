@@ -11,6 +11,7 @@ use yamp_proto::{ApiError, ErrorCode, Event, Method};
 
 use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
+use crate::notice::{Level, Notice};
 use crate::state::{Conn, Store};
 use crate::views::download::Downloads;
 use crate::views::library::Library;
@@ -110,8 +111,8 @@ impl View {
 pub struct App {
     client: Client<Tag>,
     pub store: Store,
-    /// One-line message for the status bar (last command or daemon error).
-    pub notice: Option<String>,
+    /// The status bar's message (last error, info).
+    pub notice: Option<Notice>,
     pub view: View,
     pub library: Library,
     pub song: SongView,
@@ -179,6 +180,9 @@ impl App {
                     // The daemon didn't confirm the shutdown in time; quit anyway.
                     self.quit = true;
                     false
+                }
+                () = sleep_until(self.notice.as_ref().and_then(|n| n.until)) => {
+                    self.expire_notice(tokio::time::Instant::now())
                 }
             };
             dirty |= self.sync_views();
@@ -289,6 +293,15 @@ impl App {
         true
     }
 
+    /// The `KEYMAP` section whose hints the status bar shows.
+    pub fn hint_context(&self) -> &'static str {
+        if self.view_has_focus() {
+            "Prompts"
+        } else {
+            self.view.title()
+        }
+    }
+
     /// A text prompt is open: keys must not fall through to the global keymap.
     fn view_has_focus(&self) -> bool {
         match self.view {
@@ -308,10 +321,10 @@ impl App {
         match editor::edit(&text, ext).await {
             Ok(new) => match self.song.edited(id, new) {
                 Some(Some(method)) => self.command(method),
-                Some(None) => self.notice = Some("lyrics unchanged".into()),
+                Some(None) => self.info("lyrics unchanged".into()),
                 None => {}
             },
-            Err(e) => self.notice = Some(format!("editor: {e:#}")),
+            Err(e) => self.error(format!("editor: {e:#}")),
         }
     }
 
@@ -351,13 +364,13 @@ impl App {
     fn search(&mut self) {
         match self.downloads.search_method() {
             Ok(method) => {
+                self.clear_info();
                 let d = &mut self.downloads;
                 d.generation += 1;
                 d.searching = true;
-                self.notice = None;
                 self.client.request(method, Tag::Search(d.generation));
             }
-            Err(e) => self.notice = Some(format!("search: {e}")),
+            Err(e) => self.error(format!("search: {e}")),
         }
     }
 
@@ -426,9 +439,40 @@ impl App {
         });
     }
 
+    /// Shows `text` in the status bar, replacing the current message.
+    fn notify(&mut self, level: Level, text: String) {
+        self.notice = Some(Notice::new(level, text, tokio::time::Instant::now()));
+    }
+
+    fn info(&mut self, text: String) {
+        self.notify(Level::Info, text);
+    }
+
+    fn error(&mut self, text: String) {
+        self.notify(Level::Error, text);
+    }
+
+    /// Removes an info message (a new action makes it stale); errors stay until they
+    /// expire or are replaced.
+    fn clear_info(&mut self) {
+        if self.notice.as_ref().is_some_and(|n| n.level == Level::Info) {
+            self.notice = None;
+        }
+    }
+
+    /// Drops the message if it expired by `now`. Returns whether it did.
+    fn expire_notice(&mut self, now: tokio::time::Instant) -> bool {
+        if self.notice.as_ref().is_some_and(|n| n.expired(now)) {
+            self.notice = None;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Sends a command whose result is only used to report errors.
     fn command(&mut self, method: Method) {
-        self.notice = None;
+        self.clear_info();
         let name = method.name();
         self.client.request(method, Tag::Command(name));
     }
@@ -455,9 +499,9 @@ impl App {
                     QuitPrompt::Hidden => {}
                 }
             }
-            ClientMsg::Event(Event::Error { message }) => self.notice = Some(message),
+            ClientMsg::Event(Event::Error { message }) => self.error(message),
             ClientMsg::Event(Event::DownloadFailed(job)) => {
-                self.notice = Some(format!(
+                self.error(format!(
                     "download failed: {}: {}",
                     job.track.title,
                     job.error.as_deref().unwrap_or("unknown error")
@@ -483,7 +527,7 @@ impl App {
         match tag {
             Tag::Command(name) => {
                 if let Err(e) = reply {
-                    self.notice = Some(format!("{name}: {}", e.message));
+                    self.error(format!("{name}: {}", e.message));
                 }
             }
             Tag::LibraryPage(generation) if generation == self.library.generation => {
@@ -492,7 +536,7 @@ impl App {
                     Ok(page) => self.library.set_page(page),
                     Err(e) => {
                         // Leave `loaded_for` set so a bad filter isn't retried in a loop.
-                        self.notice = Some(format!("library: {}", e.message));
+                        self.error(format!("library: {}", e.message));
                     }
                 }
             }
@@ -502,23 +546,23 @@ impl App {
                     Ok(detail) => self.song.set_detail(detail),
                     Err(e) => {
                         self.song.detail = None;
-                        self.notice = Some(format!("song: {}", e.message));
+                        self.error(format!("song: {}", e.message));
                     }
                 }
             }
             Tag::Providers => match reply.and_then(parse) {
                 Ok(providers) => self.downloads.set_providers(providers),
-                Err(e) => self.notice = Some(format!("providers: {}", e.message)),
+                Err(e) => self.error(format!("providers: {}", e.message)),
             },
             Tag::Jobs => match reply.and_then(parse) {
                 Ok(jobs) => self.store.set_downloads(jobs),
-                Err(e) => self.notice = Some(format!("downloads: {}", e.message)),
+                Err(e) => self.error(format!("downloads: {}", e.message)),
             },
             Tag::Search(generation) if generation == self.downloads.generation => {
                 self.downloads.searching = false;
                 match reply.and_then(parse) {
                     Ok(results) => self.downloads.set_results(results),
-                    Err(e) => self.notice = Some(format!("search: {}", e.message)),
+                    Err(e) => self.error(format!("search: {}", e.message)),
                 }
             }
             Tag::DaemonInfo => {
@@ -536,6 +580,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
@@ -549,6 +594,55 @@ mod tests {
         app.store.conn = Conn::Connected;
         app.owns_daemon = true;
         (app, rx)
+    }
+
+    #[tokio::test]
+    async fn errors_expire_info_waits_for_replacement() {
+        let (mut app, _rx) = owning_app();
+        let now = tokio::time::Instant::now();
+        app.error("boom".into());
+        assert!(!app.expire_notice(now));
+        assert!(app.expire_notice(now + crate::notice::ERROR_TTL + Duration::from_millis(10)));
+        assert_eq!(app.notice, None);
+
+        // A newer message replaces an older one.
+        app.error("boom".into());
+        app.info("hello".into());
+        assert_eq!(
+            app.notice.as_ref().map(|n| (n.text.as_str(), n.until)),
+            Some(("hello", None))
+        );
+        assert!(!app.expire_notice(now + Duration::from_secs(3600)));
+        // A command clears an info message, but not an error.
+        app.command(Method::Next {});
+        assert_eq!(app.notice, None);
+        app.error("boom".into());
+        app.command(Method::Next {});
+        assert!(app.notice.is_some());
+    }
+
+    #[tokio::test]
+    async fn status_bar_shows_message_left_and_hints_right() {
+        let (mut app, _rx) = owning_app();
+        app.error("next: queue is empty".into());
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 5)).unwrap();
+        t.draw(|f| views::draw(f, &app)).unwrap();
+        let buf = t.backend().buffer();
+        let bar: String = (0..60).map(|x| buf[(x, 4)].symbol()).collect();
+        assert_eq!(
+            bar,
+            " connected  next: queue is empty             i info  ? help "
+        );
+    }
+
+    #[tokio::test]
+    async fn hint_context_follows_view_and_prompts() {
+        let (mut app, _rx) = owning_app();
+        assert_eq!(app.hint_context(), "Now playing");
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.hint_context(), "Library");
+        app.library.open_search();
+        assert_eq!(app.hint_context(), "Prompts");
     }
 
     #[tokio::test]

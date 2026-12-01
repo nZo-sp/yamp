@@ -14,9 +14,11 @@ Design choices made here (spec left them to the plan, or settled with the user):
   expire after 5 s, info messages when replaced. Expiry is one more `select!` branch
   (`sleep_until` on the earliest deadline), like the quit prompt's `stop_deadline`, so the
   loop still has no timer while idle.
-- **Key hints (T1)**: each `KEYMAP` entry gets a `hint: bool`; the status bar's right side
-  shows the hinted entries of the focused context (modal first, else view), then `? help`,
-  truncated from the right to fit. Same table as `?`, so they can't drift.
+- **Key hints (T1)**: each `KEYMAP` entry gets a `hint: Option<&str>` (a short label; the
+  full descriptions are too long for one line); the status bar's right side shows the
+  hinted entries of the focused context (modal first, else a focused prompt, else view),
+  then `? help`, whole entries dropped from the right to fit. Same table as `?`, so they
+  can't drift.
 - **Log timestamps (T2)**: UTC `HH:MM:SS` from `SystemTime` (user choice: no new
   dependency). The header says `UTC`.
 - **Log entries (T2)**: a `Log` ring buffer (500) in `App`; one `log(level, text)` call
@@ -51,7 +53,7 @@ Design choices made here (spec left them to the plan, or settled with the user):
 - Docs: `docs/modules/tui.md`, README (TUI section), `AGENTS.md`.
 
 ## Tasks
-- [ ] 1. [M] Status bar (T1): `Notice` with level and expiry, `select!` timer branch;
+- [x] 1. [M] Status bar (T1): `Notice` with level and expiry, `select!` timer branch;
   right side key hints from `KEYMAP` `hint` flags per context. Tests: expiry/replacement
   logic, hints for each view fit/truncate.
 - [ ] 2. [M] Logs tab (T2): `Log` ring buffer (500), UTC timestamps; entries for failed
