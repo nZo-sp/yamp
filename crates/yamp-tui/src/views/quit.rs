@@ -1,5 +1,5 @@
-//! The quit prompt shown when this process started the daemon (spec 002 S4):
-//! `Stop the daemon too? [Y/n]`.
+//! The quit prompt (spec 002 S4, spec 007 T3): `Stop the daemon too?`, defaulting to
+//! yes (`[Y/n]`) for a daemon this process started and to no (`[y/N]`) for one it attached to.
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -8,8 +8,8 @@ use crossterm::event::{KeyCode, KeyEvent};
 pub enum QuitPrompt {
     #[default]
     Hidden,
-    /// Waiting for the answer.
-    Asking,
+    /// Waiting for the answer. `owned`: this process started the daemon, so Enter stops it.
+    Asking { owned: bool },
     /// `daemon.shutdown` was sent; quit on its reply, on disconnect or on timeout.
     Stopping,
 }
@@ -17,9 +17,9 @@ pub enum QuitPrompt {
 /// What a key in the [`QuitPrompt::Asking`] state means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
-    /// Stop the daemon, then quit (Enter, `y`: the default).
+    /// Stop the daemon, then quit (`y`; Enter when owned).
     StopDaemon,
-    /// Quit and leave the daemon running (`n`).
+    /// Quit and leave the daemon running (`n`; Enter when not owned).
     KeepDaemon,
     /// Don't quit (Esc).
     Cancel,
@@ -27,9 +27,11 @@ pub enum Answer {
     None,
 }
 
-pub fn answer(key: KeyEvent) -> Answer {
+pub fn answer(key: KeyEvent, owned: bool) -> Answer {
     match key.code {
-        KeyCode::Enter | KeyCode::Char('y' | 'Y') => Answer::StopDaemon,
+        KeyCode::Enter if owned => Answer::StopDaemon,
+        KeyCode::Enter => Answer::KeepDaemon,
+        KeyCode::Char('y' | 'Y') => Answer::StopDaemon,
         KeyCode::Char('n' | 'N') => Answer::KeepDaemon,
         KeyCode::Esc => Answer::Cancel,
         _ => Answer::None,
@@ -41,7 +43,12 @@ impl QuitPrompt {
     pub fn text(self) -> Option<&'static str> {
         match self {
             QuitPrompt::Hidden => None,
-            QuitPrompt::Asking => Some("Stop the daemon too? [Y/n]  (Esc: don't quit)"),
+            QuitPrompt::Asking { owned: true } => {
+                Some("Stop the daemon too? [Y/n]  (Esc: don't quit)")
+            }
+            QuitPrompt::Asking { owned: false } => {
+                Some("Stop the daemon too? [y/N]  (Esc: don't quit)")
+            }
             QuitPrompt::Stopping => Some("stopping the daemon…"),
         }
     }
@@ -59,11 +66,14 @@ mod tests {
 
     #[test]
     fn answers() {
-        assert_eq!(answer(key(KeyCode::Enter)), Answer::StopDaemon);
-        assert_eq!(answer(key(KeyCode::Char('y'))), Answer::StopDaemon);
-        assert_eq!(answer(key(KeyCode::Char('Y'))), Answer::StopDaemon);
-        assert_eq!(answer(key(KeyCode::Char('n'))), Answer::KeepDaemon);
-        assert_eq!(answer(key(KeyCode::Esc)), Answer::Cancel);
-        assert_eq!(answer(key(KeyCode::Char('q'))), Answer::None);
+        for owned in [true, false] {
+            assert_eq!(answer(key(KeyCode::Char('y')), owned), Answer::StopDaemon);
+            assert_eq!(answer(key(KeyCode::Char('Y')), owned), Answer::StopDaemon);
+            assert_eq!(answer(key(KeyCode::Char('n')), owned), Answer::KeepDaemon);
+            assert_eq!(answer(key(KeyCode::Esc), owned), Answer::Cancel);
+            assert_eq!(answer(key(KeyCode::Char('q')), owned), Answer::None);
+        }
+        assert_eq!(answer(key(KeyCode::Enter), true), Answer::StopDaemon);
+        assert_eq!(answer(key(KeyCode::Enter), false), Answer::KeepDaemon);
     }
 }

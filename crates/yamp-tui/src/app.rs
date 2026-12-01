@@ -165,7 +165,7 @@ pub struct App {
     /// The current song's lyrics were requested for (song, connect count); `None` forces
     /// a fetch (`song_updated` for the current song).
     lyrics_loaded_for: Option<(SongId, u64)>,
-    /// Pid of the daemon this process started, if any (see the quit prompt).
+    /// Pid of the daemon this process started, if any (the quit prompt's default).
     owned_pid: Option<u32>,
     /// The connected daemon is the one we started (checked with `daemon.info` on every
     /// connect, since a reconnect may reach another daemon).
@@ -360,11 +360,11 @@ impl App {
             key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c');
         match self.quit_prompt {
             // A second C-c while asking/stopping quits at once, leaving the daemon.
-            QuitPrompt::Asking | QuitPrompt::Stopping if ctrl_c => {
+            QuitPrompt::Asking { .. } | QuitPrompt::Stopping if ctrl_c => {
                 self.quit = true;
                 return false;
             }
-            QuitPrompt::Asking => return self.answer_quit(quit::answer(key)),
+            QuitPrompt::Asking { owned } => return self.answer_quit(quit::answer(key, owned)),
             QuitPrompt::Stopping => return false,
             QuitPrompt::Hidden if ctrl_c => return self.request_quit(),
             QuitPrompt::Hidden => {}
@@ -486,10 +486,13 @@ impl App {
         self.view = view;
     }
 
-    /// `q` / C-c: quit, or ask first if we started the connected daemon.
+    /// `q` / C-c: while connected, ask whether to stop the daemon too (default yes if we
+    /// started it, else no); disconnected, quit at once.
     fn request_quit(&mut self) -> bool {
-        if self.owns_daemon && self.store.conn == Conn::Connected {
-            self.quit_prompt = QuitPrompt::Asking;
+        if self.store.conn == Conn::Connected {
+            self.quit_prompt = QuitPrompt::Asking {
+                owned: self.owns_daemon,
+            };
             true
         } else {
             self.quit = true;
@@ -883,7 +886,7 @@ impl App {
                     // The daemon is going away, as asked.
                     QuitPrompt::Stopping => self.quit = true,
                     // Nothing left to stop: hide the question.
-                    QuitPrompt::Asking => self.quit_prompt = QuitPrompt::Hidden,
+                    QuitPrompt::Asking { .. } => self.quit_prompt = QuitPrompt::Hidden,
                     QuitPrompt::Hidden => {}
                 }
             }
@@ -1176,16 +1179,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn quit_asks_only_for_an_owned_daemon() {
+    async fn quit_asks_an_attached_tui_with_default_keep() {
         let (client, _rx) = Client::spawn("ws://127.0.0.1:1/ws".into());
         let mut app = App::new(client, None);
         app.store.conn = Conn::Connected;
         app.on_key(key(KeyCode::Char('q')));
+        assert_eq!(
+            (app.quit_prompt, app.quit),
+            (QuitPrompt::Asking { owned: false }, false)
+        );
+        // Enter = keep the daemon: quit without a request.
+        app.on_key(key(KeyCode::Enter));
         assert!(app.quit);
+        assert!(app.stop_deadline.is_none());
 
+        // `y` stops it.
+        let (client, _rx) = Client::spawn("ws://127.0.0.1:1/ws".into());
+        let mut app = App::new(client, None);
+        app.store.conn = Conn::Connected;
+        app.on_key(key(KeyCode::Char('q')));
+        app.on_key(key(KeyCode::Char('y')));
+        assert_eq!((app.quit_prompt, app.quit), (QuitPrompt::Stopping, false));
+
+        // Disconnected: quit at once.
+        let (client, _rx) = Client::spawn("ws://127.0.0.1:1/ws".into());
+        let mut app = App::new(client, None);
+        app.on_key(key(KeyCode::Char('q')));
+        assert!(app.quit);
+    }
+
+    #[tokio::test]
+    async fn quit_asks_an_owning_tui_with_default_stop() {
         let (mut app, _rx) = owning_app();
         app.on_key(key(KeyCode::Char('q')));
-        assert_eq!((app.quit_prompt, app.quit), (QuitPrompt::Asking, false));
+        assert_eq!(
+            (app.quit_prompt, app.quit),
+            (QuitPrompt::Asking { owned: true }, false)
+        );
         // Other keys don't leak to the global keymap while asking.
         assert!(!app.on_key(key(KeyCode::Tab)));
         assert_eq!(app.view, View::NowPlaying);
@@ -1235,7 +1265,7 @@ mod tests {
             (app.quit_prompt, app.owns_daemon),
             (QuitPrompt::Hidden, false)
         );
-        // Not ours any more (until `daemon.info` says so): quit without asking.
+        // Disconnected: quit without asking.
         app.on_key(key(KeyCode::Char('q')));
         assert!(app.quit);
     }
