@@ -19,12 +19,15 @@ expressions.
 - `lyrics(song_id PK, text, format IN ('plain','lrc'))`, cascade on song delete.
 
 ## Public interface
-- `Library::open(path)` (creates parent dir, WAL mode) / `Library::open_in_memory()`.
+- `Library::open(path)` (creates parent dir, WAL mode, 5 s busy timeout, so several
+  connections, e.g. a background scan, can share the file) / `Library::open_in_memory()`.
 - Songs: `insert_song(&NewSong)`, `update_song(id, &NewSong)` (also clears `missing`),
   `set_missing(id, bool)`, `song(id)`, `song_by_path(rel)`, `songs()`.
 - Tags: `tags(id)` (sorted), `set_tags(id, &[..])` (replace, atomic), `add_tag`, `remove_tag`,
   `all_tags()` → `(tag, count)`.
 - Lyrics: `lyrics(id)`, `set_lyrics(id, text, format)`; blank text deletes.
+- Types: `Song`, `NewSong`, `SongId`, `Lyrics`, `LyricsFormat` (`as_str`/`parse`),
+  `ScanReport` (`changed()`), `TagExpr` (`parse`/`FromStr`, `clauses()`, `Display`).
 - `normalize_tag(&str)`: trim + lowercase; rejects empty, `,` and `|`.
 - Playback queries: `matching_ids(&TagExpr)`, `all_playable_ids()`; both skip missing songs
   and return ids ordered by id (callers shuffle).
@@ -41,7 +44,8 @@ the canonical form. SQL: one `EXISTS (... tag IN (...))` per clause.
 1. Known path, not missing, same size + mtime → unchanged (no hashing, no tag read).
    Otherwise → re-read and `update_song` (counted `updated`; also restores a missing song).
 2. Known songs whose path is gone → flagged `missing`; they and older missing songs are move
-   targets, keyed by hash.
+   targets, keyed by hash. Songs at or under a path the walk failed on (permission error,
+   dangling symlink; no path → whole library) are left untouched, not flagged.
 3. New path whose hash matches a move target (oldest id first) → `moved` (row keeps id, tags,
    lyrics). Otherwise → `added`.
 
@@ -52,9 +56,13 @@ errors go into `ScanReport.errors` and don't abort the scan. A missing/non-dir r
 
 ## Invariants / gotchas
 - Migrations: `MIGRATIONS[i]` takes `user_version` from `i` to `i+1`. Never edit a released
-  entry; append a new one.
+  entry; append a new one. A DB with a higher `user_version` than the build knows fails
+  to open with `Error::SchemaTooNew`.
 - `foreign_keys` is enabled per connection (needed for the cascades).
-- Every tag/lyrics call on an unknown song returns `Error::SongNotFound`.
+- `update_song`, `set_missing` and every tag/lyrics call on an unknown song returns `Error::SongNotFound`.
 - `Library` is not `Sync`; the daemon owns it on one dedicated thread (D10) through
   `LibraryHandle::spawn(lib)`. `handle.call(|lib| ...).await` runs closures there one at a
   time, in order (a long scan delays later calls). `Error::Closed` if the thread is gone.
+  A panicking job is caught: only its own call gets `Error::Closed`, the thread keeps going
+  (needs `panic = "unwind"`, the default).
+- Inner whitespace in tags is kept as is (`"hip  hop"` ≠ `"hip hop"`).

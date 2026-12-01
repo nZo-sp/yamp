@@ -174,9 +174,9 @@ impl Converter {
     }
 }
 
-/// Appends `input` remapped from `from` to `to` channels. Mono is duplicated, a mono target
-/// gets the average, otherwise extra source channels are dropped and missing ones repeat
-/// the source channels cyclically.
+/// Appends `input` remapped from `from` to `to` channels. A mono target gets the average;
+/// mono and stereo sources go to the front left/right (other speakers silent); surround to
+/// stereo is a proper downmix; other cases keep the leading channels and pad with silence.
 fn remap_channels(input: &[f32], from: u16, to: u16, out: &mut Vec<f32>) {
     let (from, to) = (usize::from(from), usize::from(to));
     if from == to {
@@ -187,10 +187,38 @@ fn remap_channels(input: &[f32], from: u16, to: u16, out: &mut Vec<f32>) {
     for frame in input.chunks_exact(from) {
         if to == 1 {
             out.push(frame.iter().sum::<f32>() / from as f32);
+        } else if from == 1 {
+            // Mono: front left and right, other speakers silent.
+            out.extend((0..to).map(|c| if c < 2 { frame[0] } else { 0.0 }));
+        } else if to == 2 {
+            out.extend_from_slice(&downmix_stereo(frame));
         } else {
-            out.extend((0..to).map(|c| frame[c % from]));
+            // Up-mix or surround → other surround: keep the shared leading channels.
+            out.extend((0..to).map(|c| frame.get(c).copied().unwrap_or(0.0)));
         }
     }
+}
+
+/// Surround (WAV/SMPTE order: FL FR FC LFE BL BR SL SR ...) to stereo: centre and
+/// surrounds at -3 dB, LFE dropped, normalized so a full-scale input cannot clip.
+fn downmix_stereo(frame: &[f32]) -> [f32; 2] {
+    const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let (mut l, mut r, mut wl, mut wr) = (0.0, 0.0, 0.0, 0.0);
+    for (c, &s) in frame.iter().enumerate() {
+        let (gl, gr) = match c {
+            0 => (1.0, 0.0),
+            1 => (0.0, 1.0),
+            2 => (K, K),
+            3 => (0.0, 0.0),
+            c if c % 2 == 0 => (K, 0.0),
+            _ => (0.0, K),
+        };
+        l += s * gl;
+        r += s * gr;
+        wl += gl;
+        wr += gr;
+    }
+    [l / wl, r / wr]
 }
 
 #[cfg(test)]
@@ -206,8 +234,23 @@ mod tests {
         remap_channels(&[0.2, 0.4, 1.0, 0.0], 2, 1, &mut out);
         assert_eq!(out, [0.3, 0.5]);
         out.clear();
-        remap_channels(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 6, 2, &mut out);
-        assert_eq!(out, [1.0, 2.0]);
+        // 5.1 → stereo: the centre reaches both sides, LFE is dropped.
+        remap_channels(&[0.0, 0.0, 1.0, 1.0, 0.0, 0.0], 6, 2, &mut out);
+        let k = std::f32::consts::FRAC_1_SQRT_2 / (1.0 + 2.0 * std::f32::consts::FRAC_1_SQRT_2);
+        assert!(
+            (out[0] - k).abs() < 1e-6 && (out[1] - k).abs() < 1e-6,
+            "{out:?}"
+        );
+        out.clear();
+        remap_channels(&[1.0; 6], 6, 2, &mut out);
+        assert!(out.iter().all(|s| (s - 1.0).abs() < 1e-6), "{out:?}");
+        out.clear();
+        // Stereo → 5.1: front left/right only.
+        remap_channels(&[0.1, 0.2], 2, 6, &mut out);
+        assert_eq!(out, [0.1, 0.2, 0.0, 0.0, 0.0, 0.0]);
+        out.clear();
+        remap_channels(&[0.3], 1, 4, &mut out);
+        assert_eq!(out, [0.3, 0.3, 0.0, 0.0]);
     }
 
     #[test]

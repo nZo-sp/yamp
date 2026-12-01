@@ -165,6 +165,8 @@ impl Library {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        // A second connection (e.g. a background scan) may hold the write lock for a while.
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         Self::init(conn)
     }
 
@@ -175,6 +177,9 @@ impl Library {
     fn init(mut conn: Connection) -> Result<Self> {
         conn.pragma_update(None, "foreign_keys", true)?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > MIGRATIONS.len() as i64 {
+            return Err(Error::SchemaTooNew(version, MIGRATIONS.len()));
+        }
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
             let tx = conn.transaction()?;
             tx.execute_batch(sql)?;
@@ -263,10 +268,13 @@ impl Library {
     }
 
     pub fn set_missing(&self, id: SongId, missing: bool) -> Result<()> {
-        self.conn.execute(
+        let n = self.conn.execute(
             "UPDATE songs SET missing = ?2 WHERE id = ?1",
             params![id.0, missing],
         )?;
+        if n == 0 {
+            return Err(Error::SongNotFound(id));
+        }
         Ok(())
     }
 

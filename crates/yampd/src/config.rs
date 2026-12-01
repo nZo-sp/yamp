@@ -32,8 +32,10 @@ impl Paths {
     pub fn from_vars(get: impl Fn(&str) -> Option<OsString>) -> Result<Self> {
         let nonempty = |k: &str| get(k).filter(|v| !v.is_empty()).map(PathBuf::from);
         let home = nonempty("HOME").context("HOME is not set")?;
-        let config_home = nonempty("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
-        let data_home = nonempty("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+        // The XDG spec says relative values must be ignored.
+        let xdg = |k: &str| nonempty(k).filter(|p| p.is_absolute());
+        let config_home = xdg("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+        let data_home = xdg("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
         Ok(Self {
             config_file: config_home.join("yamp/config.toml"),
             data_dir: data_home.join("yamp"),
@@ -181,6 +183,18 @@ mod tests {
         assert_eq!(p.data_dir, PathBuf::from("/h/.local/share/yamp"));
         assert_eq!(p.music_dir, PathBuf::from("/h/Music"));
         assert!(Paths::from_vars(|_| None).is_err());
+
+        let rel = Paths::from_vars(|k| match k {
+            "HOME" => Some("/h".into()),
+            "XDG_CONFIG_HOME" | "XDG_DATA_HOME" => Some("relative".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(
+            rel.config_file,
+            PathBuf::from("/h/.config/yamp/config.toml")
+        );
+        assert_eq!(rel.data_dir, PathBuf::from("/h/.local/share/yamp"));
     }
 
     #[test]

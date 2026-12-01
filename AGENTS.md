@@ -98,8 +98,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active plan: `docs/plans/001-daemon-core.md` (spec 001 approved). All tasks done; next: 001 review.
-Plans 002–004 are `draft`.
+No active plan. Plan 001 is `done` (archived). Plans 002–004 are `draft`; next: activate 002.
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -108,7 +107,7 @@ doc is deleted.
 | Doc | Read when |
 |---|---|
 | `docs/specs/001-yamp-v1.md` | Any work on v1: architecture, decisions, API, queue behavior |
-| `docs/plans/001-daemon-core.md` | Workspace, config, library/DB/scanner, audio engine, queue, player actor |
+| `docs/plans/archive/001-daemon-core.md` | Done: workspace, config, library/DB/scanner, audio engine, queue, player actor; review notes list known limits |
 | `docs/plans/002-daemon-api.md` | Proto types, dispatcher, HTTP/WS server, agent index, settings |
 | `docs/plans/003-provider-ytdlp.md` | Provider trait/manager, yt-dlp search/download |
 | `docs/plans/004-tui.md` | TUI client |

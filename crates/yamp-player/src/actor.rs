@@ -354,15 +354,18 @@ impl Actor {
             Effect::Restart => {
                 self.engine_call(self.engine.seek(0));
                 self.engine_call(self.engine.play());
+                self.emit(Event::Position { position_ms: 0 });
             }
             Effect::Resume => self.engine_call(self.engine.play()),
             Effect::Pause => self.engine_call(self.engine.pause()),
             Effect::Stop => {
                 self.engine_call(self.engine.stop());
-                if self.queue.current().is_none() {
-                    self.duration_ms = None;
-                }
+                self.emit(Event::Position { position_ms: 0 });
             }
+        }
+        // `clear`/`next` while stopped can drop `current` with `Effect::None`.
+        if self.queue.current().is_none() {
+            self.duration_ms = None;
         }
     }
 
@@ -433,6 +436,7 @@ impl Actor {
         ));
         self.queue.stop();
         self.engine_call(self.engine.stop());
+        self.duration_ms = None;
         self.failures = 0;
     }
 
@@ -743,5 +747,21 @@ mod tests {
         }));
         let state = f.player.state().await.unwrap();
         assert_eq!((state.song, state.duration_ms), (None, None));
+    }
+    #[tokio::test]
+    async fn clear_while_stopped_drops_the_duration() {
+        let mut f = fixture(&[("a.wav", 2_000)], &[]).await;
+        f.player.send(Command::Play).await.unwrap();
+        f.player.send(Command::Stop).await.unwrap();
+        assert!(f.player.state().await.unwrap().duration_ms.is_some());
+        f.drain();
+        f.player.send(Command::Clear).await.unwrap();
+        let state = f.player.state().await.unwrap();
+        assert_eq!((state.song, state.duration_ms), (None, None));
+        assert!(f.drain().contains(&Event::TrackChanged {
+            index: None,
+            song: None,
+            duration_ms: None
+        }));
     }
 }

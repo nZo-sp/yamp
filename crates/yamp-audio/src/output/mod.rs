@@ -100,6 +100,14 @@ impl Sink {
         }
     }
 
+    /// Drops everything in the ring without counting it as played.
+    pub(crate) fn discard(&mut self) {
+        let n = self.consumer.slots();
+        if let Ok(chunk) = self.consumer.read_chunk(n) {
+            chunk.commit_all();
+        }
+    }
+
     /// Fills `out` (interleaved, `channels` wide) from the ring; real-time safe.
     /// Missing samples (underrun, paused) become silence.
     pub fn fill(&mut self, out: &mut [f32], channels: usize) {

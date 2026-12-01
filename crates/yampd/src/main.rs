@@ -59,14 +59,17 @@ async fn run(config: Config, args: Args) -> Result<()> {
     let player = start_player(&config, library.clone())?;
     tokio::spawn(log_events(player.clone()));
 
-    // The library thread runs jobs in order, so player queries made during the scan simply
-    // wait for it.
+    // The scan runs on its own connection and thread: a long first scan must not hold up
+    // the library thread (and, through it, the player). WAL lets reads go on meanwhile.
     let root = config.library_path.clone();
+    let db_path = config.db_path.clone();
+    let (p, dev_play) = (player.clone(), args.dev_play);
     tokio::spawn(async move {
-        match library
-            .call(move |lib| yamp_library::scan(lib, &root))
-            .await
-        {
+        let scan = tokio::task::spawn_blocking(move || {
+            let mut lib = Library::open(&db_path)?;
+            yamp_library::scan(&mut lib, &root)
+        });
+        match scan.await.unwrap_or(Err(yamp_library::Error::Closed)) {
             // The scanner logs its own summary.
             Ok(r) => {
                 for (path, err) in &r.errors {
@@ -75,20 +78,22 @@ async fn run(config: Config, args: Args) -> Result<()> {
             }
             Err(e) => tracing::error!("library scan failed: {e}"),
         }
+        // After the scan, so the first run sees the library.
+        if dev_play && let Err(e) = p.send(Command::Play).await {
+            tracing::error!("--dev-play: {e}");
+        }
     });
-
-    if args.dev_play {
-        let p = player.clone();
-        tokio::spawn(async move {
-            if let Err(e) = p.send(Command::Play).await {
-                tracing::error!("--dev-play: {e}");
-            }
-        });
-    }
 
     shutdown_signal().await;
     tracing::info!("shutting down");
-    let _ = player.send(Command::Stop).await;
+    // Bounded: shutdown must not hang on a busy actor. Dropping the engine stops audio anyway.
+    let stop = player.send(Command::Stop);
+    if tokio::time::timeout(std::time::Duration::from_secs(2), stop)
+        .await
+        .is_err()
+    {
+        tracing::warn!("player did not stop in time");
+    }
     Ok(())
 }
 

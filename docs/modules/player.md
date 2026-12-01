@@ -8,7 +8,7 @@ Playback control: the play queue (pure logic) and the player actor that drives
 - `crates/yamp-player/src/queue.rs`: `Queue`, `Effect`, `Status`, `EnqueuePosition`,
   `QueueError`, `Rng` / `FastRng` / `shuffle`.
 - `crates/yamp-player/src/actor.rs`: `spawn`, `PlayerHandle`, `Command`, `Source`, `Event`,
-  `PlayerState`, `PlayerConfig`, `OutputKind`, `PlayerError`.
+  `PlayerState`, `PlayerConfig`, `OutputKind`, `PlayerError`, `POSITION_TICK` (500 ms).
 
 ## Queue
 State: `songs: Vec<SongId>`, `current: Option<usize>`, `status`, `loop_on`. Volume and
@@ -38,7 +38,7 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
 `Arc<Engine>` and the library handle.
 
 - `PlayerHandle` (cloneable): `send(Command).await -> Result<(), PlayerError>` returns once
-  the queue and engine effect is applied; `state().await -> PlayerState` (snapshot);
+  the queue and engine effect is applied; `state().await -> Result<PlayerState, PlayerError>` (snapshot);
   `subscribe()` → `broadcast::Receiver<Event>`. The actor ends when all handles drop.
 - `Command`: `Play | PlayTags(TagExpr) | Pause | Toggle | Stop | Next | Prev | Seek(ms) |
   SetVolume(u8) | SetLoop(Option<bool>) | Clear | Enqueue { source: Songs(ids) | Tags(expr), position }`.
@@ -47,7 +47,9 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
   `VolumeChanged`, `LoopChanged`, `Error(msg)`. Events are computed by diffing the queue
   before/after each command or engine event.
 - Position ticks: a 500 ms `Interval` polled only while `Playing` (reset on entering
-  Playing). `Seek` emits one `Position` at once. Idle = no timers, no CPU.
+  Playing). `Seek`, `Stop` and a `prev` restart emit one `Position` at once. Idle = no
+  timers, no CPU.
+- `duration_ms` is `None` whenever there is no current song.
 - Track end → `next()`. If it ends while paused, the next song is loaded but stays paused.
   A `TrackEnded` while Stopped is ignored.
 - Song paths: `library_root.join(song.rel_path)`. Missing or undecodable songs emit
@@ -58,11 +60,12 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
 ## Invariants / gotchas
 - `status != Stopped` ⇒ `current.is_some()`.
 - `play`'s `all_playable` closure is only called when the queue is empty (it hits the DB).
-- End of track = `next()`. The actor caps consecutive failures (load errors + engine
-  decode errors) at the queue length, then emits `Error` and stops, so a queue of broken
+- End of track = `next()`. The actor caps consecutive failures (load errors + every engine
+  `Error`, device errors included) at the queue length, then emits `Error` and stops, so a queue of broken
   files with loop on can't spin. The counter resets on any user command and on a clean
   track end.
 - Stale `TrackEnded`: the engine emits events before handling its next command, so after
   a successful `load` the actor drains its engine channel, dropping `TrackEnded` (errors are
-  still forwarded).
+  still forwarded). This relies on the new track not ending before the drain; a load
+  generation on engine events would make it exact. A `prev` restart does not drain.
 - Shuffling only goes through the `Rng` trait. Tests use a deterministic RNG.

@@ -21,7 +21,13 @@ impl LibraryHandle {
             .name("yamp-library".into())
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
-                    job(&mut lib);
+                    // A panicking job must not kill the thread for every later caller. Its
+                    // reply sender is dropped, so that caller gets `Error::Closed`; an open
+                    // transaction is rolled back while unwinding.
+                    let run = std::panic::AssertUnwindSafe(|| job(&mut lib));
+                    if std::panic::catch_unwind(run).is_err() {
+                        tracing::error!("library job panicked");
+                    }
                 }
             })
             .map_err(|e| Error::Io("yamp-library thread".into(), e))?;
@@ -82,6 +88,13 @@ mod tests {
                 h.call(|lib| lib.song(crate::SongId(99))).await,
                 Err(Error::SongNotFound(_))
             ));
+
+            // A panicking job fails only its own call.
+            assert!(matches!(
+                h.call(|_| -> Result<()> { panic!("boom") }).await,
+                Err(Error::Closed)
+            ));
+            assert_eq!(h.call(move |lib| lib.song(id)).await.unwrap().title, "a");
         });
     }
 }

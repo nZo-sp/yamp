@@ -80,10 +80,14 @@ impl Output for CpalOutput {
 
     fn play(&mut self) -> Result<()> {
         self.playing = true;
-        match &self.stream {
-            Some(s) => s.play().map_err(|e| Error::Output(e.to_string())),
-            None => Ok(()), // maintain() will rebuild it
-        }
+        let Some(s) = &self.stream else {
+            return Ok(()); // maintain() will rebuild it
+        };
+        s.play().map_err(|e| {
+            // E.g. the device vanished while paused, so no error callback ran: re-open.
+            self.failed.store(true, Ordering::Release);
+            Error::Output(e.to_string())
+        })
     }
 
     fn pause(&mut self) -> Result<()> {
@@ -110,6 +114,13 @@ impl Output for CpalOutput {
             Err(e) => {
                 tracing::warn!("audio device unavailable: {e}");
                 return None;
+            }
+        }
+        if self.spec() != old {
+            // Samples queued in the old format must not reach the new stream. The engine
+            // re-seeks after `reconfigure`, which refills the ring.
+            if let Some(sink) = &self.sink {
+                sink.lock().unwrap_or_else(|e| e.into_inner()).discard();
             }
         }
         match self.build() {
@@ -161,7 +172,8 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let channels = usize::from(config.channels);
-    let mut scratch: Vec<f32> = Vec::new();
+    // Sized up front so the real-time callback does not allocate for usual period sizes.
+    let mut scratch: Vec<f32> = Vec::with_capacity(16_384 * channels);
     device
         .build_output_stream(
             *config,

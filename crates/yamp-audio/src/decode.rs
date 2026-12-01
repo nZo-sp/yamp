@@ -16,7 +16,7 @@ use crate::{Error, Result, StreamSpec};
 /// Consecutive bad packets tolerated before the stream counts as broken.
 const MAX_BAD_PACKETS: u32 = 64;
 
-/// Decodes one audio file. Not `Send`: create and use it on the engine thread.
+/// Decodes one audio file. Used on the engine thread.
 pub struct Decoder {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,

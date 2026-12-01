@@ -1,7 +1,7 @@
 ---
 status: draft
 spec: docs/specs/001-yamp-v1.md
-depends_on: [docs/plans/001-daemon-core.md]
+depends_on: [docs/plans/archive/001-daemon-core.md]
 ---
 # Plan 002: Daemon API (HTTP, WebSocket, agent index)
 

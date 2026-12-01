@@ -3,7 +3,8 @@
 //! - Files whose size and mtime are unchanged are skipped (no hashing, no tag reading).
 //! - A new path whose hash matches a missing song (missing before, or vanished in this
 //!   scan) is a move: the old row gets the new path and keeps its tags and lyrics.
-//! - Songs whose file is gone are flagged `missing`, never deleted.
+//! - Songs whose file is gone are flagged `missing`, never deleted. Songs under a path the
+//!   walk could not read (permission error, dangling symlink) are left as they are.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -52,7 +53,7 @@ pub fn scan(lib: &mut Library, root: &Path) -> Result<ScanReport> {
     }
 
     let mut report = ScanReport::default();
-    let on_disk = walk(root, &mut report.errors);
+    let (on_disk, unreadable) = walk(root, &mut report.errors);
 
     let tx = lib.conn.unchecked_transaction()?;
     let known: HashMap<String, Song> = lib
@@ -86,7 +87,7 @@ pub fn scan(lib: &mut Library, root: &Path) -> Result<ScanReport> {
     let mut songs: Vec<&Song> = known.values().collect();
     songs.sort_by_key(|s| s.id); // deterministic: oldest song wins a hash tie
     for s in songs {
-        if present.contains(s.rel_path.as_str()) {
+        if present.contains(s.rel_path.as_str()) || unreadable.covers(&s.rel_path) {
             continue;
         }
         if !s.missing {
@@ -142,9 +143,29 @@ struct Stat {
     mtime_ms: i64,
 }
 
-/// Lists audio files under `root` as `/`-separated relative paths, sorted.
-fn walk(root: &Path, errors: &mut Vec<(String, String)>) -> Vec<(String, Stat)> {
+/// Paths the walk failed on. Songs at or under them may still exist, so they must not be
+/// flagged missing.
+#[derive(Default)]
+struct Unreadable {
+    /// Relative paths (`""` = the whole library).
+    prefixes: Vec<String>,
+}
+
+impl Unreadable {
+    fn covers(&self, rel: &str) -> bool {
+        self.prefixes.iter().any(|p| {
+            p.is_empty()
+                || rel == p
+                || (rel.starts_with(p.as_str()) && rel.as_bytes().get(p.len()) == Some(&b'/'))
+        })
+    }
+}
+
+/// Lists audio files under `root` as `/`-separated relative paths, sorted, plus the paths
+/// the walk could not read.
+fn walk(root: &Path, errors: &mut Vec<(String, String)>) -> (Vec<(String, Stat)>, Unreadable) {
     let mut out = Vec::new();
+    let mut unreadable = Unreadable::default();
     for entry in walkdir::WalkDir::new(root).follow_links(true) {
         let entry = match entry {
             Ok(e) => e,
@@ -152,7 +173,10 @@ fn walk(root: &Path, errors: &mut Vec<(String, String)>) -> Vec<(String, Stat)> 
                 let p = e
                     .path()
                     .map(|p| p.display().to_string())
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| root.display().to_string());
+                // No usable relative path: protect the whole library.
+                let rel = e.path().and_then(|p| rel_path(root, p)).unwrap_or_default();
+                unreadable.prefixes.push(rel);
                 errors.push((p, e.to_string()));
                 continue;
             }
@@ -183,7 +207,7 @@ fn walk(root: &Path, errors: &mut Vec<(String, String)>) -> Vec<(String, Stat)> 
         }
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
-    out
+    (out, unreadable)
 }
 
 fn is_audio(p: &Path) -> bool {
@@ -382,6 +406,41 @@ mod tests {
         assert_eq!(s.rel_path, "b.wav");
         assert!(!s.missing);
         assert_eq!(lib.tags(id).unwrap(), vec!["chill"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_folder_does_not_flag_missing() {
+        let (dir, mut lib) = setup();
+        let root = dir.path();
+        let ext = tempfile::tempdir().unwrap();
+        wav(&ext.path().join("x.wav"), 1, 800);
+        wav(&root.join("a.wav"), 2, 800);
+        std::os::unix::fs::symlink(ext.path(), root.join("drive")).unwrap();
+        assert_eq!(scan(&mut lib, root).unwrap().added, 2);
+
+        // The symlinked folder disappears (e.g. an unmounted drive): its songs stay.
+        drop(ext);
+        fs::remove_file(root.join("a.wav")).unwrap();
+        let r = scan(&mut lib, root).unwrap();
+        assert_eq!(r.missing, 1, "only a.wav is gone");
+        assert!(!r.errors.is_empty());
+        assert!(!lib.song_by_path("drive/x.wav").unwrap().unwrap().missing);
+    }
+
+    #[test]
+    fn unreadable_covers_paths_under_prefix() {
+        let u = Unreadable {
+            prefixes: vec!["sub".into()],
+        };
+        assert!(u.covers("sub"));
+        assert!(u.covers("sub/a.mp3"));
+        assert!(!u.covers("subway/a.mp3"));
+        assert!(!u.covers("a.mp3"));
+        let all = Unreadable {
+            prefixes: vec![String::new()],
+        };
+        assert!(all.covers("a.mp3"));
     }
 
     #[test]

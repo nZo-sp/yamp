@@ -23,6 +23,8 @@ pub enum Error {
     SongNotFound(SongId),
     #[error("the library thread is gone")]
     Closed,
+    #[error("database schema version {0} is newer than this build supports ({1})")]
+    SchemaTooNew(i64, usize),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
