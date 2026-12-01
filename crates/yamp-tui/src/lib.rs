@@ -3,6 +3,8 @@
 mod app;
 mod client;
 mod editor;
+#[allow(dead_code)] // used by the Now playing lyrics panel (plan 009 task 6)
+mod lrc;
 mod mouse;
 mod notice;
 mod state;

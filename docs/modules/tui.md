@@ -18,6 +18,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   Library, Download, Logs), `Modal` (popups over the view), `Tag` (what a reply is for).
 - `crates/yamp-tui/src/notice.rs`: `Notice { text, level: Info | Error, until }`, the
   status bar's message; errors expire after `ERROR_TTL` (5 s).
+- `crates/yamp-tui/src/lrc.rs`: `Lrc::parse(text)` (L10: `[mm:ss(.f{1,3})]` stamps, several per
+  line, `[offset:±ms]` with positive = earlier; tag lines and unstamped lines dropped; sorted,
+  stable) and `line_at(position_ms)` (last line whose time has come, `None` before the first).
 - `crates/yamp-tui/src/editor.rs`: `edit(text, ext)` runs `$VISUAL`/`$EDITOR` (default
   `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
