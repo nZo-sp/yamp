@@ -7,7 +7,7 @@ use crossterm::event::{
 use futures_util::StreamExt;
 use ratatui::DefaultTerminal;
 use tokio::sync::mpsc::UnboundedReceiver;
-use yamp_proto::Method;
+use yamp_proto::{Event, Method};
 
 use crate::client::{Client, ClientMsg, Reply};
 use crate::state::{Conn, Store};
@@ -20,11 +20,43 @@ pub enum Tag {
     Command(&'static str),
 }
 
+const VOLUME_STEP: u8 = 5;
+const SEEK_STEP_MS: u64 = 5_000;
+
+/// The top-level views, in `Tab` order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    NowPlaying,
+}
+
+impl View {
+    pub const ALL: &[View] = &[View::NowPlaying];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            View::NowPlaying => "Now playing",
+        }
+    }
+
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|v| *v == self).unwrap_or(0)
+    }
+
+    fn next(self) -> Self {
+        Self::ALL[(self.index() + 1) % Self::ALL.len()]
+    }
+
+    fn prev(self) -> Self {
+        Self::ALL[(self.index() + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+}
+
 pub struct App {
     client: Client<Tag>,
     pub store: Store,
-    /// One-line message for the status bar (last command error, ...).
+    /// One-line message for the status bar (last command or daemon error).
     pub notice: Option<String>,
+    pub view: View,
     quit: bool,
 }
 
@@ -34,6 +66,7 @@ impl App {
             client,
             store: Store::default(),
             notice: None,
+            view: View::NowPlaying,
             quit: false,
         }
     }
@@ -78,15 +111,62 @@ impl App {
             self.quit = true;
             return false;
         }
-        match key.code {
-            KeyCode::Char('q') => self.quit = true,
-            _ => return false,
-        }
-        false
+        self.global_key(key)
     }
 
-    #[allow(dead_code)] // used by the transport keys (task 2)
+    /// Keys that work in every view (unless a text input has focus).
+    fn global_key(&mut self, key: KeyEvent) -> bool {
+        match key.code {
+            KeyCode::Char('q') => self.quit = true,
+            KeyCode::Char(' ') => self.command(Method::Toggle {}),
+            KeyCode::Char('n') => self.command(Method::Next {}),
+            KeyCode::Char('p') => self.command(Method::Prev {}),
+            KeyCode::Char('s') => self.command(Method::Stop {}),
+            KeyCode::Char('L') => self.command(Method::Loop { enabled: None }),
+            KeyCode::Char('C') => self.command(Method::QueueClear {}),
+            KeyCode::Char('+' | '=') => self.change_volume(VOLUME_STEP as i16),
+            KeyCode::Char('-') => self.change_volume(-(VOLUME_STEP as i16)),
+            KeyCode::Right => self.seek_by(SEEK_STEP_MS as i64),
+            KeyCode::Left => self.seek_by(-(SEEK_STEP_MS as i64)),
+            KeyCode::Tab => self.view = self.view.next(),
+            KeyCode::BackTab => self.view = self.view.prev(),
+            _ => return false,
+        }
+        true
+    }
+
+    // Volume and seek update the local state at once, so repeated keys add up before the
+    // daemon's event comes back (the event then confirms or corrects the value).
+
+    fn change_volume(&mut self, delta: i16) {
+        let Some(status) = &mut self.store.status else {
+            return;
+        };
+        let volume = (i16::from(status.volume) + delta).clamp(0, 100) as u8;
+        status.volume = volume;
+        self.command(Method::Volume { volume });
+    }
+
+    fn seek_by(&mut self, delta_ms: i64) {
+        let Some(status) = &mut self.store.status else {
+            return;
+        };
+        if status.song.is_none() {
+            return;
+        }
+        let mut target = status.position_ms.saturating_add_signed(delta_ms);
+        if let Some(d) = status.duration_ms {
+            target = target.min(d);
+        }
+        status.position_ms = target;
+        self.command(Method::Seek {
+            position_ms: target,
+        });
+    }
+
+    /// Sends a command whose result is only used to report errors.
     fn command(&mut self, method: Method) {
+        self.notice = None;
         let name = method.name();
         self.client.request(method, Tag::Command(name));
     }
@@ -100,6 +180,7 @@ impl App {
             ClientMsg::Disconnected { error, retry_in } => {
                 self.store.conn = Conn::Disconnected { error, retry_in };
             }
+            ClientMsg::Event(Event::Error { message }) => self.notice = Some(message),
             ClientMsg::Event(ev) => self.store.apply(ev),
             ClientMsg::Reply { tag, reply } => self.on_reply(tag, reply),
         }

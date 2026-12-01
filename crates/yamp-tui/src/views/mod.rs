@@ -1,54 +1,47 @@
 //! Rendering. Views only read the [`App`]; all changes go through the app's handlers.
 
+mod now_playing;
+
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
-use yamp_proto::PlaybackState;
+use ratatui::widgets::{Paragraph, Tabs};
 
-use crate::app::App;
+use crate::app::{App, View};
 use crate::state::Conn;
 
 pub fn draw(f: &mut Frame, app: &App) {
-    let [main, bar] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(f.area());
-    draw_main(f, main, app);
+    let [header, main, bar] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ])
+    .areas(f.area());
+    draw_header(f, header, app);
+    if app.store.status.is_none() {
+        f.render_widget(Paragraph::new("waiting for the daemon…").dim(), main);
+    } else {
+        match app.view {
+            View::NowPlaying => now_playing::draw(f, main, app),
+        }
+    }
     draw_status_bar(f, bar, app);
 }
 
-fn draw_main(f: &mut Frame, area: ratatui::layout::Rect, app: &App) {
-    let Some(status) = &app.store.status else {
-        f.render_widget(Paragraph::new("waiting for the daemon…").dim(), area);
-        return;
-    };
-    let state = match status.state {
-        PlaybackState::Playing => "▶ playing",
-        PlaybackState::Paused => "⏸ paused",
-        PlaybackState::Stopped => "■ stopped",
-    };
-    let title = app
-        .store
-        .current_song()
-        .map_or_else(|| "—".to_string(), |s| s.title.clone());
-    let lines = vec![
-        Line::from(vec![
-            Span::raw(state).bold(),
-            Span::raw("  "),
-            Span::raw(title),
-        ]),
-        Line::from(format!(
-            "{} / {}   vol {}%   loop {}",
-            fmt_ms(status.position_ms),
-            status.duration_ms.map_or_else(|| "--:--".into(), fmt_ms),
-            status.volume,
-            if status.loop_on { "on" } else { "off" },
-        )),
-        Line::from(format!("queue: {} songs", app.store.queue.songs.len())),
-    ];
-    f.render_widget(Paragraph::new(lines), area);
+fn draw_header(f: &mut Frame, area: Rect, app: &App) {
+    let titles = View::ALL.iter().map(|v| v.title());
+    let tabs = Tabs::new(titles)
+        .select(View::ALL.iter().position(|v| *v == app.view))
+        .highlight_style(Style::new().bold().reversed())
+        .divider("│");
+    let [name, tabs_area] =
+        Layout::horizontal([Constraint::Length(6), Constraint::Min(0)]).areas(area);
+    f.render_widget(Span::raw(" yamp").bold().fg(Color::Cyan), name);
+    f.render_widget(tabs, tabs_area);
 }
 
-fn draw_status_bar(f: &mut Frame, area: ratatui::layout::Rect, app: &App) {
+fn draw_status_bar(f: &mut Frame, area: Rect, app: &App) {
     let conn = match &app.store.conn {
         Conn::Connecting => Span::styled("connecting…", Style::new().fg(Color::Yellow)),
         Conn::Connected => Span::styled("connected", Style::new().fg(Color::Green)),
@@ -61,7 +54,7 @@ fn draw_status_bar(f: &mut Frame, area: ratatui::layout::Rect, app: &App) {
         ),
     };
     let mut spans = vec![conn];
-    if let Some(n) = app.notice.as_ref().or(app.store.last_error.as_ref()) {
+    if let Some(n) = &app.notice {
         spans.push(Span::raw("  "));
         spans.push(Span::styled(n.clone(), Style::new().fg(Color::Red)));
     }

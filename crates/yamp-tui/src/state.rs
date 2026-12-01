@@ -23,8 +23,6 @@ pub struct Store {
     pub downloads: BTreeMap<u64, DownloadJob>,
     /// Bumped on `library_changed`, so views know to refetch their lists.
     pub library_rev: u64,
-    /// Last daemon `error` event.
-    pub last_error: Option<String>,
 }
 
 impl Default for Store {
@@ -35,7 +33,6 @@ impl Default for Store {
             queue: Queue::default(),
             downloads: BTreeMap::new(),
             library_rev: 0,
-            last_error: None,
         }
     }
 }
@@ -98,7 +95,8 @@ impl Store {
             Event::DownloadFinished { job, .. } => {
                 self.downloads.insert(job.id, *job);
             }
-            Event::Error { message } => self.last_error = Some(message),
+            // Shown by the app; nothing to store.
+            Event::Error { .. } => {}
         }
     }
 
