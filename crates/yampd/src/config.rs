@@ -117,6 +117,11 @@ impl Config {
         Ok(cfg)
     }
 
+    /// Where downloads go: `library_path/providers.ytdlp.subdir`.
+    pub fn downloads_dir(&self) -> PathBuf {
+        self.library_path.join(&self.providers.ytdlp.subdir)
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.volume > 100 {
             bail!("volume must be 0..=100, got {}", self.volume);

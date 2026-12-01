@@ -9,11 +9,15 @@ mod settings;
 #[cfg(test)]
 mod testutil;
 
+use std::sync::Arc;
+
 use anyhow::{Context, Result, bail};
 use tracing_subscriber::EnvFilter;
 use yamp_audio::StreamSpec;
 use yamp_library::{Library, LibraryHandle};
 use yamp_player::{Command, Event, OutputKind, PlayerConfig, PlayerHandle};
+use yamp_provider::ProviderManager;
+use yamp_provider::ytdlp::YtDlp;
 
 use crate::config::{Config, Paths};
 use crate::dispatch::Dispatcher;
@@ -70,7 +74,9 @@ async fn run(config: Config, paths: Paths, args: Args) -> Result<()> {
     let player = start_player(&config, library.clone())?;
     tokio::spawn(log_events(player.clone()));
     let settings = SettingsStore::new(config.clone(), paths.config_file.clone(), paths.home);
-    let daemon = Dispatcher::new(player.clone(), library, settings);
+    let ytdlp = Arc::new(YtDlp::detect().await);
+    let providers = ProviderManager::new(vec![ytdlp], config.downloads_dir());
+    let daemon = Dispatcher::new(player.clone(), library, settings, providers);
 
     // Bind before the scan so a busy port fails fast.
     let addr = std::net::SocketAddr::new(config.bind, config.port);
@@ -104,6 +110,8 @@ async fn run(config: Config, paths: Paths, args: Args) -> Result<()> {
     shutdown_signal().await;
     tracing::info!("shutting down");
     let _ = stop_server.send(());
+    // Kills running yt-dlp processes and removes their partial files.
+    daemon.providers().shutdown();
     // Bounded: shutdown must not hang on a busy actor. Dropping the engine stops audio anyway.
     let stop = player.send(Command::Stop);
     if tokio::time::timeout(std::time::Duration::from_secs(2), stop)

@@ -2,7 +2,7 @@
 //! the settings, and converts results to `yamp-proto` DTOs. REST and WebSocket are thin
 //! adapters over [`Dispatcher::dispatch`].
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -10,6 +10,7 @@ use tokio::sync::broadcast;
 use yamp_library::{Library, LibraryHandle, SongId, SongQuery, TagExpr};
 use yamp_player::{Command, PlayerError, PlayerHandle, PlayerState, QueueError, Source};
 use yamp_proto::{self as proto, ApiError, ErrorCode, Method};
+use yamp_provider::ProviderManager;
 
 use crate::settings::{SettingsPatch, SettingsStore};
 
@@ -26,6 +27,7 @@ struct Inner {
     player: PlayerHandle,
     library: LibraryHandle,
     settings: SettingsStore,
+    providers: ProviderManager,
     /// Every event for clients: library/song events from here, player events through the
     /// bridge task.
     events: broadcast::Sender<Push>,
@@ -45,17 +47,29 @@ type ApiResult<T> = Result<T, ApiError>;
 
 impl Dispatcher {
     /// Must be called inside a tokio runtime: spawns the task that turns player events into
-    /// proto events. It ends when the player actor does.
-    pub fn new(player: PlayerHandle, library: LibraryHandle, settings: SettingsStore) -> Self {
+    /// proto events (it ends when the player actor does) and the one that reacts to
+    /// download events (it ends with the dispatcher). Points `providers` at the configured
+    /// download folder.
+    pub fn new(
+        player: PlayerHandle,
+        library: LibraryHandle,
+        settings: SettingsStore,
+        providers: ProviderManager,
+    ) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         tokio::spawn(bridge(player.subscribe(), library.clone(), events.clone()));
-        Self(Arc::new(Inner {
+        providers.set_dest_dir(settings.config().downloads_dir());
+        let downloads = providers.subscribe();
+        let this = Self(Arc::new(Inner {
             player,
             library,
             settings,
+            providers,
             events,
             scan_lock: tokio::sync::Mutex::new(()),
-        }))
+        }));
+        tokio::spawn(download_bridge(downloads, Arc::downgrade(&this.0)));
+        this
     }
 
     pub fn player(&self) -> &PlayerHandle {
@@ -64,6 +78,10 @@ impl Dispatcher {
 
     pub fn settings(&self) -> &SettingsStore {
         &self.0.settings
+    }
+
+    pub fn providers(&self) -> &ProviderManager {
+        &self.0.providers
     }
 
     /// All client events, player events included.
@@ -361,6 +379,10 @@ impl Dispatcher {
 
     async fn update_settings(&self, patch: SettingsPatch) -> ApiResult<proto::Settings> {
         let applied = self.0.settings.update(patch)?;
+        // Cheap; covers both library_path and downloads_subdir changes.
+        self.0
+            .providers
+            .set_dest_dir(self.0.settings.config().downloads_dir());
         if let Some(v) = applied.volume {
             self.send(Command::SetVolume(v)).await?;
         }
@@ -430,6 +452,31 @@ async fn bridge(
             }
         };
         let _ = tx.send(Push::Event(out));
+    }
+}
+
+/// Reacts to download events: a finished download triggers a rescan (which emits
+/// `library_changed`). Holds only a weak reference, so it ends with the dispatcher.
+async fn download_bridge(mut rx: broadcast::Receiver<yamp_provider::Event>, d: Weak<Inner>) {
+    loop {
+        let ev = match rx.recv().await {
+            Ok(ev) => ev,
+            Err(broadcast::error::RecvError::Lagged(n)) => {
+                tracing::warn!("download bridge lagged by {n} events");
+                continue;
+            }
+            Err(broadcast::error::RecvError::Closed) => return,
+        };
+        let Some(inner) = d.upgrade() else { return };
+        if let yamp_provider::Event::Finished(_) = ev {
+            // Spawned so a long scan doesn't hold up later download events.
+            let this = Dispatcher(inner);
+            tokio::spawn(async move {
+                if let Err(e) = this.rescan().await {
+                    tracing::error!("rescan after download: {e}");
+                }
+            });
+        }
     }
 }
 

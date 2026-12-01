@@ -1,0 +1,12 @@
+#!/bin/sh
+# Fake yt-dlp for download tests. Saves its arguments to $DEST/args.txt, then runs the
+# test's script $DEST/fake.sh with DEST set (DEST = the value of -P).
+args_file=$(mktemp)
+printf '%s\n' "$@" > "$args_file"
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-P" ]; then DEST="$2"; fi
+  shift
+done
+mv "$args_file" "$DEST/args.txt"
+export DEST
+. "$DEST/fake.sh"

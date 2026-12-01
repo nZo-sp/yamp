@@ -2140,9 +2140,11 @@ name = "yamp-provider"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "yamp-audio",
 ]
 
 [[package]]
@@ -2170,6 +2172,7 @@ dependencies = [
  "yamp-library",
  "yamp-player",
  "yamp-proto",
+ "yamp-provider",
 ]
 
 [[package]]

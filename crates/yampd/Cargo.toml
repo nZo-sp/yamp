@@ -16,6 +16,7 @@ yamp-audio = { path = "../yamp-audio" }
 yamp-library = { path = "../yamp-library" }
 yamp-player = { path = "../yamp-player" }
 yamp-proto = { path = "../yamp-proto" }
+yamp-provider = { path = "../yamp-provider" }
 
 [dev-dependencies]
 futures-util.workspace = true

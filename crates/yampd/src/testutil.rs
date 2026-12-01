@@ -1,12 +1,14 @@
 //! Test fixtures: a daemon (dispatcher, player on a null output, library) over a temp
 //! folder of generated WAVs.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use yamp_audio::StreamSpec;
 use yamp_audio::testutil::write_wav;
 use yamp_library::{Library, LibraryHandle};
 use yamp_player::{OutputKind, PlayerConfig};
+use yamp_provider::{BoxFuture, Progress, Provider, ProviderManager, RemoteTrack};
 
 use crate::config::Config;
 use crate::dispatch::Dispatcher;
@@ -56,7 +58,51 @@ pub async fn daemon(songs: &[&str]) -> TestDaemon {
         dir.path().join("config.toml"),
         dir.path().to_path_buf(),
     );
-    let d = Dispatcher::new(player, library, settings);
+    let providers = ProviderManager::new(vec![Arc::new(FakeProvider)], PathBuf::new());
+    let d = Dispatcher::new(player, library, settings, providers);
     d.rescan().await.unwrap();
     TestDaemon { dir, d }
+}
+
+/// Provider `fake`: search returns `limit` tracks `<query>0..`; download writes
+/// `<id>.wav` into the destination folder (id `fail` fails).
+pub struct FakeProvider;
+
+impl Provider for FakeProvider {
+    fn name(&self) -> &str {
+        "fake"
+    }
+    fn available(&self) -> bool {
+        true
+    }
+    fn search<'a>(
+        &'a self,
+        query: &'a str,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<RemoteTrack>, yamp_provider::Error>> {
+        Box::pin(async move {
+            Ok((0..limit)
+                .map(|i| RemoteTrack::from_id(format!("{query}{i}")))
+                .collect())
+        })
+    }
+    fn download<'a>(
+        &'a self,
+        track: &'a RemoteTrack,
+        dest_dir: &'a Path,
+        progress: &'a tokio::sync::watch::Sender<Progress>,
+    ) -> BoxFuture<'a, Result<PathBuf, yamp_provider::Error>> {
+        Box::pin(async move {
+            if track.id == "fail" {
+                return Err(yamp_provider::Error::Failed("fake failure".into()));
+            }
+            progress.send_replace(Progress {
+                percent: Some(100.0),
+                ..Default::default()
+            });
+            let name = format!("{}.wav", track.id);
+            wav(dest_dir, &name);
+            Ok(dest_dir.join(name))
+        })
+    }
 }

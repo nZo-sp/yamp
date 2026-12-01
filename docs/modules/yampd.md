@@ -15,22 +15,28 @@ dispatcher that every API call goes through.
 
 ## Startup
 1. Open the DB at `db_path`, move it to the library thread (`LibraryHandle`).
-2. Start the player on cpal; if no device opens, warn and use a null output (48 kHz stereo).
-3. Build the `Dispatcher`, bind `bind:port` (fails fast if busy) and spawn the HTTP server
+2. Detect yt-dlp/ffmpeg (`YtDlp::detect`) and build the `ProviderManager` with the
+   downloads folder (`Config::downloads_dir()` = `library_path/providers.ytdlp.subdir`).
+3. Start the player on cpal; if no device opens, warn and use a null output (48 kHz stereo).
+4. Build the `Dispatcher`, bind `bind:port` (fails fast if busy) and spawn the HTTP server
    (see `api.md`), then run `Dispatcher::rescan` in the background.
-4. `--dev-play`: once the scan is done, send `Play` (whole library shuffled). Player events are logged at `debug`,
+5. `--dev-play`: once the scan is done, send `Play` (whole library shuffled). Player events are logged at `debug`,
    errors at `warn` (`RUST_LOG=debug` to follow playback).
-5. On SIGINT/SIGTERM: stop accepting HTTP, send `Stop` (2 s timeout), wait ≤ 1 s for open
+6. On SIGINT/SIGTERM: stop accepting HTTP, cancel downloads (`ProviderManager::shutdown`), send `Stop` (2 s timeout), wait ≤ 1 s for open
    connections, save a changed volume (`flush`), exit.
 
 ## Dispatcher
 `Dispatcher` (cloneable, `Arc` inside) holds the `PlayerHandle`, `LibraryHandle`,
-`SettingsStore` and one broadcast (capacity 256) of `Push = Event(proto::Event) | Resync`
+`SettingsStore`, `ProviderManager` and one broadcast (capacity 256) of `Push = Event(proto::Event) | Resync`
 carrying every client event. It emits `song_updated` / `library_changed` itself; a **bridge**
 task (spawned by `new`, so it needs a runtime) turns player events into proto events,
 resolving song ids to `Song` DTOs on the library thread, in order. If the bridge lags on the
 player channel it sends `Resync` (clients then resnapshot). It ends when the player actor
 does; it holds no `PlayerHandle`, so it doesn't keep the actor alive.
+A second **download bridge** task (weak reference, ends with the dispatcher) runs a
+background `rescan()` for every finished download, so the file lands in the library and
+`library_changed` is emitted. `new` and every `settings.set` point the manager at
+`Config::downloads_dir()`.
 `dispatch(Method) -> Result<Value, ApiError>`:
 - `player.*` return the new `Status`; `queue.add`/`queue.clear`/`queue.get` return the `Queue`;
   tag/lyrics edits return the song (`set_lyrics` the `SongDetail`) and emit `song_updated`.

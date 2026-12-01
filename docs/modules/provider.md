@@ -35,8 +35,10 @@ Dropping a `download` future must clean up (kill the child process).
 down), `Failed(msg)`.
 
 ## yt-dlp provider (`ytdlp/`)
-Name `ytdlp`. `YtDlp::detect()` runs `yt-dlp --version` (10 s timeout) at startup; a
-missing or broken binary gives `available() == false` (logged at `warn`), never an error.
+Name `ytdlp`. `YtDlp::detect()` runs `yt-dlp --version` and `ffmpeg -version` in parallel
+(10 s timeout) at startup; a missing or broken yt-dlp gives `available() == false`, a
+missing ffmpeg gives `has_ffmpeg() == false` (both logged at `warn`), never an error.
+All yt-dlp calls pass `--ignore-config` so a user config can't change formats or output.
 - `ytdlp/mod.rs`: `YtDlp`, `run()` helper (child with `kill_on_drop`, timeout; non-zero exit
   → `Failed("yt-dlp: <last stderr line>")`).
 - `ytdlp/search.rs`: `yt-dlp --no-warnings -J --flat-playlist -- ytsearchN:<q>` (N clamped
@@ -44,6 +46,22 @@ missing or broken binary gives `available() == false` (logged at `warn`), never 
   the id, uploader = `uploader | channel | uploader_id`, duration (int or float seconds) →
   ms, url = `webpage_url | url`. Live/upcoming streams and nested playlists are skipped.
   Empty query → `Failed`.
-- Fixtures: `tests/fixtures/search_*.json` (one recorded, one hand-made odd cases).
-  `cargo test -p yamp-provider real_search -- --ignored` searches for real.
+- `ytdlp/download.rs` (D11): accepts only `[A-Za-z0-9_-]{1,64}` ids and always downloads
+  `https://www.youtube.com/watch?v=<id>` into `-P <dest_dir>` with `-o "%(uploader)s -
+  %(title)s [%(id)s].%(ext)s"`. With ffmpeg: `-f "bestaudio[ext=m4a]/bestaudio" -x
+  --audio-format "m4a>m4a/mp3"` (m4a kept, anything else → mp3). Without: `-f
+  bestaudio[ext=m4a]`; yt-dlp's "Requested format is not available" becomes a clear
+  "no m4a ... ffmpeg not installed" error. The final path comes from `--print
+  after_move:yamp-file %(filepath)s` and must exist.
+- Cancellation: yt-dlp runs in its own process group. Dropping the future before it exits
+  runs `kill -s KILL -- -<pgid>` (ffmpeg included); on drop or failure, this id's
+  `*.part`, `*.part-Frag*` and `*.ytdl` files (names containing `[<id>]`) are removed.
+- `ytdlp/progress.rs`: `--newline --progress --progress-template "download:yamp-progress
+  <status> <downloaded> <total> <estimate> <speed> <eta>"` on stdout. `NA`, negative or
+  non-numeric fields → `None`; total falls back to the estimate; percent capped at 100,
+  `finished` = 100.
+- Fixtures: `tests/fixtures/search_*.json` and `download_*.stdout` (one recorded, one odd each), and
+  `fake-yt-dlp` (test stand-in that runs `$DEST/fake.sh` from the `-P` folder).
+  Manual checks: `cargo test -p yamp-provider real_ -- --ignored --nocapture` (a real
+  search, and a real download that is decoded afterwards).
 - YouTube sometimes omits uploader fields in flat results; `uploader` is then `None`.

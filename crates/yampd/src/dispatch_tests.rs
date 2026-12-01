@@ -365,3 +365,31 @@ async fn settings_change_library_path_rescans_and_plays_from_it() {
     assert_eq!(s.song.unwrap().path, "new.wav");
     assert_eq!(s.volume, 10);
 }
+
+#[tokio::test]
+async fn finished_download_lands_in_the_library() {
+    let mut f = fixture(&["a.wav"]).await;
+    assert_eq!(f.d.providers().dest_dir(), f.music().join("downloads"));
+    f.d.providers().download("fake", "song").unwrap();
+    assert_eq!(f.next_event().await, Event::LibraryChanged {});
+    let page: SongPage = f.ok("library.songs", Value::Null).await;
+    assert!(page.songs.iter().any(|s| s.path == "downloads/song.wav"));
+}
+
+#[tokio::test]
+async fn settings_changes_move_the_download_folder() {
+    let f = fixture(&[]).await;
+    let _: Settings = f
+        .ok("settings.set", json!({"downloads_subdir": "yt"}))
+        .await;
+    assert_eq!(f.d.providers().dest_dir(), f.music().join("yt"));
+    let other = f.dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    let _: Settings = f
+        .ok(
+            "settings.set",
+            json!({"library_path": other.display().to_string()}),
+        )
+        .await;
+    assert_eq!(f.d.providers().dest_dir(), other.join("yt"));
+}
