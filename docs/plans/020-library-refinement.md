@@ -24,7 +24,7 @@ queue `Del` on the selection, `Alt+↑/↓` move, removal of queue `d`/`C`/`J`/`
   (dedup, range check before any change, one step, same current-entry rule as `remove`), the
   actor command, the dispatcher check, `POST /queue/remove`. Tests in queue, proto and
   dispatch. Update the proto/api/player module docs.
-- [ ] 2. [M] `tag_filter.rs`: `parse(query) -> Parsed { text, terms }` (space tokens outside
+- [x] 2. [M] `tag_filter.rs`: `parse(query) -> Parsed { text, terms }` (space tokens outside
   quotes, `#`/`-#` terms, `|` alternatives, `"…"` quoting, incomplete terms dropped, tags
   normalized), `Parsed::matches(tags)`, `hint(query, known_tags)` (D4). Unit tests for
   every D2/D3 example.
