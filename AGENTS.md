@@ -90,6 +90,8 @@ without reading everything.
 - `docs/specs/`: specs (what and why).
 - `docs/plans/`: plans and task checklists (how), with their status. Finished (`done`)
   plans move to `docs/plans/archive/`; their `depends_on` links point there.
+- `docs/intent/`: parked feature ideas, not yet specced, with the decisions agreed so far.
+  Start from one of these when its work is picked up.
 - `docs/modules/<module>.md`: one file per code area. It records the module's purpose,
   main files, public interfaces, data flow, invariants and gotchas. Create it when the
   module is first created, and update it whenever a change alters any of those things.
@@ -116,6 +118,7 @@ doc is deleted.
 | `docs/specs/008-lyrics-sync.md` | Lyrics with mismatched duration: fallback hits, needs-sync flag, `[+T]`/`[-T]` gap tags |
 | `docs/specs/009-mouse-lists-finder.md` | Mouse on lists (click/double-click/wheel, popups), `Ctrl-P` fuzzy finder (nucleo) |
 | `docs/specs/010-play-stats.md` | Play stats: what counts as a play, `plays` history, sort/filter by plays, reset, TUI columns |
+| `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/plans/archive/014-play-stats.md` | Done: `plays` history, play counting in the player, `library.songs` `sort`/`played`, `library.reset_plays`, TUI `Plays`/`Last` columns, `o`/`u`, song popup `X`; review notes list known limits |
 | `docs/plans/archive/013-mouse-lists-finder.md` | Done: mouse on lists (row hits, popup layers, double-click, wheel), `nucleo` fuzzy finder (`Ctrl-P`); review notes list known limits |
 | `docs/plans/archive/012-lyrics-sync.md` | Done: lyrics sync (fallback hits, needs-sync flag, `library.mark_lyrics_synced`, LRC gap tags, TUI `S`); review notes list known limits |
