@@ -100,7 +100,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: none. Draft: `docs/plans/018-ytmusic-cookies.md` (spec 012). Parked ideas are in `docs/intent/`.
+Active: `docs/plans/020-library-refinement.md` (spec 014). Draft: `docs/plans/018-ytmusic-cookies.md` (spec 012). Parked ideas are in `docs/intent/`.
 Plans 001–017 and 019 are `done` (archived).
 
 ## Docs index: what to read and when
@@ -123,6 +123,8 @@ doc is deleted.
 | `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
 | `docs/specs/013-tui-daemon-settings.md` | Daemon settings in the TUI Settings section: Daemon/TUI groups, lyrics toggle, path edit, read-only address |
+| `docs/specs/014-library-refinement.md` | Library filter row tag syntax (`#tag`, `-#tag`, `\|`), `t`/`x`/`P` removed, `Ins`/`*` selection in Library + Queue, `queue.remove {indices}`, queue `Alt+↑/↓` |
+| `docs/plans/020-library-refinement.md` | Active: tasks for spec 014 |
 | `docs/intent/audio-device.md` | Parked: audio device auto-recovery + TUI output picker; agreed points and open questions |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Parked: Windows single-exe support; Unix-only spots found, open questions |
