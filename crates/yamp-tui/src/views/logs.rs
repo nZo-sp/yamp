@@ -13,6 +13,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::Action;
+use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
 
@@ -105,13 +106,14 @@ impl Logs {
         Action::Redraw
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
+        hits.push(area, Hit::Pane(Pane::Logs));
         let title = if self.bottom.is_some() {
             " Log (UTC) · scrolled, G follows "
         } else {
             " Log (UTC) "
         };
-        let block = super::block().title(title);
+        let block = super::pane_block(title, focused);
         let inner = block.inner(area);
         f.render_widget(block, area);
         let rows = inner.height as usize;

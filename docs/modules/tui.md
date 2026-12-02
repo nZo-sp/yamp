@@ -20,8 +20,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `char` indices).
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror) and `Conn`.
-- `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (tab order: Now playing,
-  Library, Download, Logs), `Modal` (popups over the view), `Tag` (what a reply is for).
+- `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (nav order: Now playing,
+  Library, Download, Logs), `Pane` (focusable parts of a view), `Modal` (popups over the view), `Tag` (what a reply is for).
 - `crates/yamp-tui/src/notice.rs`: `Notice { text, level: Info | Error, until }`, the
   status bar's message; errors expire after `ERROR_TTL` (5 s).
 - `crates/yamp-tui/src/lrc.rs`: `Lrc::parse(text)` (L10: `[mm:ss(.f{1,3})]` stamps, several per
@@ -191,18 +191,29 @@ the song modal (`Action::Open`, `App::open_song`), stacked on the search modal i
 open (`Esc` returns to it). `/` (global) closes all modals and opens the search modal with
 its query field focused; `Esc` in that field closes the modal if nothing was searched
 yet (`Search::on_key` returns `Ignored` so the app pops it). Keys go to the top modal instead of the view; an `Esc` the modal
-ignores (no prompt open) pops it; switching views (`Tab`, `S-Tab`, `/`) closes all
-modals. The status bar hints use the top modal's `KEYMAP` section.
+ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav click, `/`)
+closes all modals. The status bar hints use the top modal's `KEYMAP` section.
+
+## Focus
+`Pane` (spec 011 F1): `Queue`, `Lyrics`, `Library`, `Jobs`, `Logs`. `App::panes()` lists the
+current view's panes in `Tab` order (Now playing: `Lyrics`, `Queue` while `lyrics_shown()`,
+else `Queue`). `App.focus` remembers the last focused pane per view; `App::pane()` returns
+it, or the view's default (`View::default_pane`) while it isn't shown. `Tab`/`S-Tab`
+cycle the panes (wrapping; nothing while a popup is open). A left click inside a pane
+focuses it (`Hit::Pane`, pushed over the whole pane before its rows; `Hits::pane_at`;
+`mouse::action` skips pane areas, so the row/button under the click still acts).
+`App::focused(pane)` (focus and no popup) picks the pane's border: `views::pane_block`,
+bold cyan border and title when focused, dim otherwise. `Pane::section()` names the
+`KEYMAP` section for the hints (`Lyrics` → `Now playing`).
 
 ## Keymap
-The top modal's keys (else the view's) are tried first; keys it ignores fall through to
+The top modal's keys (else the focused pane's) are tried first; keys it ignores fall through to
 the global map, unless a prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
 `Ctrl-U`/`Ctrl-W` delete).
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
-±5 s, `L` loop, `s` stop, `C` clear queue, `/` search modal (from any view),
-`Ctrl-P` finder (also over popups and prompts), `Tab`/`Shift-Tab` switch view (closes
-modals), `Alt+1…4` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
+±5 s, `L` loop, `s` stop, `/` search modal (from any view),
+`Ctrl-P` finder (also over popups and prompts), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…4` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
 before modals and prompts, like `Ctrl-P`; closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
 
@@ -242,10 +253,10 @@ Finder: typing edits the query (`Backspace`, `Ctrl-U`, `Ctrl-W`), `↑↓`/`Ctrl
 move, `Enter` play now and close, `Tab` add next, `Ctrl-E` add at the end, `Ctrl-O` song
 popup, `Esc`/`Ctrl-P` close.
 
-Now playing (queue cursor): `↑↓`/`jk`/`g`/`G` move, `Enter` jump (`player.jump`),
-`d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
-`queue_changed` event confirms), `i` opens the selected entry's song (modal). Full layout
-only (keys the queue ignores): `v` toggles the big visualizer, `r` cycles the spectrum rate
+Queue pane (cursor): `↑↓`/`jk`/`g`/`G` move, `Enter` jump (`player.jump`),
+`C` clear the queue (only here, F2; works on an empty cursor too), `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
+`queue_changed` event confirms), `i` opens the selected entry's song (modal). Now playing, full layout
+only (keys the focused pane ignores): `v` toggles the big visualizer, `r` cycles the spectrum rate
 10 → 20 → 30 → 10 (not with an older daemon). The cursor is set
 to the current entry when the queue fills, then stays on its index (track changes don't
 move it) and is clamped when the queue shrinks (`QueueView::sync` after every event). Song modal: `Esc` close, `E` metadata form (`Tab`/`↑↓`/`S-Tab` field, `Enter` save,

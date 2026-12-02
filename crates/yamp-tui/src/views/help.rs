@@ -23,10 +23,9 @@ pub const KEYMAP: &[Section] = &[
             ("←  →", "seek ±5 s", None),
             ("L", "toggle loop", None),
             ("s", "stop", None),
-            ("C", "clear queue", None),
             ("/", "search the library and the provider", None),
             ("C-p", "find a song (fuzzy, as you type)", None),
-            ("Tab  S-Tab", "switch view", None),
+            ("Tab  S-Tab", "next / previous pane", None),
             ("A-1…4  A-← A-→", "open a section / previous / next", None),
             ("?", "this help", None),
             (
@@ -39,13 +38,19 @@ pub const KEYMAP: &[Section] = &[
     (
         "Now playing",
         &[
+            ("v", "spectrum visualizer on / off", Some("visualizer")),
+            ("r", "spectrum rate 10 / 20 / 30 fps", None),
+        ],
+    ),
+    (
+        "Queue",
+        &[
             ("↑↓ jk  g G", "select a queue entry", None),
             ("⏎", "play the selected entry", Some("play")),
             ("d  Del", "remove it from the queue", Some("remove")),
             ("J  K", "move it down / up", Some("move")),
+            ("C", "clear the queue", Some("clear")),
             ("i", "its song details", Some("info")),
-            ("v", "spectrum visualizer on / off", Some("visualizer")),
-            ("r", "spectrum rate 10 / 20 / 30 fps", None),
         ],
     ),
     (
@@ -198,7 +203,14 @@ pub fn hints(section: &str, width: usize) -> String {
 
 const KEY_WIDTH: usize = 16;
 /// Sections in the left column when there is room for two (the rest go right).
-const LEFT: &[&str] = &["Global", "Now playing", "Search", "Logs", "Prompts"];
+const LEFT: &[&str] = &[
+    "Global",
+    "Now playing",
+    "Queue",
+    "Search",
+    "Logs",
+    "Prompts",
+];
 
 fn lines(sections: impl Iterator<Item = &'static Section>) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
@@ -268,13 +280,17 @@ mod tests {
     }
 
     #[test]
-    fn every_view_has_hints_that_fit() {
+    fn every_pane_has_hints_that_fit() {
+        use crate::app::Pane;
         let modals = ["Song", "Song form", "Search", "Finder"];
-        for title in crate::app::View::ALL
-            .iter()
-            .map(|v| v.title())
-            .chain(modals)
-        {
+        let panes = [
+            Pane::Queue,
+            Pane::Lyrics,
+            Pane::Library,
+            Pane::Jobs,
+            Pane::Logs,
+        ];
+        for title in panes.iter().map(|p| p.section()).chain(modals) {
             assert!(
                 KEYMAP.iter().any(|s| s.0 == title),
                 "no KEYMAP section for {title}"
@@ -296,7 +312,7 @@ mod tests {
         );
         assert_eq!(hints("Library", 33), "⏎ a A play/end/next  f t x filter");
         assert_eq!(hints("Library", 5), "");
-        assert_eq!(hints("Now playing", 22), "⏎ play  d Del remove");
+        assert_eq!(hints("Queue", 22), "⏎ play  d Del remove");
     }
 
     #[test]

@@ -23,7 +23,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
 use yamp_proto::{Method, SongId};
 
-use crate::app::{App, Modal, View};
+use crate::app::{App, Modal, Pane, View};
 use crate::mouse::Hit;
 use crate::notice::Level;
 use crate::state::Conn;
@@ -76,9 +76,15 @@ pub fn draw(f: &mut Frame, app: &App) {
     } else {
         match app.view {
             View::NowPlaying => now_playing::draw(f, main, app),
-            View::Library => app.library.draw(f, main, &app.hits),
-            View::Download => app.downloads.draw(f, main, &app.store, &app.hits),
-            View::Logs => app.logs.draw(f, main, &app.hits),
+            View::Library => {
+                app.library
+                    .draw(f, main, &app.hits, app.focused(Pane::Library));
+            }
+            View::Download => {
+                let focused = app.focused(Pane::Jobs);
+                app.downloads.draw(f, main, &app.store, &app.hits, focused);
+            }
+            View::Logs => app.logs.draw(f, main, &app.hits, app.focused(Pane::Logs)),
         }
         for (i, modal) in app.modals.iter().enumerate() {
             app.hits.set_layer(i + 1);
@@ -117,6 +123,18 @@ pub fn table_rows(area: Rect) -> Rect {
 /// A bordered block with rounded corners: the one border style of the TUI.
 pub fn block() -> Block<'static> {
     Block::bordered().border_type(BorderType::Rounded)
+}
+
+/// A pane's bordered block (F1): bold accent border and title when `focused`, dim when
+/// not (popups take the focus, so no pane is focused under one).
+pub fn pane_block<'a>(title: impl Into<Line<'a>>, focused: bool) -> Block<'a> {
+    let b = block().title(title);
+    if focused {
+        let accent = Style::new().fg(Color::Cyan).bold();
+        b.border_style(accent).title_style(accent)
+    } else {
+        b.border_style(Style::new().dim())
+    }
 }
 
 /// Clears a box over `area` (2-cell margin left/right, 1 top/bottom), draws it as a

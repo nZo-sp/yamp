@@ -13,7 +13,7 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use yamp_proto::{Method, PlaybackState, Queue, Song, Status};
 
 use super::{Action, anim, fmt_ms};
-use crate::app::App;
+use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
 
 /// The queue cursor. It starts on the current entry when the queue fills, then stays on
@@ -47,6 +47,10 @@ impl QueueView {
     }
 
     pub fn on_key(&mut self, key: KeyEvent, queue: &Queue) -> Action {
+        // `C` clears the queue only from the queue pane (F2).
+        if key.code == KeyCode::Char('C') {
+            return Action::Command(Method::QueueClear {});
+        }
         let Some(c) = self.cursor else {
             return Action::Ignored;
         };
@@ -199,7 +203,15 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     } else {
         Layout::vertical([Constraint::Percentage(33), Constraint::Min(0)]).areas(queue)
     };
-    draw_lyrics(f, lyrics_area, lyrics, app.store.position_now(app.now));
+    app.hits.push(lyrics_area, Hit::Pane(Pane::Lyrics));
+    let focused = app.focused(Pane::Lyrics);
+    draw_lyrics(
+        f,
+        lyrics_area,
+        lyrics,
+        app.store.position_now(app.now),
+        focused,
+    );
     draw_queue(f, queue, app);
 }
 
@@ -247,14 +259,20 @@ fn draw_visualizer(f: &mut Frame, area: Rect, app: &App) {
 /// The rolling lyrics (L9): the current line highlighted in the middle row. Before the
 /// first stamp the first line sits there, not highlighted.
 /// Lyrics that need sync (spec 008, S6) roll the same way, with no line highlighted.
-fn draw_lyrics(f: &mut Frame, area: Rect, lyrics: &crate::state::CurrentLyrics, position_ms: u64) {
+fn draw_lyrics(
+    f: &mut Frame,
+    area: Rect,
+    lyrics: &crate::state::CurrentLyrics,
+    position_ms: u64,
+    focused: bool,
+) {
     let lrc = &lyrics.lrc;
     let title = if lyrics.needs_sync {
         " Lyrics · needs sync "
     } else {
         " Lyrics "
     };
-    let block = super::block().title(title);
+    let block = super::pane_block(title, focused);
     let inner = block.inner(area);
     f.render_widget(block, area);
     let current = lrc.line_at(position_ms);
@@ -523,7 +541,9 @@ fn artist_album(s: &Song) -> String {
 
 fn draw_queue(f: &mut Frame, area: Rect, app: &App) {
     let queue = &app.store.queue;
-    let block = super::block().title(format!(" Queue ({}) ", queue.songs.len()));
+    app.hits.push(area, Hit::Pane(Pane::Queue));
+    let title = format!(" Queue ({}) ", queue.songs.len());
+    let block = super::pane_block(title, app.focused(Pane::Queue));
     if queue.songs.is_empty() {
         let hint = Paragraph::new(" empty: space plays the whole library shuffled").dim();
         f.render_widget(hint.block(block), area);

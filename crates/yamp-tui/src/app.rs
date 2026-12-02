@@ -136,6 +136,31 @@ pub enum Modal {
     Finder,
 }
 
+/// A focusable part of a view (F1). Keys go to the focused pane before the global map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pane {
+    Queue,
+    Lyrics,
+    Library,
+    /// The download jobs.
+    Jobs,
+    Logs,
+}
+
+impl Pane {
+    /// The `KEYMAP` section with this pane's keys (the lyrics pane has none of its own yet:
+    /// it shows Now playing's).
+    pub fn section(self) -> &'static str {
+        match self {
+            Pane::Queue => "Queue",
+            Pane::Lyrics => "Now playing",
+            Pane::Library => "Library",
+            Pane::Jobs => "Download",
+            Pane::Logs => "Logs",
+        }
+    }
+}
+
 impl View {
     pub const ALL: &[View] = &[View::NowPlaying, View::Library, View::Download, View::Logs];
 
@@ -145,6 +170,16 @@ impl View {
             View::Library => "Library",
             View::Download => "Download",
             View::Logs => "Logs",
+        }
+    }
+
+    /// The pane focused when the view is first shown.
+    fn default_pane(self) -> Pane {
+        match self {
+            View::NowPlaying => Pane::Queue,
+            View::Library => Pane::Library,
+            View::Download => Pane::Jobs,
+            View::Logs => Pane::Logs,
         }
     }
 
@@ -167,6 +202,8 @@ pub struct App {
     /// The status bar's message (last error, info).
     pub notice: Option<Notice>,
     pub view: View,
+    /// The pane focused last in each view (by [`View::index`]); see [`App::pane`].
+    focus: [Pane; 4],
     pub library: Library,
     pub song: SongView,
     pub search: Search,
@@ -223,6 +260,7 @@ impl App {
             store: Store::default(),
             notice: None,
             view: View::NowPlaying,
+            focus: [Pane::Queue, Pane::Library, Pane::Jobs, Pane::Logs],
             library: Library::default(),
             song: SongView::default(),
             search: Search::default(),
@@ -359,8 +397,17 @@ impl App {
             return false;
         }
         let layer = self.modals.len();
+        // A click inside a pane focuses it (F1), then acts on what is under it.
+        let mut focused = false;
+        if let crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left) = ev.kind
+            && let Some(pane) = self.hits.pane_at(layer, ev.column, ev.row)
+            && pane != self.pane()
+        {
+            self.focus[self.view.index()] = pane;
+            focused = true;
+        }
         let Some(action) = mouse::action(&self.hits, layer, self.store.status.as_ref(), ev) else {
-            return false;
+            return focused;
         };
         match action {
             MouseAction::Press(b, method) => self.press(b, method),
@@ -382,9 +429,11 @@ impl App {
                 } else {
                     ListOp::Select(index)
                 };
-                return self.on_list(list, op);
+                return self.on_list(list, op) || focused;
             }
-            MouseAction::Scroll(list, rows) => return self.on_list(list, ListOp::Scroll(rows)),
+            MouseAction::Scroll(list, rows) => {
+                return self.on_list(list, ListOp::Scroll(rows)) || focused;
+            }
         }
         true
     }
@@ -464,14 +513,15 @@ impl App {
             return true;
         }
         let modal = self.modals.last().copied();
-        let action = match (modal, self.view) {
+        let action = match (modal, self.pane()) {
             (Some(Modal::Song), _) => self.song.on_key(key),
             (Some(Modal::Search), _) => self.search.on_key(key),
             (Some(Modal::Finder), _) => self.finder.on_key(key),
-            (None, View::NowPlaying) => self.queue_view.on_key(key, &self.store.queue),
-            (None, View::Library) => self.library.on_key(key),
-            (None, View::Download) => self.downloads.on_key(key, &self.store),
-            (None, View::Logs) => self.logs.on_key(key),
+            (None, Pane::Queue) => self.queue_view.on_key(key, &self.store.queue),
+            (None, Pane::Lyrics) => Action::Ignored,
+            (None, Pane::Library) => self.library.on_key(key),
+            (None, Pane::Jobs) => self.downloads.on_key(key, &self.store),
+            (None, Pane::Logs) => self.logs.on_key(key),
         };
         let action = match action {
             Action::Ignored if modal.is_none() && self.view == View::NowPlaying => {
@@ -488,12 +538,12 @@ impl App {
             Action::Ignored => self.global_key(key),
             Action::Redraw => true,
             Action::Fetch => {
-                match (modal, self.view) {
+                match (modal, self.pane()) {
                     (Some(Modal::Song), _) => self.fetch_song(),
                     (Some(Modal::Search), _) => self.find(),
-                    (None, View::Library) => self.fetch_library(),
+                    (None, Pane::Library) => self.fetch_library(),
                     (Some(Modal::Finder), _)
-                    | (None, View::NowPlaying | View::Download | View::Logs) => {}
+                    | (None, Pane::Queue | Pane::Lyrics | Pane::Jobs | Pane::Logs) => {}
                 }
                 true
             }
@@ -621,6 +671,49 @@ impl App {
         self.search.open();
     }
 
+    /// The panes of the current view, in `Tab` order (the lyrics pane only while shown).
+    pub fn panes(&self) -> &'static [Pane] {
+        match self.view {
+            View::NowPlaying if self.lyrics_shown() => &[Pane::Lyrics, Pane::Queue],
+            View::NowPlaying => &[Pane::Queue],
+            View::Library => &[Pane::Library],
+            View::Download => &[Pane::Jobs],
+            View::Logs => &[Pane::Logs],
+        }
+    }
+
+    /// Whether Now playing shows the lyrics pane: timed lyrics, the full layout (from the
+    /// last draw), no visualizer.
+    pub fn lyrics_shown(&self) -> bool {
+        self.store.lyrics.is_some()
+            && !self.visualizer
+            && !views::now_playing::compact(self.main_area.get())
+    }
+
+    /// The focused pane of the current view: the one focused last, or the view's default
+    /// when that one isn't shown now.
+    pub fn pane(&self) -> Pane {
+        let p = self.focus[self.view.index()];
+        if self.panes().contains(&p) {
+            p
+        } else {
+            self.view.default_pane()
+        }
+    }
+
+    /// Whether `pane` draws as focused: it has the focus and no popup is open.
+    pub fn focused(&self, pane: Pane) -> bool {
+        self.modals.is_empty() && self.pane() == pane
+    }
+
+    /// `Tab` / `S-Tab`: the next / previous pane of the view, wrapping.
+    fn cycle_focus(&mut self, step: isize) {
+        let panes = self.panes();
+        let i = panes.iter().position(|p| *p == self.pane()).unwrap_or(0);
+        let next = (i as isize + step).rem_euclid(panes.len() as isize) as usize;
+        self.focus[self.view.index()] = panes[next];
+    }
+
     /// Switches the view behind the modals; they close.
     fn switch_view(&mut self, view: View) {
         self.modals.clear();
@@ -667,7 +760,7 @@ impl App {
                 Some(Modal::Song) => "Song",
                 Some(Modal::Search) => "Search",
                 Some(Modal::Finder) => "Finder",
-                None => self.view.title(),
+                None => self.pane().section(),
             }
         }
     }
@@ -675,14 +768,12 @@ impl App {
     /// A text prompt (of the top modal, else the view) is open: keys must not fall
     /// through to the global keymap.
     fn has_focus(&self) -> bool {
-        match (self.modals.last(), self.view) {
+        match (self.modals.last(), self.pane()) {
             (Some(Modal::Song), _) => self.song.has_focus(),
             (Some(Modal::Search), _) => self.search.has_focus(),
+            (None, Pane::Library) => self.library.has_focus(),
             // The finder takes every key itself, so nothing falls through anyway.
-            (Some(Modal::Finder), _) | (None, View::NowPlaying | View::Download | View::Logs) => {
-                false
-            }
-            (None, View::Library) => self.library.has_focus(),
+            (Some(Modal::Finder), _) | (None, _) => false,
         }
     }
 
@@ -873,14 +964,15 @@ impl App {
             KeyCode::Char('p') => self.press(Button::Prev, Method::Prev {}),
             KeyCode::Char('s') => self.press(Button::Stop, Method::Stop {}),
             KeyCode::Char('L') => self.press(Button::Loop, Method::Loop { enabled: None }),
-            KeyCode::Char('C') => self.command(Method::QueueClear {}),
             KeyCode::Char('+' | '=') => self.change_volume(VOLUME_STEP as i16),
             KeyCode::Char('-') => self.change_volume(-(VOLUME_STEP as i16)),
             KeyCode::Right => self.seek_by(SEEK_STEP_MS as i64),
             KeyCode::Left => self.seek_by(-(SEEK_STEP_MS as i64)),
             KeyCode::Char('/') => self.open_search(),
-            KeyCode::Tab => self.switch_view(self.view.next()),
-            KeyCode::BackTab => self.switch_view(self.view.prev()),
+            // Popups hold the focus while open (F1).
+            KeyCode::Tab | KeyCode::BackTab if !self.modals.is_empty() => return false,
+            KeyCode::Tab => self.cycle_focus(1),
+            KeyCode::BackTab => self.cycle_focus(-1),
             _ => return false,
         }
         true
@@ -1340,8 +1432,8 @@ mod tests {
     #[tokio::test]
     async fn hint_context_follows_view_and_prompts() {
         let (mut app, _rx) = owning_app();
-        assert_eq!(app.hint_context(), "Now playing");
-        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.hint_context(), "Queue");
+        app.on_key(alt(KeyCode::Char('2')));
         assert_eq!(app.hint_context(), "Library");
         app.library.open_filter();
         assert_eq!(app.hint_context(), "Prompts");
@@ -1569,7 +1661,7 @@ mod tests {
         assert_eq!(app.view, View::NowPlaying);
 
         // Library: the selected row.
-        app.on_key(key(KeyCode::Tab));
+        app.on_key(alt(KeyCode::Char('2')));
         app.library.set_page(yamp_proto::SongPage {
             songs: vec![song(5)],
             total: 1,
@@ -1580,7 +1672,7 @@ mod tests {
         assert_eq!((app.modals.len(), app.view), (0, View::Library));
 
         // Download: a job finished while connected.
-        app.on_key(key(KeyCode::Tab));
+        app.on_key(alt(KeyCode::Right));
         assert_eq!(app.view, View::Download);
         let job = yamp_proto::DownloadJob {
             id: 1,
@@ -1606,7 +1698,7 @@ mod tests {
         assert_eq!((app.modals.len(), app.song.id), (1, Some(9)));
         assert_eq!(app.hint_context(), "Song");
         // Switching views closes the modal.
-        app.on_key(key(KeyCode::Tab));
+        app.on_key(alt(KeyCode::Right));
         assert_eq!((app.modals.len(), app.view), (0, View::Logs));
     }
 
@@ -2496,6 +2588,71 @@ mod tests {
         assert_ne!(buf[(x, ty as u16)].fg, ratatui::style::Color::Yellow);
         let inner_h = rows.len() - 1 - y - 1 - 1;
         assert_eq!(ty, y + 1 + inner_h / 2);
+    }
+
+    #[tokio::test]
+    async fn focus_cycles_panes_routes_keys_and_follows_clicks() {
+        use ratatui::style::{Color, Modifier};
+        let (mut app, _rx) = lyrics_app();
+        app.store.queue.songs = vec![song(1), song(2)];
+        app.queue_view.sync(&app.store.queue);
+        // Before a draw the layout is unknown (compact): only the queue.
+        assert_eq!(app.panes(), [Pane::Queue]);
+        let buf = render(&app, 90, 30);
+        assert_eq!(app.panes(), [Pane::Lyrics, Pane::Queue]);
+        assert_eq!((app.pane(), app.hint_context()), (Pane::Queue, "Queue"));
+        // The focused pane's border is bold cyan, the other one dim.
+        let r = rows(&buf);
+        let (qy, ql) = row_with(&r, "Queue (2)").unwrap();
+        let qx = col(ql, "Queue (2)") - 2;
+        assert_eq!(buf[(qx, qy as u16)].fg, Color::Cyan);
+        assert!(buf[(qx, qy as u16)].modifier.contains(Modifier::BOLD));
+        assert!(buf[(0, qy as u16)].modifier.contains(Modifier::DIM));
+
+        // Tab / S-Tab cycle the panes (not the views), wrapping.
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!((app.view, app.pane()), (View::NowPlaying, Pane::Lyrics));
+        assert_eq!(app.hint_context(), "Now playing");
+        // Queue keys don't reach the queue now: `C` does nothing, `↓` doesn't move.
+        let logged = app.logs.texts().len();
+        app.on_key(key(KeyCode::Char('C')));
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.logs.texts().len(), logged);
+        assert_eq!(app.queue_view.cursor, Some(0));
+        app.on_key(key(KeyCode::BackTab));
+        assert_eq!(app.pane(), Pane::Queue);
+        app.on_key(key(KeyCode::Char('C')));
+        assert_eq!(app.logs.texts().last(), Some(&"queue: cleared"));
+
+        // Focus is remembered per view; the lyrics pane gone, the default (queue) takes it.
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(alt(KeyCode::Char('2')));
+        assert_eq!(app.pane(), Pane::Library);
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.pane(), Pane::Library, "one pane: stays");
+        app.on_key(alt(KeyCode::Char('1')));
+        assert_eq!(app.pane(), Pane::Lyrics);
+        app.store.lyrics = None;
+        assert_eq!(app.pane(), Pane::Queue);
+        let lyrics = lyrics_app().0.store.lyrics;
+        app.store.lyrics = lyrics;
+        assert_eq!(app.pane(), Pane::Lyrics, "back when shown again");
+
+        // A popup holds the focus: Tab does nothing, no pane draws focused.
+        app.open_song(1);
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!((app.pane(), app.modals.len()), (Pane::Lyrics, 1));
+        assert!(!app.focused(Pane::Lyrics));
+        app.modals.clear();
+
+        // A click in a pane focuses it (and still acts on the row under it).
+        let r = rows(&render(&app, 90, 30));
+        let (y, l) = row_with(&r, "song 2").unwrap();
+        assert!(app.on_term(click(col(l, "song 2"), y as u16)));
+        assert_eq!((app.pane(), app.queue_view.cursor), (Pane::Queue, Some(1)));
+        let (ly, ll) = row_with(&r, "three").unwrap();
+        assert!(app.on_term(click(col(ll, "three"), ly as u16)));
+        assert_eq!(app.pane(), Pane::Lyrics);
     }
 
     #[tokio::test]

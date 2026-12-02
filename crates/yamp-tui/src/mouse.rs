@@ -8,7 +8,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use yamp_proto::{Method, PlaybackState, Status};
 
-use crate::app::View;
+use crate::app::{Pane, View};
 use crate::views::now_playing::Button;
 
 /// What a clickable area is.
@@ -22,6 +22,9 @@ pub enum Hit {
     VolumeStep(i16),
     /// The progress bar; the knob is at 0 on the first cell, at the end on the last.
     Progress,
+    /// A whole pane: a click inside it focuses it (F1). Not an action of its own: list rows
+    /// and buttons in it still get the click.
+    Pane(Pane),
     /// A section button of the nav pane.
     Nav(View),
     /// `◂` (negative) / `▸` (positive) on the visualizer border: spectrum rate step.
@@ -71,14 +74,28 @@ impl Hits {
         }
     }
 
-    /// The topmost area of `layer` at (`x`, `y`) (the last one drawn wins).
+    /// The topmost area of `layer` at (`x`, `y`) (the last one drawn wins), panes aside.
     fn at(&self, layer: usize, x: u16, y: u16) -> Option<(Rect, Hit)> {
         self.areas
             .borrow()
             .iter()
             .rev()
-            .find(|(r, _, l)| *l == layer && r.contains(Position::new(x, y)))
+            .find(|(r, h, l)| {
+                *l == layer && !matches!(h, Hit::Pane(_)) && r.contains(Position::new(x, y))
+            })
             .map(|&(r, h, _)| (r, h))
+    }
+
+    /// The pane of `layer` at (`x`, `y`), if any.
+    pub fn pane_at(&self, layer: usize, x: u16, y: u16) -> Option<Pane> {
+        self.areas
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|&(r, h, l)| match h {
+                Hit::Pane(p) if l == layer && r.contains(Position::new(x, y)) => Some(p),
+                _ => None,
+            })
     }
 }
 
@@ -174,6 +191,7 @@ fn click(area: Rect, hit: Hit, status: Option<&Status>, x: u16, y: u16) -> Optio
             ))
         }
         Hit::Nav(v) => Some(MouseAction::Switch(v)),
+        Hit::Pane(_) => None,
         Hit::SpectrumRate(d) => Some(MouseAction::SpectrumRate(d.signum())),
         Hit::List { list, first } => {
             Some(MouseAction::Click(list, first + usize::from(y - area.y)))

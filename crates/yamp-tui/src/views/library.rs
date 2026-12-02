@@ -11,6 +11,7 @@ use yamp_proto::{EnqueuePosition, Method, Song, SongPage, SongSort};
 
 use super::input::{Prompt, PromptKey};
 use super::{Action, fmt_ago, fmt_ms, now_secs, table_rows};
+use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 
 pub const PAGE_SIZE: u32 = 100;
@@ -237,7 +238,8 @@ impl Library {
         Action::Redraw
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
+        hits.push(area, Hit::Pane(Pane::Library));
         let [filters, list, footer] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Min(0),
@@ -245,7 +247,7 @@ impl Library {
         ])
         .areas(area);
         self.draw_filters(f, filters);
-        self.draw_list(f, list, hits);
+        self.draw_list(f, list, hits, focused);
         match &self.prompt {
             Some(p) => p.draw(f, footer),
             None => f.render_widget(
@@ -292,8 +294,8 @@ impl Library {
         f.render_widget(Line::from(spans), area);
     }
 
-    fn draw_list(&self, f: &mut Frame, area: Rect, hits: &Hits) {
-        let block = super::block().title(" Library ");
+    fn draw_list(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
+        let block = super::pane_block(" Library ", focused);
         if self.page.songs.is_empty() {
             let msg = if self.loading { "" } else { " no songs match" };
             f.render_widget(Paragraph::new(msg).dim().block(block), area);

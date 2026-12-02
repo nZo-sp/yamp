@@ -10,6 +10,7 @@ use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState};
 use yamp_proto::{DownloadJob, DownloadState, EnqueuePosition, Method, SongId};
 
 use super::{Action, fmt_ms, table_rows};
+use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::state::Store;
 
@@ -75,18 +76,19 @@ impl Downloads {
         store.downloaded_songs.get(&job.id).copied()
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect, store: &Store, hits: &Hits) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, store: &Store, hits: &Hits, focused: bool) {
+        hits.push(area, Hit::Pane(Pane::Jobs));
         let [list, footer] =
             Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
-        self.draw_jobs(f, list, store, hits);
+        self.draw_jobs(f, list, store, hits, focused);
         f.render_widget(
             Line::from(" ⏎ play now · a add · A add next · i details · / search to download").dim(),
             footer,
         );
     }
 
-    fn draw_jobs(&self, f: &mut Frame, area: Rect, store: &Store, hits: &Hits) {
-        let block = super::block().title(" Downloads ");
+    fn draw_jobs(&self, f: &mut Frame, area: Rect, store: &Store, hits: &Hits, focused: bool) {
+        let block = super::pane_block(" Downloads ", focused);
         if store.downloads.is_empty() {
             f.render_widget(
                 Paragraph::new(" no downloads (press / to search)")
