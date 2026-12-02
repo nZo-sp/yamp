@@ -7,6 +7,7 @@ mod fuzzy;
 mod lrc;
 mod mouse;
 mod notice;
+mod settings;
 mod state;
 mod views;
 
@@ -31,9 +32,9 @@ pub fn run(addr: &str, owned_pid: Option<u32>) -> anyhow::Result<()> {
             restore(info);
         }));
         set_mouse_capture(true);
-        let res = app::App::new(client, owned_pid)
-            .run(&mut terminal, rx)
-            .await;
+        let mut app = app::App::new(client, owned_pid);
+        app.load_settings(settings::path_from_env());
+        let res = app.run(&mut terminal, rx).await;
         set_mouse_capture(false);
         ratatui::restore();
         res

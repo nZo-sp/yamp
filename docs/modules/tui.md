@@ -23,6 +23,12 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror) and `Conn`.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (nav order: Now playing,
   Library, Download, Logs), `Pane` (focusable parts of a view), `Modal` (popups over the view), `Tag` (what a reply is for).
+- `crates/yamp-tui/src/settings.rs`: `TuiSettings` (S6: `spectrum_fps`, one of
+  `FPS_CHOICES` 10/20/30, default 10), TOML at `path_from_env()` =
+  `$XDG_CONFIG_HOME/yamp/tui.toml` (else `~/.config/…`). `load` → defaults when missing
+  (no warning) or unreadable/invalid/out of range (with a warning); `save` creates the
+  folder. `lib::run` calls `App::load_settings` (a warning → error toast); nothing is
+  written until a setting changes (`App::save_settings`, errors → toast).
 - `crates/yamp-tui/src/notice.rs`: `Notice { text, level: Info | Error, until }`, the
   toast; info expires after `INFO_TTL` (3 s), errors after `ERROR_TTL` (5 s).
 - `crates/yamp-tui/src/lrc.rs`: `Lrc::parse(text)` (L10: `[mm:ss(.f{1,3})]` stamps, several per
@@ -115,7 +121,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   rises at once and falls at most 425/`fps` per frame; `levels(now)` is all 0 once no
   frame came for `SPECTRUM_STALE` (300 ms), and the next frame then starts from 0.
   `App::sync_spectrum` runs after every draw: the wanted rate (`wanted_spectrum_fps`) is
-  `App.spectrum_fps` (`SPECTRUM_FPS`, 10) while Now playing is the view and
+  `App.settings.spectrum_fps` (default 10) while Now playing is the view and
   `App.main_area` (set by the last draw) gives the full layout, else 0; it sends
   `spectrum.subscribe` (`Tag::Spectrum`) when that differs from what this connection last
   got (a new connection counts as 0). An `unknown_method` reply sets

@@ -14,6 +14,7 @@ use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
 use crate::mouse::{self, Clicks, Hits, ListId, MouseAction};
 use crate::notice::{Level, Notice};
+use crate::settings::TuiSettings;
 use crate::state::{Conn, CurrentLyrics, LyricsBody, Store};
 use crate::views::download::Downloads;
 use crate::views::library::Library;
@@ -110,8 +111,6 @@ pub enum ListOp {
 
 const VOLUME_STEP: u8 = 5;
 const SEEK_STEP_MS: u64 = 5_000;
-/// The spectrum rate of the player box's equalizer.
-pub const SPECTRUM_FPS: u32 = 10;
 /// How long to wait for the `daemon.shutdown` reply before quitting anyway.
 const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -240,8 +239,11 @@ pub struct App {
     /// The main area (between nav pane and key bar) of the last frame; decides whether
     /// Now playing has the full layout, so whether to subscribe to the spectrum.
     pub main_area: std::cell::Cell<ratatui::layout::Rect>,
-    /// The spectrum rate to subscribe to while the equalizer is shown.
-    pub spectrum_fps: u32,
+    /// TUI preferences (`tui.toml`, spec 011 S6); `spectrum_fps` is the rate to subscribe
+    /// to while the equalizer is shown.
+    pub settings: TuiSettings,
+    /// Where `settings` are saved; `None` (tests, no `HOME`) = not saved.
+    settings_path: Option<std::path::PathBuf>,
     /// The last `spectrum.subscribe` sent: (fps, connect count).
     spectrum_sent: Option<(u32, u64)>,
     /// First shown line of plain lyrics in the lyrics pane (reset when lyrics arrive).
@@ -280,7 +282,8 @@ impl App {
             hits: Hits::default(),
             clicks: Clicks::default(),
             main_area: std::cell::Cell::default(),
-            spectrum_fps: SPECTRUM_FPS,
+            settings: TuiSettings::default(),
+            settings_path: None,
             spectrum_sent: None,
             lyrics_scroll: 0,
             lyrics_rows: std::cell::Cell::new(0),
@@ -842,7 +845,7 @@ impl App {
         let shown =
             self.view == View::NowPlaying && !views::now_playing::compact(self.main_area.get());
         if shown && !self.store.spectrum.unsupported {
-            self.spectrum_fps
+            self.settings.spectrum_fps
         } else {
             0
         }
@@ -1000,6 +1003,29 @@ impl App {
         self.command(Method::Seek {
             position_ms: target,
         });
+    }
+
+    /// Loads the settings from `path` (defaults when missing; an unusable file is
+    /// reported as an error toast) and saves them there on change.
+    pub fn load_settings(&mut self, path: Option<std::path::PathBuf>) {
+        if let Some(p) = &path {
+            let (settings, warning) = TuiSettings::load(p);
+            self.settings = settings;
+            if let Some(w) = warning {
+                self.error(w);
+            }
+        }
+        self.settings_path = path;
+    }
+
+    /// Writes the settings to their file (an error goes to the toast).
+    pub fn save_settings(&mut self) {
+        let Some(path) = &self.settings_path else {
+            return;
+        };
+        if let Err(e) = self.settings.save(path) {
+            self.error(format!("{}: {e:#}", path.display()));
+        }
     }
 
     /// Shows `text` as a toast (replacing the current one) and logs it.
@@ -2769,6 +2795,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn settings_load_and_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("yamp/tui.toml");
+        let (mut app, _rx) = owning_app();
+        app.load_settings(Some(path.clone()));
+        assert_eq!(app.settings, TuiSettings::default());
+        assert!(app.notice.is_none(), "a missing file is not an error");
+        assert!(!path.exists(), "nothing written until a change");
+
+        app.settings.spectrum_fps = 20;
+        app.save_settings();
+        let (mut app, _rx) = owning_app();
+        app.load_settings(Some(path.clone()));
+        assert_eq!(app.settings.spectrum_fps, 20);
+
+        std::fs::write(&path, "spectrum_fps = 7").unwrap();
+        let (mut app, _rx) = owning_app();
+        app.load_settings(Some(path));
+        assert_eq!(app.settings.spectrum_fps, 10);
+        assert_eq!(app.notice.as_ref().map(|n| n.level), Some(Level::Error));
+    }
+
+    #[tokio::test]
     async fn spectrum_subscription_follows_view_layout_and_connection() {
         use ratatui::layout::Rect;
         let (mut app, _rx) = owning_app();
@@ -2782,7 +2831,7 @@ mod tests {
         assert_eq!(app.wanted_spectrum_fps(), 10);
         app.sync_spectrum();
         assert_eq!(app.spectrum_sent, Some((10, 1)));
-        app.spectrum_fps = 30;
+        app.settings.spectrum_fps = 30;
         app.sync_spectrum();
         assert_eq!(app.spectrum_sent, Some((30, 1)));
         assert_eq!(app.store.spectrum.fps, 30, "the fall follows the rate");
