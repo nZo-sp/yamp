@@ -569,7 +569,10 @@ impl App {
             (None, Pane::Search) => self.search.on_key(key),
             (None, Pane::Jobs) => self.downloads.on_key(key, &self.store),
             (None, Pane::Logs) => self.logs.on_key(key),
-            (None, Pane::Settings) => self.settings_view.on_key(key, &mut self.settings),
+            (None, Pane::Settings) => {
+                let daemon = settings_rows(&self.store.conn, self.daemon_settings.as_ref());
+                self.settings_view.on_key(key, &mut self.settings, daemon)
+            }
         };
         match action {
             Action::Ignored if self.has_focus() => false,
@@ -1387,6 +1390,19 @@ impl App {
 }
 
 /// The toast text for a `library.fetch_lyrics` reply (L11).
+/// What the Settings view's daemon rows show (spec 013 D4).
+pub fn settings_rows<'a>(
+    conn: &Conn,
+    settings: Option<&'a yamp_proto::Settings>,
+) -> crate::views::settings::Daemon<'a> {
+    use crate::views::settings::Daemon;
+    match (conn, settings) {
+        (Conn::Connected, Some(s)) => Daemon::Loaded(s),
+        (Conn::Connected, None) => Daemon::Waiting,
+        _ => Daemon::Disconnected,
+    }
+}
+
 fn fetch_message(r: &yamp_proto::LyricsFetch) -> &'static str {
     use yamp_proto::{FetchResult, LyricsFormat};
     match r.result {
@@ -2992,22 +3008,37 @@ mod tests {
         assert_eq!((app.view, app.pane()), (View::Settings, Pane::Settings));
         assert_eq!(app.hint_context(), "Settings");
 
-        let r = rows(&render(&app, 100, 12));
+        let r = rows(&render(&app, 100, 14));
         assert!(r[1].contains("Settings"), "{}", r[1]);
+        assert!(row_with(&r, "Daemon").is_some_and(|(_, l)| l.contains("config.toml")));
+        assert!(row_with(&r, "Library folder").is_some());
         let row = r.iter().find(|l| l.contains("Spectrum fps")).unwrap();
         assert!(row.contains("[10]"), "{row}");
 
         // → changes the value (not a seek) and writes the file.
+        app.on_key(key(KeyCode::Char('G')));
         app.on_key(key(KeyCode::Right));
         assert_eq!(app.settings.spectrum_fps, 20);
         assert_eq!(TuiSettings::load(&path).0.spectrum_fps, 20);
-        let r = rows(&render(&app, 100, 12));
+        let r = rows(&render(&app, 100, 14));
         assert!(r.iter().any(|l| l.contains("[20]")));
 
         // A double-click on the row = Enter: next value.
-        assert!(app.on_list(ListId::Settings, ListOp::Activate(0)));
+        assert!(app.on_list(ListId::Settings, ListOp::Activate(6)));
         assert_eq!(app.settings.spectrum_fps, 30);
         assert_eq!(TuiSettings::load(&path).0.spectrum_fps, 30);
+        // A heading row can't be clicked.
+        assert!(!app.on_list(ListId::Settings, ListOp::Select(0)));
+
+        // Daemon rows show the fetched values.
+        app.store.conn = Conn::Connected;
+        app.daemon_settings = Some(daemon_settings(true));
+        let r = rows(&render(&app, 100, 14));
+        let row = |s| row_with(&r, s).unwrap().1.clone();
+        assert!(row("Library folder").contains("/music"));
+        assert!(row("Downloads folder").contains("downloads"));
+        assert!(row("Auto lyrics").contains("[on]"));
+        assert!(row("Address").contains("127.0.0.1:7700"));
     }
 
     #[tokio::test]

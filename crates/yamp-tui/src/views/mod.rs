@@ -57,8 +57,6 @@ pub enum Action {
     /// A TUI setting changed: save the settings file.
     SettingsChanged,
     /// Send this `settings.set` patch to the daemon; the reply replaces the shown values.
-    // Built by the Settings view from plan 019 task 2 on.
-    #[cfg_attr(not(test), allow(dead_code))]
     DaemonSetting(Method),
 }
 
@@ -83,7 +81,10 @@ pub fn draw(f: &mut Frame, app: &App) {
             View::Settings => app.settings_view.draw(
                 f,
                 main,
-                &app.settings,
+                (
+                    &app.settings,
+                    crate::app::settings_rows(&app.store.conn, app.daemon_settings.as_ref()),
+                ),
                 &app.hits,
                 app.focused(Pane::Settings),
             ),
