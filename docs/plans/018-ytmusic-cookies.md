@@ -1,7 +1,7 @@
 ---
 status: draft
 spec: docs/specs/012-ytmusic-cookies.md
-depends_on: [docs/plans/archive/003-provider-ytdlp.md, docs/plans/archive/017-tui-download-settings.md, docs/plans/019-tui-daemon-settings.md]
+depends_on: [docs/plans/archive/003-provider-ytdlp.md, docs/plans/archive/017-tui-download-settings.md, docs/plans/archive/019-tui-daemon-settings.md]
 ---
 # Plan 018: YouTube Music provider + browser cookies
 

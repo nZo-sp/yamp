@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/013-tui-daemon-settings.md
 depends_on: [docs/plans/archive/017-tui-download-settings.md]
 ---
@@ -29,3 +29,15 @@ library confirm), read-only `Address`. No daemon or proto change.
 - [x] 4. [S] Real run (daemon + TUI: toggle lyrics, change downloads folder, bad library path → toast, good one → rescan). Update `docs/modules/tui.md`, AGENTS index + current state, plan 018 (`depends_on` this plan; task 6 reuses the fetch/set plumbing).
 
 ## Review notes
+Diff reviewed against spec 013 (D1–D9): all covered; no daemon or proto change.
+Beyond the plan: `Prompt` gained a text cursor (D6 needs `←`/`→`), so every prompt
+(library tags/play, song `add tag`, metadata form) now edits in place.
+
+Known limits:
+- Values changed by another client stay stale until the next connect (no settings event).
+- `Connecting` shows `—` like disconnected; only a connected TUI shows `…` while waiting.
+- A path edit left open across a disconnect still sends on `Enter`; the `unavailable`
+  error comes back as a toast.
+- An open edit survives switching sections and comes back as it was.
+- Real run done with a pty driver (no screen capture): toggle, downloads folder, bad and
+  good library folder (rescan logged), toasts, quit prompt.
