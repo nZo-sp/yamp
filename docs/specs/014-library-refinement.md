@@ -7,8 +7,6 @@ into the filter row with a small syntax, drop `t`/`x`/`P`, and add a Midnight Co
 style multi-selection to the Library and Queue panes so play/enqueue/remove work on many
 entries at once. Queue keys get tidied up at the same time.
 
-Source: `docs/intent/library-refinement.md`.
-
 ## Decisions
 
 | # | Decision | Why |
