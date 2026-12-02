@@ -130,7 +130,8 @@ pub const KEYMAP: &[Section] = &[
     (
         "Download",
         &[
-            ("↑↓  g G", "move", None),
+            ("↑↓  g G  PgUp PgDn", "move", None),
+            ("/", "filter the jobs (provider, state, title)", None),
             (
                 "⏎  a  A",
                 "finished: play now / add at end / next",

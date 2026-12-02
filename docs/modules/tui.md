@@ -32,7 +32,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/editor.rs`: `edit(text, ext)` runs `$VISUAL`/`$EDITOR` (default
   `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
-  `Action` (what a view asks the app to do), nav pane (`draw_nav`), key bar, toast, quit dialog, `fmt_ms`;
+  `Action` (what a view asks the app to do), nav pane (`draw_nav`), key bar, toast, quit dialog, `fmt_ms`,
+  `fit` (longest prefix within a cell width, for table cells);
   `queue.rs`: `QueuePane` (the queue pane, any section: a `ListPane` over `title — artist`
   lines, playing entry `▶` + green; `sync`, `cursor` = entry index, `on_key`) and `draw`;
   `now_playing.rs`: the player box above the queue pane. Full layout (11 rows): display window
@@ -73,8 +74,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `meta_form.rs`: `MetaForm` (title/artist/album/year/genre fields; submit → the
   `library.update_song` with only the changed, trimmed fields, `""`/year `0` clears;
   empty title and years outside 1-9999 are rejected locally);
-  `download.rs`: `Downloads` (the job list: provider, state, progress or path; `on_key(key,
-  &Store)` → `Action`);
+  `download.rs`: `Downloads` (the jobs pane: a `ListPane` over `provider state title`
+  lines, newest first, columns provider, state, title, progress or path; `sync(&Store)`
+  after every jobs change keeps the cursor on its job; `on_key(key, &Store)` → `Action`);
   `search.rs`: `Search` (the search modal: query field, provider choice, library and
   remote hits, in-library markers; `on_key` → `Action`);
   `list_pane.rs`: `ListPane` (spec 011 L1/L2), the list component: the owner gives one
@@ -185,7 +187,7 @@ first item or `/` go to the filter row. Editing the query puts the cursor on the
 match. The filter row shows ` / filter` (dim) or the query, and `shown/total` while
 filtered; the cursor row is reversed. `App::filter_row_focused` makes the key bar show the
 `Filter` section. `draw_with` adds an `info` text (dim, right of the filter row) and a
-`header` row above the items. Users: Logs, Queue, Library. No list uses `j`/`k` (F3).
+`header` row above the items. Users: Logs, Queue, Library, Download jobs. No list uses `j`/`k` (F3).
 
 ## Logs
 `App.logs` records, in memory only: every notice (`notify` logs it), connect and the first
@@ -260,7 +262,7 @@ recent → most played, `x` clear the filter row, tags and never-played (not the
 reload only if tags or never-played were set), `P` play tags (replaces the queue), `R`
 rescan.
 
-Download (jobs, newest first): `↑↓`, `g`/`G`; on a job finished while connected:
+Download (jobs, newest first; list pane keys, then): on a job finished while connected:
 `Enter` enqueue now, `a` end, `A` next, `i` song modal.
 
 Search modal: `/` edit the query, `o` next provider (searches again), `↑↓`/`g`/`G`

@@ -110,7 +110,7 @@ filter row: title, artist, album and `#tags`, fzf syntax `^` `$` `'` `!`; `t` ta
 play now / add at the end / add next; `Plays` and `Last` columns; a one-line player on
 top with clickable transport symbols, and the queue pane beside the library, or under it
 below 100 columns),
-**Download** (jobs with live progress), **Logs** (what happened in this session, UTC
+**Download** (jobs with live progress, filterable by provider, state or title), **Logs** (what happened in this session, UTC
 times). A list pane has a filter row on top (`/`, or `↑` from the first item): typing there
 filters the list instantly (fzf-like), `↓`/`Enter` go back to the items, `Esc` clears it. Two popups open over any section, dimming everything behind them:
 - **Search** (`Ctrl-F`): one query, searched in the library and with the download provider

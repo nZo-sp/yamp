@@ -26,7 +26,7 @@ of R1.
 - [x] 4. [M] Library view layout: one-line mini player (clickable transport) on top, library + queue panes side by side, stacked under 100 columns (S2) + tests.
 - [x] 5. [M] Now playing: lyrics pane always shown in the full layout (timed roll, plain static + scroll when focused, `no lyrics`), hidden in compact; remove the big visualizer `v`/`r` (S1) + tests.
 - [x] 6. [S] Download jobs on `ListPane` (filter row) + test.
-- [ ] 7. [S] Help overlay, module doc, README.
+- [x] 7. [S] Help overlay, module doc, README.
 
 ## Review notes
 - Task 1: `/` is the list panes' filter key (L2), so the search popup moved to `Ctrl-F`
