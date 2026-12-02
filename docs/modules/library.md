@@ -75,7 +75,8 @@ the canonical form. SQL: one `EXISTS (... tag IN (...))` per clause.
 
 ## Scanner
 `scan(lib, root)` walks `root` (follows symlinks) for `AUDIO_EXTENSIONS`
-(`mp3 flac ogg wav m4a aac`, case-insensitive) and reconciles in one `IMMEDIATE`
+(`mp3 flac ogg wav m4a aac`, case-insensitive), skipping yt-dlp work files of a download
+in progress (`NAME [id].temp.EXT`, `NAME [id].fNNN.EXT`), and reconciles in one `IMMEDIATE`
 transaction (a deferred one fails at once if another connection writes during the scan):
 1. Known path, not missing, same size + mtime → unchanged (no hashing, no tag read).
    Otherwise → re-read and `update_song` (counted `updated`; also restores a missing song).

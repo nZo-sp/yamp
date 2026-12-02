@@ -204,7 +204,10 @@ fn walk(root: &Path, errors: &mut Vec<(String, String)>) -> (Vec<(String, Stat)>
                 continue;
             }
         };
-        if !entry.file_type().is_file() || !is_audio(entry.path()) {
+        if !entry.file_type().is_file()
+            || !is_audio(entry.path())
+            || is_ytdlp_work_file(&entry.file_name().to_string_lossy())
+        {
             continue;
         }
         let Some(rel) = rel_path(root, entry.path()) else {
@@ -245,6 +248,23 @@ pub(crate) fn file_token(rel: &str) -> Option<&str> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     ok.then_some(token)
+}
+
+/// A yt-dlp work file of a download in progress: `NAME [id].temp.EXT` (post-processing)
+/// or `NAME [id].fNNN.EXT` (one format before a merge). yt-dlp renames or deletes it when
+/// done, so a scan that ran meanwhile would keep a `missing` row for it.
+fn is_ytdlp_work_file(name: &str) -> bool {
+    let Some((base, suffix)) = name
+        .rsplit_once('.')
+        .and_then(|(stem, _)| stem.rsplit_once('.'))
+    else {
+        return false;
+    };
+    let work = suffix == "temp"
+        || suffix
+            .strip_prefix('f')
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    work && file_token(&format!("{base}.x")).is_some()
 }
 
 fn is_audio(p: &Path) -> bool {
@@ -463,6 +483,29 @@ pub(crate) mod tests {
         assert_eq!(file_token("x [has space1].mp3"), None);
         assert_eq!(file_token("x [abcdefg] tail.mp3"), None);
         assert_eq!(file_token("[abcdefg]"), None, "no extension");
+    }
+
+    #[test]
+    fn ytdlp_work_files() {
+        assert!(is_ytdlp_work_file("A - B [dQw4w9WgXcQ].temp.m4a"));
+        assert!(is_ytdlp_work_file("A - B [dQw4w9WgXcQ].f140.m4a"));
+        assert!(!is_ytdlp_work_file("A - B [dQw4w9WgXcQ].m4a"));
+        assert!(!is_ytdlp_work_file("A - B.temp.m4a"), "no [id]");
+        assert!(!is_ytdlp_work_file("A - B [dQw4w9WgXcQ].f.m4a"));
+        assert!(!is_ytdlp_work_file("A - B [dQw4w9WgXcQ].final.m4a"));
+        assert!(!is_ytdlp_work_file("temp.m4a"));
+    }
+
+    #[test]
+    fn skips_ytdlp_work_files() {
+        let (dir, mut lib) = setup();
+        wav(&dir.path().join("A - B [dQw4w9WgXcQ].temp.wav"), 1, 100);
+        wav(&dir.path().join("A - B [dQw4w9WgXcQ].wav"), 2, 100);
+        let r = scan(&mut lib, dir.path()).unwrap();
+        assert_eq!(r.added, 1);
+        let songs = lib.songs().unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0].rel_path, "A - B [dQw4w9WgXcQ].wav");
     }
 
     #[test]
