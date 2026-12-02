@@ -62,7 +62,7 @@ pub const KEYMAP: &[Section] = &[
             ),
             (
                 "Ins  *",
-                "mark + down / mark all shown (again: none)",
+                "mark + down / all shown (again: none)",
                 Some("mark"),
             ),
             ("/", "filter the queue", None),
@@ -76,9 +76,10 @@ pub const KEYMAP: &[Section] = &[
             ("/", "filter: text  #tag  -#tag  #a|b", None),
             (
                 "⏎  a  A",
-                "play now / add at end / add next",
+                "play now / end / next (marked, if any)",
                 Some("play/end/next"),
             ),
+            ("Ins  *", "mark + down / all shown (again: none)", None),
             ("u", "never played only on / off", None),
             ("o", "sort: default → recent → most played", Some("sort")),
             ("i", "song details", Some("info")),

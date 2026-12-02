@@ -306,7 +306,8 @@ quit (see *Quit prompt*).
   (`stop_deadline`, a `select!` branch in `run`). A disconnect while `Asking` hides the
   prompt.
 
-Library pane (list pane keys, then): `Enter` enqueue now, `a` end, `A` next, `i` song
+Library pane (list pane keys, then): `Ins`/`*` mark songs, `Enter` enqueue now, `a` end,
+`A` next (the marked songs if any, then the marks are cleared), `i` song
 detail, `u` never played only (`played: false`), `o` sort default → recent → most played,
 `R` rescan. Tags are filtered on the filter row (`#tag`, see `tag_filter.rs`), on the
 client only: the daemon's tag expressions aren't used by the TUI.
