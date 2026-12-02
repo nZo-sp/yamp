@@ -100,8 +100,8 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: `docs/plans/020-library-refinement.md` (spec 014). Draft: `docs/plans/018-ytmusic-cookies.md` (spec 012). Parked ideas are in `docs/intent/`.
-Plans 001–017 and 019 are `done` (archived).
+Active: none. Draft: `docs/plans/018-ytmusic-cookies.md` (spec 012). Parked ideas are in `docs/intent/`.
+Plans 001–017, 019 and 020 are `done` (archived).
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -124,12 +124,12 @@ doc is deleted.
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
 | `docs/specs/013-tui-daemon-settings.md` | Daemon settings in the TUI Settings section: Daemon/TUI groups, lyrics toggle, path edit, read-only address |
 | `docs/specs/014-library-refinement.md` | Library filter row tag syntax (`#tag`, `-#tag`, `\|`), `t`/`x`/`P` removed, `Ins`/`*` selection in Library + Queue, `queue.remove {indices}`, queue `Alt+↑/↓` |
-| `docs/plans/020-library-refinement.md` | Active: tasks for spec 014 |
 | `docs/intent/audio-device.md` | Parked: audio device auto-recovery + TUI output picker; agreed points and open questions |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Parked: Windows single-exe support; Unix-only spots found, open questions |
 | `docs/intent/managed-ytdlp.md` | Parked: auto-download + self-update yt-dlp; proposed approach, open questions |
 | `docs/intent/delete-song.md` | Parked: delete a song from library + disk (API, queue, TUI confirm); proposed approach, open questions |
+| `docs/plans/archive/020-library-refinement.md` | Done: filter row tag syntax + hint, `t`/`x`/`P` removed, `ListPane` selection (`Ins`/`*`) in Library + Queue, `queue.remove {indices}`, queue `Del`/`Alt+↑/↓`; review notes list known limits |
 | `docs/plans/archive/019-tui-daemon-settings.md` | Done: daemon settings in the TUI Settings section (fetch/set plumbing, Daemon/TUI groups, lyrics toggle, path edit + library confirm, `Prompt` text cursor); review notes list known limits |
 | `docs/plans/archive/017-tui-download-settings.md` | Done: Download search pane (`ListPane` search mode), Settings section + `tui.toml`, search popup and `Ctrl-F` removed (spec 011 part 3); review notes list known limits |
 | `docs/plans/archive/016-tui-panes.md` | Done: list pane + filter row on every list, shared queue pane, Library load-all + mini player, lyrics pane, finder/visualizer/`j`/`k` removed (spec 011 part 2); review notes list known limits |

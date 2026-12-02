@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/014-library-refinement.md
 depends_on: [docs/plans/archive/016-tui-panes.md, docs/plans/archive/017-tui-download-settings.md]
 ---
@@ -46,3 +46,15 @@ queue `Del` on the selection, `Alt+↑/↓` move, removal of queue `d`/`C`/`J`/`
   hint, selection over filter changes, queue `*`+`Del`, `Alt+↑/↓` in the terminal).
 
 ## Review notes
+- All of spec 014 is in: D1–D14, `queue.remove {indices}` (`POST /queue/remove`).
+- Real run with a pty driver against a sandboxed daemon (6 tagged songs): tag hint
+  (`#ro` → `#rock #rockabilly`), `*` under `#rock` + `Ins` on another song, `a` under a
+  filter that hides some marks → all marked songs added in list order; queue `Alt+↓`/`Alt+↑`
+  (xterm `\e[1;3B`/`\e[1;3A`), refused while filtered; `Del` with hidden marks; `*` + `Del`
+  empties the queue.
+- Known limits: `Ins` is missing on some compact keyboards (accepted in the spec).
+  `Alt+↑/↓` were only checked with xterm sequences. Queue marks are cleared by every
+  `queue_changed`, also ones caused by other clients. Library marks on songs not loaded yet
+  (mid-load) are enqueued after the loaded ones, by id.
+- The Library help line is shortened to fit the two-column help at 140 columns
+  (`play now / end / next (marked, if any)`).
