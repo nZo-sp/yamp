@@ -11,7 +11,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/mouse.rs`: `Hits` (click areas of the last frame, `RefCell`,
   cleared at the start of `views::draw`, pushed by the views while drawing, each tagged
   with the popup layer it was drawn in: 0 = view, n = n-th modal), `Hit` (`Button`,
-  `Volume`, `VolumeStep`, `Progress`, `Tab`, `SpectrumRate`, `List { list: ListId, first
+  `Volume`, `VolumeStep`, `Progress`, `Nav`, `SpectrumRate`, `List { list: ListId, first
   }`), `action(hits, layer, status, ev)` → `MouseAction` (pure, tested) and `Clicks`
   (double-click detection: same row of the same list within `DOUBLE_CLICK`, 400 ms).
 - `crates/yamp-tui/src/fuzzy.rs`: `song_line` (`title — artist · album  #tag …`) and
@@ -31,14 +31,14 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/editor.rs`: `edit(text, ext)` runs `$VISUAL`/`$EDITOR` (default
   `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
-  `Action` (what a view asks the app to do), header tabs, status bar, `fmt_ms`;
+  `Action` (what a view asks the app to do), nav pane (`draw_nav`), status bar, `fmt_ms`;
   `now_playing.rs`: the player box and the queue (playing entry `▶` + green, `QueueView`
   cursor reversed; both combine on one row). Full layout (11 rows): display window
   (pulsing icon, marquee title, artist — album, `━●─` progress), right panel (2-row
   equalizer, LED volume `VOL ■■□…` with `−`/`+` under the first/last segment), and a row
   of tape-deck keys (`Button`: raised = bold border, pressed = lit face; ▶/⏸/↻ held by
   the state, any key flashes pressed for `FLASH` after use). Compact layout (6 rows,
-  one-line buttons) when the main area is under 22 rows or 62 columns. With
+  one-line buttons) when the main area is under 20 rows or 62 columns. With
   `Store.lyrics` (timed lyrics) and the full layout, the area below the box splits: lyrics
   panel left, queue right (50/50), or stacked (lyrics on top, 33 %) under 80 columns
   (`draw_lyrics`: current line yellow bold in the middle row, `♪` for a blank one, others
@@ -105,7 +105,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `SpectrumBars.unsupported` (no more subscribes); `reset()` on every connect.
 - Mouse: `TermEvent::Mouse` → `App::on_mouse` → `mouse::action` over the last frame's
   `Hits` of the top layer (`modals.len()`), so only the top popup reacts and the player
-  box and tabs don't react under a popup; ignored while the help or the quit prompt is
+  box and nav pane don't react under a popup; ignored while the help or the quit prompt is
   shown. Lists record `Hit::List` over their visible rows with `first` = the `TableState`
   offset after rendering. A list click → `App::on_list` with `ListOp::Select`, a second
   one on the same row in time → `Activate` (select, then a synthetic `Enter`; on song
@@ -202,7 +202,8 @@ the global map, unless a prompt is open (then the prompt takes every key: `Enter
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
 ±5 s, `L` loop, `s` stop, `C` clear queue, `/` search modal (from any view),
 `Ctrl-P` finder (also over popups and prompts), `Tab`/`Shift-Tab` switch view (closes
-modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
+modals), `Alt+1…4` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
+before modals and prompts, like `Ctrl-P`; closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
 
 ## Quit prompt
@@ -259,8 +260,15 @@ remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `F` fetch ly
 Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status
 bar, which also shows daemon `error` events.
 
+## Nav pane
+`draw_nav`: a 3-row rounded box at the top, title ` yamp ` coloured by `Store.conn` (green
+connected, yellow connecting, red disconnected); when not connected the right of the top
+border says `connecting…` or `disconnected · retry in Ns` (rounded up). Inside, the
+section buttons ` Now playing │ Library │ Download │ Logs ` (` ♪` while playing), the
+active one bold reversed; each button (with its padding) is a `Hit::Nav(View)`.
+
 ## Status bar
-Left: connection state, then the quit prompt or the current `Notice` (`App::info` /
+Left: the quit prompt or the current `Notice` (`App::info` /
 `App::error`; a newer one replaces the older). Errors are red and expire after 5 s through
 a `select!` branch that sleeps until `notice.until` (no timer while no error is shown);
 info stays until replaced, and a new command clears it. Right: key hints for
@@ -278,11 +286,10 @@ are dropped from the right when the message leaves too little room.
 - `ratatui::init()` installs a panic hook that restores the terminal; keep all terminal
   setup through it (and `restore()` on normal exit). Mouse capture must be off on every
   exit path (normal, editor, panic), or the shell gets mouse codes.
-- Click areas must be pushed where the thing is drawn, from the same `Rect`s; header tab
-  areas assume `Tabs`' default 1-cell padding and 1-cell divider.
+- Click areas must be pushed where the thing is drawn, from the same `Rect`s.
 - Transport symbols (`⏮ ⏹ ⏸ ⏭`) may render wide in some fonts; key faces leave room.
 - `resume_terminal` builds a new `Terminal` instead of `Terminal::clear()`: `clear()`
   queries the cursor position, which timed out after the editor and killed the app.
 - Unknown server messages are skipped, so a newer daemon doesn't break the client.
-- While disconnected the last known state stays on screen; the status bar shows the
+- While disconnected the last known state stays on screen; the nav pane shows the
   connection state.

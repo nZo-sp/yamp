@@ -27,6 +27,7 @@ pub const KEYMAP: &[Section] = &[
             ("/", "search the library and the provider", None),
             ("C-p", "find a song (fuzzy, as you type)", None),
             ("Tab  S-Tab", "switch view", None),
+            ("A-1…4  A-← A-→", "open a section / previous / next", None),
             ("?", "this help", None),
             (
                 "q  C-c",
@@ -160,7 +161,7 @@ pub const KEYMAP: &[Section] = &[
             ("click  wheel", "on VOL: set the volume / ±5", None),
             ("click − +", "volume ±5", None),
             ("click the bar", "seek there", None),
-            ("click a tab", "switch view", None),
+            ("click a section", "open it (nav pane at the top)", None),
             ("click a row", "select it (lists and popups)", None),
             ("double-click", "what ⏎ does there", None),
             ("wheel", "move / scroll 3 rows", None),

@@ -150,7 +150,7 @@ impl Button {
 const FULL_HEIGHT: u16 = 11;
 const COMPACT_HEIGHT: u16 = 6;
 /// Below this size the player box is compact (one-line buttons).
-const FULL_MIN_HEIGHT: u16 = 22;
+const FULL_MIN_HEIGHT: u16 = 20;
 const FULL_MIN_WIDTH: u16 = 62;
 /// Width of a tape-deck key (fits `space` in the bottom border).
 const KEY_WIDTH: u16 = 9;
@@ -670,8 +670,8 @@ mod tests {
 
     #[test]
     fn compact_on_short_or_narrow_areas() {
-        assert!(!compact(Rect::new(0, 0, 80, 22)));
-        assert!(compact(Rect::new(0, 0, 80, 21)));
+        assert!(!compact(Rect::new(0, 0, 80, 20)));
+        assert!(compact(Rect::new(0, 0, 80, 19)));
         assert!(compact(Rect::new(0, 0, 61, 40)));
     }
 

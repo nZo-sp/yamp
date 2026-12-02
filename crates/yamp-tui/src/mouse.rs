@@ -22,8 +22,8 @@ pub enum Hit {
     VolumeStep(i16),
     /// The progress bar; the knob is at 0 on the first cell, at the end on the last.
     Progress,
-    /// A header tab.
-    Tab(View),
+    /// A section button of the nav pane.
+    Nav(View),
     /// `◂` (negative) / `▸` (positive) on the visualizer border: spectrum rate step.
     SpectrumRate(i8),
     /// The rows of a list (spec 009, M5): one item per row, `first` = the index of the item
@@ -173,7 +173,7 @@ fn click(area: Rect, hit: Hit, status: Option<&Status>, x: u16, y: u16) -> Optio
                 duration * u64::from(offset).min(last) / last,
             ))
         }
-        Hit::Tab(v) => Some(MouseAction::Switch(v)),
+        Hit::Nav(v) => Some(MouseAction::Switch(v)),
         Hit::SpectrumRate(d) => Some(MouseAction::SpectrumRate(d.signum())),
         Hit::List { list, first } => {
             Some(MouseAction::Click(list, first + usize::from(y - area.y)))
@@ -221,7 +221,7 @@ mod tests {
         hits.push(Rect::new(4, 6, 1, 1), Hit::VolumeStep(-1));
         hits.push(Rect::new(23, 6, 1, 1), Hit::VolumeStep(1));
         hits.push(Rect::new(1, 8, 10, 1), Hit::Progress);
-        hits.push(Rect::new(0, 10, 5, 1), Hit::Tab(View::Logs));
+        hits.push(Rect::new(0, 10, 5, 1), Hit::Nav(View::Logs));
         hits.push(Rect::new(0, 12, 3, 1), Hit::SpectrumRate(-1));
         hits.push(Rect::new(9, 12, 3, 1), Hit::SpectrumRate(1));
         let stopped = status(PlaybackState::Stopped);

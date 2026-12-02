@@ -453,6 +453,11 @@ impl App {
             self.help = false;
             return true;
         }
+        // `Alt+N` / `Alt+←/→` switch sections from anywhere, even over a prompt (N1).
+        if let Some(view) = self.nav_key(key) {
+            self.switch_view(view);
+            return true;
+        }
         // `Ctrl-P` opens or closes the finder from anywhere, even over a prompt (F1, F3).
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('p') {
             self.toggle_finder();
@@ -545,6 +550,19 @@ impl App {
                 }
                 true
             }
+        }
+    }
+
+    /// The section `Alt+1…` / `Alt+←/→` asks for (N1), if `key` is one of those.
+    fn nav_key(&self, key: KeyEvent) -> Option<View> {
+        if !key.modifiers.contains(KeyModifiers::ALT) {
+            return None;
+        }
+        match key.code {
+            KeyCode::Char(c @ '1'..='9') => View::ALL.get(c as usize - '1' as usize).copied(),
+            KeyCode::Left => Some(self.view.prev()),
+            KeyCode::Right => Some(self.view.next()),
+            _ => None,
         }
     }
 
@@ -1287,7 +1305,7 @@ mod tests {
         let bar: String = (0..60).map(|x| buf[(x, 4)].symbol()).collect();
         assert_eq!(
             bar,
-            " connected  next: queue is empty       ⏎ play  d Del remove "
+            " next: queue is empty        ⏎ play  d Del remove  J K move "
         );
     }
 
@@ -1327,6 +1345,72 @@ mod tests {
         assert_eq!(app.hint_context(), "Library");
         app.library.open_filter();
         assert_eq!(app.hint_context(), "Prompts");
+    }
+
+    fn alt(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::ALT)
+    }
+
+    #[tokio::test]
+    async fn nav_pane_sections_and_connection_state() {
+        let (mut app, _rx) = owning_app();
+        let buf = render(&app, 80, 10);
+        let r = rows(&buf);
+        assert!(r[0].starts_with("╭ yamp "), "{}", r[0]);
+        assert_eq!(buf[(2, 0)].fg, ratatui::style::Color::Green);
+        assert!(!r[0].contains("retry"), "{}", r[0]);
+        assert!(
+            r[1].contains(" Now playing │ Library │ Download │ Logs "),
+            "{}",
+            r[1]
+        );
+        // The active section is highlighted.
+        let x = col(&r[1], "Now playing");
+        assert!(
+            buf[(x, 1)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        );
+        assert!(
+            !buf[(col(&r[1], "Library"), 1)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        );
+
+        // Alt+N opens a section, Alt+←/→ step (wrapping), even over a popup or prompt.
+        app.on_key(alt(KeyCode::Char('3')));
+        assert_eq!(app.view, View::Download);
+        app.on_key(alt(KeyCode::Right));
+        assert_eq!(app.view, View::Logs);
+        app.on_key(alt(KeyCode::Right));
+        assert_eq!(app.view, View::NowPlaying);
+        app.on_key(alt(KeyCode::Left));
+        assert_eq!(app.view, View::Logs);
+        app.on_key(alt(KeyCode::Char('9')));
+        assert_eq!(app.view, View::Logs, "no 9th section");
+        app.open_song(1);
+        app.on_key(alt(KeyCode::Char('2')));
+        assert_eq!((app.view, app.modals.len()), (View::Library, 0));
+        app.library.open_filter();
+        app.on_key(alt(KeyCode::Char('1')));
+        assert_eq!(app.view, View::NowPlaying);
+        // Plain ←/→ still seek (no song: nothing), they don't switch.
+        app.on_key(key(KeyCode::Right));
+        assert_eq!(app.view, View::NowPlaying);
+
+        // Disconnected: red title, retry text on the right.
+        app.on_client(ClientMsg::Disconnected {
+            error: "refused".into(),
+            retry_in: Duration::from_millis(1500),
+        });
+        let buf = render(&app, 80, 10);
+        let r = rows(&buf);
+        assert!(r[0].contains(" disconnected · retry in 2s ╮"), "{}", r[0]);
+        assert_eq!(buf[(2, 0)].fg, ratatui::style::Color::Red);
+        app.store.conn = Conn::Connecting;
+        let buf = render(&app, 80, 10);
+        assert!(rows(&buf)[0].contains(" connecting… ╮"));
+        assert_eq!(buf[(2, 0)].fg, ratatui::style::Color::Yellow);
     }
 
     #[tokio::test]
@@ -1566,7 +1650,7 @@ mod tests {
         app.on_key(key(KeyCode::Char('i')));
         t.draw(|f| views::draw(f, &app)).unwrap();
         let buf = t.backend().buffer();
-        let row: String = (0..60).map(|x| buf[(x, 2)].symbol()).collect();
+        let row: String = (0..60).map(|x| buf[(x, 4)].symbol()).collect();
         assert!(row.contains("Song (Esc closes)"), "{row}");
     }
 
@@ -1607,16 +1691,16 @@ mod tests {
         };
         app.now = app.started;
         let a = render(&app);
-        assert!(a[0].contains("Now playing ♪"), "{}", a[0]);
-        assert!(a[2].contains("A rather long"), "{}", a[2]);
-        assert!(a[4].contains("0:00 / 0:10"), "{}", a[4]);
+        assert!(a[1].contains("Now playing ♪"), "{}", a[1]);
+        assert!(a[4].contains("A rather long"), "{}", a[4]);
+        assert!(a[6].contains("0:00 / 0:10"), "{}", a[6]);
         app.now = app.started + Duration::from_millis(5000);
         let b = render(&app);
         // The title scrolled, the equalizer moved, the position advanced.
-        assert!(!b[2].contains("A rather long"), "{}", b[2]);
+        assert!(!b[4].contains("A rather long"), "{}", b[4]);
         let tail = |s: &str| s.chars().rev().take(15).collect::<String>();
-        assert_ne!(tail(&a[2]), tail(&b[2]));
-        assert!(b[4].contains("0:05 / 0:10"), "{}", b[4]);
+        assert_ne!(tail(&a[4]), tail(&b[4]));
+        assert!(b[6].contains("0:05 / 0:10"), "{}", b[6]);
     }
 
     fn render(app: &App, w: u16, h: u16) -> ratatui::buffer::Buffer {
@@ -1650,10 +1734,10 @@ mod tests {
         let (mut app, _rx) = owning_app();
         app.store.status = Some(playing_status(S::Playing, false));
         app.now = app.started;
-        // The equalizer: rows 3-4 of the panel (columns 54-77 at 80 wide).
+        // The equalizer: rows 5-6 of the panel (columns 54-77 at 80 wide).
         let eq = |app: &App| -> Vec<String> {
             let r = rows(&render(app, 80, 24));
-            r[3..5]
+            r[5..7]
                 .iter()
                 .map(|l| l.chars().skip(54).take(24).collect())
                 .collect()
@@ -1683,19 +1767,19 @@ mod tests {
         app.now = app.started;
         let buf = render(&app, 80, 24);
         let r = rows(&buf);
-        // Box: rows 1-11; display window + panel, keys on rows 8-10.
-        assert!(r[1].contains("Now playing"), "{}", r[1]);
-        assert!(r[3].contains("song 1"), "{}", r[3]);
-        assert!(r[6].contains("0:00 / 0:10"), "{}", r[6]);
-        assert!(r[6].contains("VOL ■■■■■■■■■■■■■□□□□□□□"), "{}", r[6]);
-        assert!(r[7].contains("65%"), "{}", r[7]);
+        // Box: rows 3-13 (under the nav pane); keys on rows 10-12.
+        assert!(r[3].contains("Now playing"), "{}", r[3]);
+        assert!(r[5].contains("song 1"), "{}", r[5]);
+        assert!(r[8].contains("0:00 / 0:10"), "{}", r[8]);
+        assert!(r[8].contains("VOL ■■■■■■■■■■■■■□□□□□□□"), "{}", r[8]);
+        assert!(r[9].contains("65%"), "{}", r[9]);
         for label in ["─ p ─", "─ s ─", "─space─", "─ n ─", "─ L ─"] {
-            assert!(r[10].contains(label), "{label}: {}", r[10]);
+            assert!(r[12].contains(label), "{label}: {}", r[12]);
         }
-        assert!(r[12].contains("Queue"), "{}", r[12]);
+        assert!(r[14].contains("Queue"), "{}", r[14]);
         let face = |sym: &str| {
-            let x = r[9].chars().position(|c| c.to_string() == sym).unwrap() as u16;
-            buf[(x, 9)].bg
+            let x = r[11].chars().position(|c| c.to_string() == sym).unwrap() as u16;
+            buf[(x, 11)].bg
         };
         // Playing + loop: ▶ and ↻ pressed, the rest raised.
         assert_eq!(face("▶"), ratatui::style::Color::Green);
@@ -1707,8 +1791,8 @@ mod tests {
         let buf = render(&app, 80, 24);
         let r = rows(&buf);
         let face = |sym: &str| {
-            let x = r[9].chars().position(|c| c.to_string() == sym).unwrap() as u16;
-            buf[(x, 9)].bg
+            let x = r[11].chars().position(|c| c.to_string() == sym).unwrap() as u16;
+            buf[(x, 11)].bg
         };
         assert_eq!(face("▶"), ratatui::style::Color::Reset);
         assert_eq!(face("⏸"), ratatui::style::Color::Yellow);
@@ -1744,12 +1828,12 @@ mod tests {
         app.store.status = Some(playing_status(S::Playing, false));
         let r = rows(&render(&app, 80, 20));
         assert!(
-            r[5].contains(" ⏮ p   ⏹ s   ▶ ␣   ⏸ ␣   ⏭ n   ↻ L "),
+            r[7].contains(" ⏮ p   ⏹ s   ▶ ␣   ⏸ ␣   ⏭ n   ↻ L "),
             "{}",
-            r[5]
+            r[7]
         );
-        assert!(r[5].contains("vol  65%"), "{}", r[5]);
-        assert!(r[7].contains("Queue"), "{}", r[7]);
+        assert!(r[7].contains("vol  65%"), "{}", r[7]);
+        assert!(r[9].contains("Queue"), "{}", r[9]);
     }
 
     fn click(x: u16, y: u16) -> TermEvent {
@@ -1778,19 +1862,19 @@ mod tests {
         app.now = app.started;
         app.store.spectrum.push(&[255; 64], app.now);
         let r = rows(&render(&app, 80, 24));
-        assert!(r[12].contains("Queue"), "{}", r[12]);
+        assert!(r[14].contains("Queue"), "{}", r[14]);
 
         // `v`: the visualizer replaces the queue, full bars, rate on the border.
         app.on_key(key(KeyCode::Char('v')));
         let r = rows(&render(&app, 80, 24));
         assert!(
-            r[12].contains("Spectrum") && r[12].contains("◂ 10 fps ▸"),
+            r[14].contains("Spectrum") && r[14].contains("◂ 10 fps ▸"),
             "{}",
-            r[12]
+            r[14]
         );
         assert!(!r.iter().any(|l| l.contains("Queue")));
         assert!(
-            r[13..22]
+            r[15..22]
                 .iter()
                 .all(|l| l[l.find('⣿').unwrap()..].starts_with(&"⣿".repeat(78)))
         );
@@ -1802,18 +1886,18 @@ mod tests {
         }
         // `◂`/`▸` step it, stopping at the ends.
         let r = rows(&render(&app, 80, 24));
-        let (down, up) = (col(&r[12], "◂"), col(&r[12], "▸"));
-        app.on_term(click(down, 12));
+        let (down, up) = (col(&r[14], "◂"), col(&r[14], "▸"));
+        app.on_term(click(down, 14));
         assert_eq!(app.spectrum_fps, 10);
         for want in [20, 30, 30] {
-            app.on_term(click(up, 12));
+            app.on_term(click(up, 14));
             assert_eq!(app.spectrum_fps, want);
         }
 
         // An older daemon: a message, no rate control.
         app.store.spectrum.unsupported = true;
         let r = rows(&render(&app, 80, 24));
-        assert!(!r[12].contains("fps"), "{}", r[12]);
+        assert!(!r[14].contains("fps"), "{}", r[14]);
         assert!(
             r.iter()
                 .any(|l| l.contains("spectrum not supported by this daemon"))
@@ -1838,37 +1922,37 @@ mod tests {
         app.now = app.started;
         let r = rows(&render(&app, 80, 24));
 
-        assert!(app.on_term(click(col(&r[9], "⏭"), 9)));
+        assert!(app.on_term(click(col(&r[11], "⏭"), 11)));
         assert_eq!(app.flash.unwrap().0, Button::Next);
         // ▶ while playing: nothing.
-        assert!(!app.on_term(click(col(&r[9], "▶"), 9)));
+        assert!(!app.on_term(click(col(&r[11], "▶"), 11)));
         // The 4th volume segment = 20 %; `+` = +5.
-        let seg = col(&r[6], "VOL ") + 4 + 3;
-        app.on_term(click(seg, 6));
+        let seg = col(&r[8], "VOL ") + 4 + 3;
+        app.on_term(click(seg, 8));
         assert_eq!(app.store.status.as_ref().unwrap().volume, 20);
-        app.on_term(click(col(&r[7], "+"), 7));
+        app.on_term(click(col(&r[9], "+"), 9));
         assert_eq!(app.store.status.as_ref().unwrap().volume, 25);
         // The middle of the progress bar: about half of 10 s.
-        let bar = col(&r[6], "●");
-        let end = col(&r[6], " 0:00 /");
-        app.on_term(click(bar + (end - bar) / 2, 6));
+        let bar = col(&r[8], "●");
+        let end = col(&r[8], " 0:00 /");
+        app.on_term(click(bar + (end - bar) / 2, 8));
         let pos = app.store.status.as_ref().unwrap().position_ms;
         assert!((4_500..=5_500).contains(&pos), "{pos}");
-        // Header tab.
-        app.on_term(click(col(&r[0], "Logs"), 0));
+        // Nav pane button.
+        app.on_term(click(col(&r[1], "Logs"), 1));
         assert_eq!(app.view, View::Logs);
         // Under the help overlay, clicks are ignored.
         app.view = View::NowPlaying;
         render(&app, 80, 24);
         app.help = true;
-        assert!(!app.on_term(click(col(&r[0], "Library"), 0)));
+        assert!(!app.on_term(click(col(&r[1], "Library"), 1)));
         assert_eq!(app.view, View::NowPlaying);
 
         // Compact buttons are clickable too.
         app.help = false;
         app.flash = None;
         let r = rows(&render(&app, 80, 20));
-        app.on_term(click(col(&r[5], "⏮"), 5));
+        app.on_term(click(col(&r[7], "⏮"), 7));
         assert_eq!(app.flash.unwrap().0, Button::Prev);
     }
 
@@ -2429,7 +2513,7 @@ mod tests {
         use ratatui::layout::Rect;
         let (mut app, _rx) = owning_app();
         app.connects = 1;
-        let full = Rect::new(0, 1, 80, 30);
+        let full = Rect::new(0, 3, 80, 30);
         // Nothing drawn yet (0×0 counts as compact): nothing to send.
         app.sync_spectrum();
         assert_eq!(app.spectrum_sent, None);
@@ -2444,7 +2528,7 @@ mod tests {
         assert_eq!(app.store.spectrum.fps, 30, "the fall follows the rate");
 
         // Compact layout or another view: off.
-        app.main_area.set(Rect::new(0, 1, 80, 20));
+        app.main_area.set(Rect::new(0, 3, 80, 19));
         app.sync_spectrum();
         assert_eq!(app.spectrum_sent, Some((0, 1)));
         app.main_area.set(full);

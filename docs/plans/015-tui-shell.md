@@ -21,7 +21,7 @@ jobs; Logs: logs); plan 016 adds the new ones. The Settings button arrives with 
 - Docs: `docs/modules/tui.md`, README.
 
 ## Tasks
-- [ ] 1. [M] Nav pane: rounded box titled `yamp` with the view buttons (active highlighted), `Alt+1…4`, `Alt+←/→`, click (`Hit::Nav`); connection state in the title colour + `disconnected · retry in Ns` text (N1, N2) + tests.
+- [x] 1. [M] Nav pane: rounded box titled `yamp` with the view buttons (active highlighted), `Alt+1…4`, `Alt+←/→`, click (`Hit::Nav`); connection state in the title colour + `disconnected · retry in Ns` text (N1, N2) + tests. The full player layout now needs 20 main rows (was 22), so 24-row terminals keep it.
 - [ ] 2. [M] Focus: `Pane` enum, panes per view with remembered focus, `Tab`/`S-Tab` cycle panes (no longer views), click focuses, focused border/title highlight, routing popup → pane → global; `C` only with the queue pane focused (F1, F2) + tests.
 - [ ] 3. [M] Key bar: bottom row from the focused pane's / top popup's `KEYMAP` hints + `? help`, key highlighted, `Hit::Key` click = key press (K1) + tests.
 - [ ] 4. [M] Toasts and quit dialog: remove the status bar; bottom-right toast (info 3 s, error 5 s, newest replaces), no `connected` toast on first connect when `owns_daemon`, `reconnected` after a drop; quit prompt as a dialog (T1–T3) + tests.

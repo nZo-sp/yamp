@@ -19,7 +19,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Tabs};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
 use yamp_proto::{Method, SongId};
 
@@ -63,13 +63,13 @@ pub enum Action {
 
 pub fn draw(f: &mut Frame, app: &App) {
     app.hits.clear();
-    let [header, main, bar] = Layout::vertical([
-        Constraint::Length(1),
+    let [nav, main, bar] = Layout::vertical([
+        Constraint::Length(3),
         Constraint::Min(0),
         Constraint::Length(1),
     ])
     .areas(f.area());
-    draw_header(f, header, app);
+    draw_nav(f, nav, app);
     app.main_area.set(main);
     if app.store.status.is_none() {
         f.render_widget(Paragraph::new("waiting for the daemon…").dim(), main);
@@ -153,58 +153,68 @@ fn shadow(buf: &mut Buffer, r: Rect) {
     }
 }
 
-fn draw_header(f: &mut Frame, area: Rect, app: &App) {
+/// The nav pane (N1, N2): a box titled `yamp` (green connected, yellow connecting, red
+/// disconnected, with the retry text on the right) holding the section buttons.
+fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
+    let (color, state) = match &app.store.conn {
+        Conn::Connected => (Color::Green, None),
+        Conn::Connecting => (Color::Yellow, Some("connecting…".to_string())),
+        Conn::Disconnected { retry_in, .. } => (
+            Color::Red,
+            Some(format!(
+                "disconnected · retry in {}s",
+                retry_in.as_secs_f32().ceil() as u64
+            )),
+        ),
+    };
+    let mut block = block().title(Line::from(Span::styled(
+        " yamp ",
+        Style::new().fg(color).bold(),
+    )));
+    if let Some(state) = state {
+        block = block.title(
+            Line::from(Span::styled(format!(" {state} "), Style::new().fg(color))).right_aligned(),
+        );
+    }
+    let inner = block.inner(area);
+    f.render_widget(block, area);
     let playing = app
         .store
         .status
         .as_ref()
         .is_some_and(|s| s.state == yamp_proto::PlaybackState::Playing);
-    let titles: Vec<String> = View::ALL
-        .iter()
-        .map(|v| match v {
-            View::NowPlaying if playing => format!("{} ♪", v.title()),
-            _ => v.title().to_string(),
-        })
-        .collect();
-    let tabs = Tabs::new(titles.clone())
-        .select(View::ALL.iter().position(|v| *v == app.view))
-        .highlight_style(Style::new().bold().reversed())
-        .divider("│");
-    let [name, tabs_area] =
-        Layout::horizontal([Constraint::Length(6), Constraint::Min(0)]).areas(area);
-    f.render_widget(Span::raw(" yamp").bold().fg(Color::Cyan), name);
-    // `Tabs` draws each title with one cell of padding on each side and a 1-cell divider
-    // between; a tab's click area is the title with its padding.
-    let mut x = tabs_area.x;
-    for (v, title) in View::ALL.iter().zip(titles.iter()) {
-        let w = Span::raw(title.as_str()).width() as u16 + 2;
+    let mut spans = Vec::new();
+    let mut x = inner.x;
+    for (i, v) in View::ALL.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("│").dim());
+            x = x.saturating_add(1);
+        }
+        let label = match v {
+            View::NowPlaying if playing => format!(" {} ♪ ", v.title()),
+            _ => format!(" {} ", v.title()),
+        };
+        let w = Span::raw(label.as_str()).width() as u16;
         app.hits.push(
-            Rect::new(x, area.y, w, 1).intersection(tabs_area),
-            Hit::Tab(*v),
+            Rect::new(x, inner.y, w, 1).intersection(inner),
+            Hit::Nav(*v),
         );
-        x = x.saturating_add(w + 1);
+        x = x.saturating_add(w);
+        let style = if *v == app.view {
+            Style::new().bold().reversed()
+        } else {
+            Style::new()
+        };
+        spans.push(Span::styled(label, style));
     }
-    f.render_widget(tabs, tabs_area);
+    f.render_widget(Paragraph::new(Line::from(spans)), inner);
 }
 
 fn draw_status_bar(f: &mut Frame, area: Rect, app: &App) {
-    let conn = match &app.store.conn {
-        Conn::Connecting => Span::styled("connecting…", Style::new().fg(Color::Yellow)),
-        Conn::Connected => Span::styled("connected", Style::new().fg(Color::Green)),
-        Conn::Disconnected { error, retry_in } => Span::styled(
-            format!(
-                "disconnected ({error}), retry in {:.1}s",
-                retry_in.as_secs_f32()
-            ),
-            Style::new().fg(Color::Red),
-        ),
-    };
-    let mut spans = vec![Span::raw(" "), conn];
+    let mut spans = vec![Span::raw(" ")];
     if let Some(q) = app.quit_prompt.text() {
-        spans.push(Span::raw("  "));
         spans.push(Span::styled(q, Style::new().fg(Color::Yellow).bold()));
     } else if let Some(n) = &app.notice {
-        spans.push(Span::raw("  "));
         let style = match n.level {
             Level::Info => Style::new(),
             Level::Error => Style::new().fg(Color::Red).bold(),
