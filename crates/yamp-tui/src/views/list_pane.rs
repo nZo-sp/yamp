@@ -241,7 +241,7 @@ impl ListPane {
     /// made by `row(item, marks)` (`marks` = matched `char` indices of its line; empty when
     /// not filtered). `empty` is shown when there are no items at all. The cursor row is
     /// reversed; the item rows are `list`'s mouse rows; a click on the filter row presses
-    /// `/`.
+    /// `/` (only while the cursor is elsewhere).
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &self,
@@ -288,10 +288,13 @@ impl ListPane {
             items.y += 1;
             items.height -= 1;
         }
-        hits.push(
-            filter,
-            Hit::Key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)),
-        );
+        // A click on the row goes to it; once there, a click must not type a `/`.
+        if !self.on_filter {
+            hits.push(
+                filter,
+                Hit::Key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)),
+            );
+        }
         let height = usize::from(items.height);
         self.height.set(height);
         if self.shown.is_empty() {
@@ -638,5 +641,36 @@ mod tests {
         assert_eq!(p.selected_item(), Some(0));
         let r = render(&p, 20, 4);
         assert!(r[0].contains("zzz") && !r[0].contains("2/2"), "{r:?}");
+    }
+
+    #[test]
+    fn filter_row_click_area_only_while_off_the_row() {
+        let draw = |p: &ListPane| {
+            let mut t = Terminal::new(TestBackend::new(20, 4)).unwrap();
+            let hits = Hits::default();
+            t.draw(|f| {
+                p.draw(f, f.area(), &hits, ListId::Logs, true, "", |_, _| {
+                    Line::raw("x")
+                })
+            })
+            .unwrap();
+            crate::mouse::action(
+                &hits,
+                0,
+                None,
+                crossterm::event::MouseEvent {
+                    kind: crossterm::event::MouseEventKind::Down(
+                        crossterm::event::MouseButton::Left,
+                    ),
+                    column: 5,
+                    row: 0,
+                    modifiers: KeyModifiers::NONE,
+                },
+            )
+        };
+        let mut p = pane(&["a", "b"]);
+        assert!(draw(&p).is_some(), "a click goes to the filter row");
+        p.on_key(ch('/'));
+        assert_eq!(draw(&p), None, "on the row: no `/` typed");
     }
 }

@@ -98,7 +98,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   never enters the filter row), `on_key` → `ListKey::{Moved, Ignored}` (ignored keys are
   the owner's item keys, then global), `draw(…, row(item, marks))` (filter row, then the
   rows from the owner's callback, cursor reversed, `Hit::List` over the item rows,
-  `Hit::Key('/')` over the filter row); `highlighted(text, marks, base)` spans;
+  `Hit::Key('/')` over the filter row while the cursor is elsewhere, so a click there
+  never types a `/`); `highlighted(text, marks, base)` spans;
   `settings.rs`: `Settings` (the Settings section's one pane, S6: a table of `ITEMS`
   (only `Spectrum fps`), label, choices `◂ 10 [20] 30 ▸`, description; `↑↓`/`g`/`G`
   select, `←`/`→` previous/next value (clamped), `Enter` next (wrapping); a change →

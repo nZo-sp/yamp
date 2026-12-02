@@ -22,6 +22,6 @@ Spec 011: S4, S6, and the search popup part of R1.
 - [x] 1. [M] `TuiSettings`: TOML file at `$XDG_CONFIG_HOME/yamp/tui.toml`, defaults when missing/invalid (logged), save on change; `App.spectrum_fps` from it (S6) + tests.
 - [x] 2. [M] Settings view: nav button + `Alt+5`, settings list, `←`/`→`/`Enter` change the selected value, saved at once (S6) + tests.
 - [x] 3. [L] Download search pane: query in its top row (`Enter` searches), `o` next provider, `✓` in-library markers, `Enter`/`a`/`A`/`d`/`i` keys; remove the search popup and global `/` (S4, R1) + tests.
-- [ ] 4. [S] Help overlay, module docs, README; review of spec 011 as a whole.
+- [x] 4. [S] Help overlay, module docs, README; review of spec 011 as a whole.
 
 ## Review notes
