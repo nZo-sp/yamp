@@ -1,0 +1,31 @@
+---
+status: draft
+spec: docs/specs/011-tui-panes.md
+depends_on: [docs/plans/015-tui-shell.md]
+---
+# Plan 016: TUI panes (list pane, queue, library, lyrics)
+
+## Scope
+Spec 011: F3, L1, L2, L3, S1, S2, S3, S5, and the finder / big visualizer / `j`/`k` part
+of R1.
+
+## Files / modules touched
+- `crates/yamp-tui/src/views/list_pane.rs` (new): `ListPane` (filter row, cursor, scroll,
+  nucleo filter, mouse rows, `/`, `Esc` rules).
+- `crates/yamp-tui/src/views/queue.rs` (new, out of `now_playing.rs`): the shared queue pane.
+- `crates/yamp-tui/src/views/{library,logs,download,now_playing}.rs`: on `ListPane`;
+  Library load-all + mini player layout; lyrics pane always shown; visualizer removed.
+- `crates/yamp-tui/src/views/finder.rs`: removed (loader moves to the library).
+- `crates/yamp-tui/src/{app,mouse,fuzzy}.rs`, `views/{mod,help}.rs`.
+- Docs: `docs/modules/tui.md`, README.
+
+## Tasks
+- [ ] 1. [L] `ListPane` component: filter row as row 0, `↑` from the first item / `/` to reach it, typing filters instantly, `↓`/`Enter`/`Esc` rules, cursor/scroll/mouse; Logs on it (L1, L2, S5) + tests.
+- [ ] 2. [M] Queue pane on `ListPane`, shared by any view; keys `Enter`/`d`/`J`/`K`/`C`/`i`, `J`/`K` disabled while filtered; drop `j`/`k` everywhere (L3, F3) + tests.
+- [ ] 3. [L] Library on `ListPane`: load every song matching `t`/`u`/`o` in pages of 1000 (reload on change/reconnect/filter change), instant filter, blank = sort order; remove the finder popup and `Ctrl-P` (S3) + tests.
+- [ ] 4. [M] Library view layout: one-line mini player (clickable transport) on top, library + queue panes side by side, stacked under 100 columns (S2) + tests.
+- [ ] 5. [M] Now playing: lyrics pane always shown in the full layout (timed roll, plain static + scroll when focused, `no lyrics`), hidden in compact; remove the big visualizer `v`/`r` (S1) + tests.
+- [ ] 6. [S] Download jobs on `ListPane` (filter row) + test.
+- [ ] 7. [S] Help overlay, module doc, README.
+
+## Review notes

@@ -100,7 +100,8 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-No active plan. Plans 001–014 are `done` (archived).
+Active plan: `docs/plans/015-tui-shell.md` (spec 011). Plans 016 and 017 are `draft`, to follow in order.
+Plans 001–014 are `done` (archived).
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -118,8 +119,12 @@ doc is deleted.
 | `docs/specs/008-lyrics-sync.md` | Lyrics with mismatched duration: fallback hits, needs-sync flag, `[+T]`/`[-T]` gap tags |
 | `docs/specs/009-mouse-lists-finder.md` | Mouse on lists (click/double-click/wheel, popups), `Ctrl-P` fuzzy finder (nucleo) |
 | `docs/specs/010-play-stats.md` | Play stats: what counts as a play, `plays` history, sort/filter by plays, reset, TUI columns |
+| `docs/specs/011-tui-panes.md` | TUI redesign: nav pane, focus + panes, list pane with filter row, key bar, toasts, backdrop, Library/Download/Settings sections |
 | `docs/intent/audio-device.md` | Parked: audio device auto-recovery + TUI output picker; agreed points and open questions |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
+| `docs/plans/015-tui-shell.md` | Active: nav pane, focus, key bar, toasts, quit dialog, backdrop (spec 011 part 1) |
+| `docs/plans/016-tui-panes.md` | Draft: list pane + filter row, shared queue pane, Library load-all + mini player, lyrics pane (spec 011 part 2) |
+| `docs/plans/017-tui-download-settings.md` | Draft: Download search pane, Settings view + `tui.toml` (spec 011 part 3) |
 | `docs/plans/archive/014-play-stats.md` | Done: `plays` history, play counting in the player, `library.songs` `sort`/`played`, `library.reset_plays`, TUI `Plays`/`Last` columns, `o`/`u`, song popup `X`; review notes list known limits |
 | `docs/plans/archive/013-mouse-lists-finder.md` | Done: mouse on lists (row hits, popup layers, double-click, wheel), `nucleo` fuzzy finder (`Ctrl-P`); review notes list known limits |
 | `docs/plans/archive/012-lyrics-sync.md` | Done: lyrics sync (fallback hits, needs-sync flag, `library.mark_lyrics_synced`, LRC gap tags, TUI `S`); review notes list known limits |

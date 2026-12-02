@@ -1,0 +1,31 @@
+---
+status: active
+spec: docs/specs/011-tui-panes.md
+depends_on: [docs/plans/archive/014-play-stats.md]
+---
+# Plan 015: TUI shell (nav pane, focus, key bar, toasts, backdrop)
+
+## Scope
+Spec 011: N1, N2, F1, F2, K1, T1, T2, T3, P1, and the status bar / shadow part of R1.
+The panes stay the ones that exist today (Now playing: queue; Library: library; Download:
+jobs; Logs: logs); plan 016 adds the new ones. The Settings button arrives with plan 017.
+
+## Files / modules touched
+- `crates/yamp-tui/src/app.rs`: `View` switching by `Alt+N` / `Alt+←/→`, `Pane` focus per
+  view, key routing (popup → pane → global), `C` only in the queue pane, toasts, quit dialog.
+- `crates/yamp-tui/src/views/mod.rs`: nav pane (replaces header tabs), key bar (replaces
+  status bar), toast and backdrop drawing (replaces `shadow`), focused-border style.
+- `crates/yamp-tui/src/mouse.rs`: `Hit::Nav(View)`, `Hit::Key(KeyEvent)`, pane-focus clicks.
+- `crates/yamp-tui/src/notice.rs`: toast lifetime (info 3 s, error 5 s).
+- `crates/yamp-tui/src/views/{quit,help}.rs`: quit dialog, keymap sections and hints.
+- Docs: `docs/modules/tui.md`, README.
+
+## Tasks
+- [ ] 1. [M] Nav pane: rounded box titled `yamp` with the view buttons (active highlighted), `Alt+1…4`, `Alt+←/→`, click (`Hit::Nav`); connection state in the title colour + `disconnected · retry in Ns` text (N1, N2) + tests.
+- [ ] 2. [M] Focus: `Pane` enum, panes per view with remembered focus, `Tab`/`S-Tab` cycle panes (no longer views), click focuses, focused border/title highlight, routing popup → pane → global; `C` only with the queue pane focused (F1, F2) + tests.
+- [ ] 3. [M] Key bar: bottom row from the focused pane's / top popup's `KEYMAP` hints + `? help`, key highlighted, `Hit::Key` click = key press (K1) + tests.
+- [ ] 4. [M] Toasts and quit dialog: remove the status bar; bottom-right toast (info 3 s, error 5 s, newest replaces), no `connected` toast on first connect when `owns_daemon`, `reconnected` after a drop; quit prompt as a dialog (T1–T3) + tests.
+- [ ] 5. [S] Full backdrop under popups instead of the shadow (P1) + test.
+- [ ] 6. [S] Help overlay, module doc, README, AGENTS index.
+
+## Review notes
