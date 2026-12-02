@@ -230,9 +230,37 @@ pub fn fmt_ms(ms: u64) -> String {
     }
 }
 
+/// Seconds since the Unix epoch.
+pub fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// How long ago `then` was, at `now` (unix seconds): `now`, `5m`, `3h`, `12d`.
+pub fn fmt_ago(then: i64, now: i64) -> String {
+    let s = (now - then).max(0);
+    match s {
+        ..60 => "now".into(),
+        ..3600 => format!("{}m", s / 60),
+        ..86_400 => format!("{}h", s / 3600),
+        _ => format!("{}d", s / 86_400),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formats_ages() {
+        let now = 1_000_000;
+        assert_eq!(fmt_ago(now + 5, now), "now", "clock skew");
+        assert_eq!(fmt_ago(now - 59, now), "now");
+        assert_eq!(fmt_ago(now - 300, now), "5m");
+        assert_eq!(fmt_ago(now - 3 * 3600 - 59, now), "3h");
+        assert_eq!(fmt_ago(now - 12 * 86_400, now), "12d");
+    }
 
     #[test]
     fn formats_durations() {

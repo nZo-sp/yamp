@@ -1,5 +1,5 @@
-//! Library view: one page of songs, filtered by a text search and a tag expression, with
-//! enqueue and play-tags actions.
+//! Library view: one page of songs, filtered by a text search, a tag expression and
+//! "never played", in one of three orders, with enqueue and play-tags actions.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
@@ -7,10 +7,10 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState};
-use yamp_proto::{EnqueuePosition, Method, Song, SongPage};
+use yamp_proto::{EnqueuePosition, Method, Song, SongPage, SongSort};
 
 use super::input::{Prompt, PromptKey};
-use super::{Action, fmt_ms, table_rows};
+use super::{Action, fmt_ago, fmt_ms, now_secs, table_rows};
 use crate::mouse::{Hit, Hits, ListId};
 
 pub const PAGE_SIZE: u32 = 100;
@@ -26,6 +26,9 @@ pub enum PromptKind {
 pub struct Library {
     pub query: String,
     pub tags: String,
+    pub sort: SongSort,
+    /// Show only songs never played.
+    pub never_played: bool,
     pub offset: u32,
     pub page: SongPage,
     pub selected: usize,
@@ -43,6 +46,8 @@ impl Default for Library {
         Self {
             query: String::new(),
             tags: String::new(),
+            sort: SongSort::Default,
+            never_played: false,
             offset: 0,
             page: SongPage {
                 songs: Vec::new(),
@@ -64,8 +69,8 @@ impl Library {
         Method::Songs {
             q: opt(&self.query),
             tags: opt(&self.tags),
-            sort: yamp_proto::SongSort::Default,
-            played: None,
+            sort: self.sort,
+            played: self.never_played.then_some(false),
             limit: Some(PAGE_SIZE),
             offset: Some(self.offset),
         }
@@ -179,9 +184,24 @@ impl Library {
             KeyCode::Char('t') => {
                 self.prompt = Some(Prompt::new(PromptKind::Tags, "tags", self.tags.clone()));
             }
-            KeyCode::Char('x') if !self.query.is_empty() || !self.tags.is_empty() => {
+            KeyCode::Char('x')
+                if !self.query.is_empty() || !self.tags.is_empty() || self.never_played =>
+            {
                 self.query.clear();
                 self.tags.clear();
+                self.never_played = false;
+                return self.refilter();
+            }
+            KeyCode::Char('o') => {
+                self.sort = match self.sort {
+                    SongSort::Default => SongSort::Recent,
+                    SongSort::Recent => SongSort::MostPlayed,
+                    SongSort::MostPlayed => SongSort::Default,
+                };
+                return self.refilter();
+            }
+            KeyCode::Char('u') => {
+                self.never_played = !self.never_played;
                 return self.refilter();
             }
             KeyCode::Char('P') => {
@@ -230,8 +250,8 @@ impl Library {
             Some(p) => p.draw(f, footer),
             None => f.render_widget(
                 Line::from(
-                    " ⏎ play now · a add · A add next · i details · f filter · t tags · x clear · \
-                     P play tags · [ ] page · R rescan",
+                    " ⏎ play now · a add · A add next · i details · f filter · t tags · \
+                     u never played · o sort · x clear · P play tags · [ ] page · R rescan",
                 )
                 .dim(),
                 footer,
@@ -255,8 +275,17 @@ impl Library {
             value(&self.query),
             Span::raw("   tags: "),
             value(&self.tags),
-            Span::raw(format!("   {total} songs · page {page}/{pages}")),
         ];
+        let accent = Style::new().fg(Color::Cyan);
+        match self.sort {
+            SongSort::Default => {}
+            SongSort::Recent => spans.push(Span::styled("   sort: recent", accent)),
+            SongSort::MostPlayed => spans.push(Span::styled("   sort: most played", accent)),
+        }
+        if self.never_played {
+            spans.push(Span::styled("   never played", accent));
+        }
+        spans.push(Span::raw(format!("   {total} songs · page {page}/{pages}")));
         if self.loading {
             spans.push(Span::raw("  loading…").dim());
         }
@@ -270,6 +299,7 @@ impl Library {
             f.render_widget(Paragraph::new(msg).dim().block(block), area);
             return;
         }
+        let now = now_secs();
         let rows = self.page.songs.iter().map(|s| {
             let style = if s.missing {
                 Style::new().fg(Color::Red).dim()
@@ -281,6 +311,8 @@ impl Library {
                 Cell::from(s.artist.clone().unwrap_or_default()),
                 Cell::from(s.album.clone().unwrap_or_default()),
                 Cell::from(s.duration_ms.map(fmt_ms).unwrap_or_default()),
+                Cell::from(plays_cell(s.play_count)),
+                Cell::from(s.last_played.map(|t| fmt_ago(t, now)).unwrap_or_default()),
                 Cell::from(Span::styled(
                     s.tags.join(", "),
                     Style::new().fg(Color::Cyan),
@@ -295,10 +327,12 @@ impl Library {
                 Constraint::Fill(2),
                 Constraint::Fill(2),
                 Constraint::Length(7),
+                Constraint::Length(5),
+                Constraint::Length(4),
                 Constraint::Fill(2),
             ],
         )
-        .header(Row::new(["Title", "Artist", "Album", "Time", "Tags"]).bold())
+        .header(Row::new(["Title", "Artist", "Album", "Time", "Plays", "Last", "Tags"]).bold())
         .block(block)
         .row_highlight_style(Style::new().reversed());
         let mut state = TableState::default().with_selected(Some(self.selected));
@@ -311,6 +345,14 @@ impl Library {
                 first,
             },
         );
+    }
+}
+
+/// The `Plays` column: blank for 0, right-aligned.
+fn plays_cell(n: u64) -> Line<'static> {
+    match n {
+        0 => Line::default(),
+        n => Line::from(n.to_string()).right_aligned(),
     }
 }
 
@@ -379,7 +421,7 @@ mod tests {
             Method::Songs {
                 q: Some("jazz".into()),
                 tags: Some("rock|metal".into()),
-                sort: yamp_proto::SongSort::Default,
+                sort: SongSort::Default,
                 played: None,
                 limit: Some(PAGE_SIZE),
                 offset: Some(0),
@@ -393,6 +435,56 @@ mod tests {
 
         assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Fetch);
         assert!(lib.query.is_empty() && lib.tags.is_empty());
+    }
+
+    #[test]
+    fn sort_cycle_and_never_played() {
+        let mut lib = with_page(300, 3);
+        lib.query = "jazz".into();
+        let reset = |lib: &mut Library| {
+            lib.offset = PAGE_SIZE;
+            lib.selected = 2;
+            lib.loaded_for = Some((0, 1));
+        };
+        let refetched = |lib: &Library| (lib.offset, lib.selected, lib.loaded_for) == (0, 0, None);
+        let mut sorts = vec![];
+        for _ in 0..3 {
+            reset(&mut lib);
+            assert_eq!(lib.on_key(key(KeyCode::Char('o'))), Action::Fetch);
+            assert!(refetched(&lib));
+            sorts.push(lib.sort);
+        }
+        assert_eq!(
+            sorts,
+            [SongSort::Recent, SongSort::MostPlayed, SongSort::Default]
+        );
+
+        lib.on_key(key(KeyCode::Char('o')));
+        reset(&mut lib);
+        assert_eq!(lib.on_key(key(KeyCode::Char('u'))), Action::Fetch);
+        assert!(refetched(&lib));
+        let Method::Songs { sort, played, .. } = lib.page_method() else {
+            unreachable!()
+        };
+        assert_eq!((sort, played), (SongSort::Recent, Some(false)));
+        lib.on_key(key(KeyCode::Char('u')));
+        lib.on_key(key(KeyCode::Char('u')));
+
+        // `x` clears text, tags and never-played, not the sort.
+        assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Fetch);
+        assert!(lib.query.is_empty() && !lib.never_played);
+        assert_eq!(lib.sort, SongSort::Recent);
+        // Only never-played set: `x` still clears it.
+        lib.on_key(key(KeyCode::Char('u')));
+        assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Fetch);
+        assert!(!lib.never_played);
+        assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Ignored);
+    }
+
+    #[test]
+    fn plays_column() {
+        assert_eq!(plays_cell(0), Line::default());
+        assert_eq!(plays_cell(12).to_string(), "12");
     }
 
     #[test]
