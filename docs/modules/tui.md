@@ -79,7 +79,11 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `song_line`s and tags (`set_tagged_lines`); `on_key` → `Action`; a table with a column header
   (Title, Artist, Album, Time, Plays (blank for 0), Last (`fmt_ago`), Tags as `#a #b`),
   filter marks split per column (`fields`); the filter row shows `sort:`, `never played`
-  and `loading n/total…` on its right);
+  and `loading n/total…` on its right; a `ListPane::selectable` whose marks are kept by
+  song id in `marked` across reloads and patches (`sync_marked` before `songs` change,
+  `relist` re-marks; ids missing from a finished load are dropped); `Enter`/`A`/`a` add
+  the marked songs in list order (not-yet-loaded ids last) and clear the marks, else the
+  cursor's song);
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
   prompt, lyrics format choice, metadata form, play stats line `plays: N · last: 3h ago`,
   `confirm_reset`; lyrics header `(lrc|plain · yours|lrclib)`);

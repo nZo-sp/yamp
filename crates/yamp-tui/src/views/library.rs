@@ -1,6 +1,9 @@
 //! Library pane (spec 011, S3): every song matching the daemon-side filters (never
 //! played, sort), loaded in pages of [`PAGE`], on a [`ListPane`] whose filter row matches
 //! the loaded songs as you type: fuzzy text plus tag terms (`#a|b`, `-#a`, spec 014).
+//! `Ins`/`*` mark songs; the marks are kept by song id across reloads (spec 014 D8/D9).
+
+use std::collections::HashSet;
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
@@ -36,6 +39,9 @@ pub struct Library {
     pub loaded_for: Option<(u64, u64)>,
     /// A daemon-side filter changed: the next first page puts the cursor on the top row.
     reset_cursor: bool,
+    /// The marked song ids (D9). The pane's marks are the truth for the loaded songs
+    /// ([`Self::sync_marked`]); ids not loaded yet wait here until a load finishes.
+    marked: HashSet<SongId>,
 }
 
 impl Default for Library {
@@ -45,11 +51,12 @@ impl Default for Library {
             never_played: false,
             songs: Vec::new(),
             total: 0,
-            pane: ListPane::default(),
+            pane: ListPane::selectable(),
             generation: 0,
             loading: false,
             loaded_for: None,
             reset_cursor: false,
+            marked: HashSet::new(),
         }
     }
 }
@@ -80,6 +87,7 @@ impl Library {
     /// offset of the next page to request, if any.
     pub fn add_page(&mut self, offset: usize, page: SongPage) -> Option<usize> {
         let keep = self.song().map(|s| s.id);
+        self.sync_marked();
         if offset == 0 {
             self.songs.clear();
         }
@@ -95,6 +103,9 @@ impl Library {
             Some(next)
         } else {
             self.loading = false;
+            // Marked ids missing from a finished load are gone.
+            let loaded: HashSet<SongId> = self.songs.iter().map(|s| s.id).collect();
+            self.marked.retain(|id| loaded.contains(id));
             None
         }
     }
@@ -104,11 +115,13 @@ impl Library {
         if let Some(s) = self.songs.iter_mut().find(|s| s.id == song.id) {
             *s = song.clone();
             let keep = self.song().map(|s| s.id);
+            self.sync_marked();
             self.relist(keep);
         }
     }
 
-    /// Gives the pane the songs' lines, the cursor on song `keep` if still there.
+    /// Gives the pane the songs' lines, the cursor on song `keep` if still there and the
+    /// marks on the marked ids.
     fn relist(&mut self, keep: Option<SongId>) {
         let keep = keep.and_then(|id| self.songs.iter().position(|s| s.id == id));
         self.pane.set_tagged_lines(
@@ -116,6 +129,45 @@ impl Library {
             self.songs.iter().map(|s| s.tags.clone()).collect(),
             keep,
         );
+        let marked = (self.songs.iter().enumerate())
+            .filter(|(_, s)| self.marked.contains(&s.id))
+            .map(|(i, _)| i);
+        self.pane.set_marked(marked.collect::<Vec<_>>());
+    }
+
+    /// Copies the pane's marks (`Ins`/`*`) of the loaded songs into [`Self::marked`];
+    /// call before `songs` changes.
+    fn sync_marked(&mut self) {
+        for s in &self.songs {
+            self.marked.remove(&s.id);
+        }
+        let ids = self
+            .pane
+            .marked()
+            .into_iter()
+            .filter_map(|i| self.songs.get(i));
+        self.marked.extend(ids.map(|s| s.id).collect::<Vec<_>>());
+    }
+
+    /// The marked song ids in list order (ids not loaded yet last), then clears the marks.
+    fn take_marked(&mut self) -> Vec<SongId> {
+        self.sync_marked();
+        let mut ids: Vec<SongId> = self
+            .pane
+            .marked()
+            .iter()
+            .map(|&i| self.songs[i].id)
+            .collect();
+        let loaded: HashSet<SongId> = ids.iter().copied().collect();
+        let mut rest: Vec<SongId> = self
+            .marked
+            .drain()
+            .filter(|id| !loaded.contains(id))
+            .collect();
+        rest.sort_unstable();
+        ids.extend(rest);
+        self.pane.clear_marked();
+        ids
     }
 
     /// Loads `songs` as one complete page (tests).
@@ -145,19 +197,16 @@ impl Library {
         if self.pane.on_key(key) == ListKey::Moved {
             return Action::Redraw;
         }
-        let enqueue = |song: Option<&Song>, position| {
-            song.map_or(Action::Ignored, |s| {
-                Action::Command(Method::QueueAdd {
-                    songs: Some(vec![s.id]),
-                    tags: None,
-                    position,
-                })
-            })
+        let position = match key.code {
+            KeyCode::Enter => Some(EnqueuePosition::Now),
+            KeyCode::Char('a') => Some(EnqueuePosition::End),
+            KeyCode::Char('A') => Some(EnqueuePosition::Next),
+            _ => None,
         };
+        if let Some(position) = position {
+            return self.enqueue(position);
+        }
         match key.code {
-            KeyCode::Enter => enqueue(self.song(), EnqueuePosition::Now),
-            KeyCode::Char('a') => enqueue(self.song(), EnqueuePosition::End),
-            KeyCode::Char('A') => enqueue(self.song(), EnqueuePosition::Next),
             KeyCode::Char('i') => self.song().map_or(Action::Ignored, |s| Action::Open(s.id)),
             KeyCode::Char('o') => {
                 self.sort = match self.sort {
@@ -174,6 +223,23 @@ impl Library {
             KeyCode::Char('R') => Action::Command(Method::Rescan {}),
             _ => Action::Ignored,
         }
+    }
+
+    /// `Enter`/`A`/`a` (D8): the marked songs if any (then the marks are cleared), else
+    /// the song under the cursor.
+    fn enqueue(&mut self, position: EnqueuePosition) -> Action {
+        let mut ids = self.take_marked();
+        if ids.is_empty() {
+            ids.extend(self.song().map(|s| s.id));
+        }
+        if ids.is_empty() {
+            return Action::Ignored;
+        }
+        Action::Command(Method::QueueAdd {
+            songs: Some(ids),
+            tags: None,
+            position,
+        })
     }
 
     /// What the filter row shows on the right: sort, never played, loading progress.
@@ -529,6 +595,79 @@ mod tests {
         // `/` is the filter row.
         assert_eq!(lib.on_key(key(KeyCode::Char('/'))), Action::Redraw);
         assert!(lib.pane.on_filter());
+    }
+
+    fn add(ids: Vec<SongId>, position: EnqueuePosition) -> Action {
+        Action::Command(Method::QueueAdd {
+            songs: Some(ids),
+            tags: None,
+            position,
+        })
+    }
+
+    #[test]
+    fn marked_songs_are_enqueued_in_list_order_then_cleared() {
+        let mut lib = loaded(&["Alpha", "Beta", "Alphabet"]);
+        // Mark Alphabet then Alpha under a filter that puts Alpha first.
+        lib.pane.select(2);
+        lib.on_key(key(KeyCode::Insert));
+        lib.pane.select(0);
+        assert_eq!(lib.on_key(key(KeyCode::Insert)), Action::Redraw);
+        lib.on_key(key(KeyCode::Char('/')));
+        type_str(&mut lib, "alphab");
+        lib.on_key(key(KeyCode::Enter));
+        assert_eq!(shown_titles(&lib), ["Alphabet"]);
+        // Hidden marks count (D7): both songs, in list order.
+        assert_eq!(
+            lib.on_key(key(KeyCode::Char('A'))),
+            add(vec![1, 3], EnqueuePosition::Next)
+        );
+        assert!(lib.pane.marked().is_empty(), "used up");
+        assert_eq!(
+            lib.on_key(key(KeyCode::Char('a'))),
+            add(vec![3], EnqueuePosition::End),
+            "then the cursor's song"
+        );
+    }
+
+    #[test]
+    fn marks_follow_song_ids_across_reloads_and_patches() {
+        let mut lib = loaded(&["a", "b", "c"]);
+        lib.pane.set_marked([0, 2]); // ids 1, 3
+        // A reload in two pages with another order: id 3 comes on the second page.
+        lib.start_load((1, 1));
+        lib.add_page(0, page(vec![song(2, "b"), song(1, "a")], 4));
+        assert_eq!(lib.pane.marked(), [1], "id 1 at its new row");
+        // Unmarking id 1 during the load sticks.
+        lib.pane.set_marked([]);
+        lib.add_page(2, page(vec![song(4, "d"), song(3, "c")], 4));
+        assert_eq!(lib.pane.marked(), [3], "id 3 marked once loaded");
+        let mut c = song(3, "c2");
+        c.tags = vec!["x".into()];
+        lib.patch(&c);
+        assert_eq!(lib.pane.marked(), [3]);
+        // Ids missing from a finished load are dropped.
+        lib.start_load((2, 1));
+        lib.add_page(0, page(vec![song(1, "a")], 1));
+        lib.start_load((3, 1));
+        lib.add_page(0, page(vec![song(1, "a"), song(3, "c")], 2));
+        assert!(lib.pane.marked().is_empty());
+        assert_eq!(
+            lib.on_key(key(KeyCode::Enter)),
+            add(vec![1], EnqueuePosition::Now)
+        );
+    }
+
+    #[test]
+    fn marked_count_shows_in_the_filter_row() {
+        let mut lib = loaded(&["a", "b"]);
+        lib.on_key(key(KeyCode::Char('*')));
+        let mut t = Terminal::new(TestBackend::new(60, 4)).unwrap();
+        let hits = Hits::default();
+        t.draw(|f| lib.draw(f, f.area(), &hits, true)).unwrap();
+        let buf = t.backend().buffer();
+        let r: String = (0..60).map(|x| buf[(x, 1)].symbol()).collect();
+        assert!(r.contains("2 selected"), "{r}");
     }
 
     #[test]

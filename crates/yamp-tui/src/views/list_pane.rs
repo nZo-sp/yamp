@@ -82,7 +82,6 @@ impl ListPane {
 
     /// A pane with a selection: `Ins` toggles the cursor's item and moves down, `*` marks
     /// every shown item, or unmarks them if all are marked.
-    #[allow(dead_code)] // Library/Queue opt in from plan 020 tasks 5-6
     pub fn selectable() -> Self {
         Self {
             selectable: true,
@@ -92,18 +91,15 @@ impl ListPane {
 
     /// The marked items, in list order. Marks survive filter changes; the owner keeps
     /// them meaningful across `set_lines` (indices past the end are dropped).
-    #[allow(dead_code)] // Library/Queue opt in from plan 020 tasks 5-6
     pub fn marked(&self) -> Vec<usize> {
         self.marked.iter().copied().collect()
     }
 
-    #[allow(dead_code)] // Library/Queue opt in from plan 020 tasks 5-6
     pub fn set_marked(&mut self, items: impl IntoIterator<Item = usize>) {
         let len = self.lines.len();
         self.marked = items.into_iter().filter(|&i| i < len).collect();
     }
 
-    #[allow(dead_code)] // Library/Queue opt in from plan 020 tasks 5-6
     pub fn clear_marked(&mut self) {
         self.marked.clear();
     }

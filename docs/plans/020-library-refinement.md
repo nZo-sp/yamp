@@ -35,7 +35,7 @@ queue `Del` on the selection, `Alt+↑/↓` move, removal of queue `d`/`C`/`J`/`
 - [x] 4. [M] `ListPane` selection (opt-in): marked item set, `Ins` (toggle + down), `*`
   (all/none over shown rows), only on the items, yellow bold rows (D14), `marked()` /
   `set_marked()` / `clear_marked()` for owners. Unit tests.
-- [ ] 5. [M] Library selection: opt in, keep the selection by song id across reloads (drop
+- [x] 5. [M] Library selection: opt in, keep the selection by song id across reloads (drop
   ids missing after a finished load), `Enter`/`A`/`a` on the selection in list order then
   clear, `N selected` info. Tests.
 - [ ] 6. [M] Queue selection: opt in, clear on every queue change, `Del` → one
