@@ -1,7 +1,7 @@
 ---
 status: draft
 spec: docs/specs/011-tui-panes.md
-depends_on: [docs/plans/015-tui-shell.md]
+depends_on: [docs/plans/archive/015-tui-shell.md]
 ---
 # Plan 016: TUI panes (list pane, queue, library, lyrics)
 

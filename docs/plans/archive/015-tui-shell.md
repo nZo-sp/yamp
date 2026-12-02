@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/011-tui-panes.md
 depends_on: [docs/plans/archive/014-play-stats.md]
 ---
@@ -29,3 +29,12 @@ jobs; Logs: logs); plan 016 adds the new ones. The Settings button arrives with 
 - [x] 6. [S] Help overlay, module doc, README, AGENTS index.
 
 ## Review notes
+Reviewed against spec 011 N1, N2, F1, F2, K1, T1–T3, P1 and R1 (status bar, shadow): all in.
+Known limits, left to plans 016/017 as planned:
+- `/` (search popup) and `Ctrl-P` (finder) are still global keys and `j`/`k` still move lists;
+  016 removes the finder and `j`/`k`, 017 the search popup, so F2's global list is final only then.
+- The nav pane has 4 sections (`Alt+1…4`); Settings (`Alt+5`) comes with 017.
+- The big visualizer (`v`, `r`, `◂ N fps ▸`) is still there; 016 removes it.
+- The backdrop uses fixed grey colours, so colours behind a popup are lost (the text stays
+  readable). The key bar and toasts are never dimmed.
+- A toast covers the bottom-right rows of the main area while shown.
