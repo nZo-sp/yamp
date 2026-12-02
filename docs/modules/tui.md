@@ -100,13 +100,24 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   rows from the owner's callback, cursor reversed, `Hit::List` over the item rows,
   `Hit::Key('/')` over the filter row while the cursor is elsewhere, so a click there
   never types a `/`); `highlighted(text, marks, base)` spans;
-  `settings.rs`: `Settings` (the Settings section's one pane, S6: a table of `ITEMS`
-  (only `Spectrum fps`), label, choices `◂ 10 [20] 30 ▸`, description; `↑↓`/`g`/`G`
-  select, `←`/`→` previous/next value (clamped), `Enter` next (wrapping); a change →
-  `Action::SettingsChanged` → `App::save_settings`; rows are `Hit::List(ListId::Settings)`,
-  so a double-click = `Enter`; no filter row);
+  `settings.rs`: `Settings` (the Settings section's one pane, S6 + spec 013: a table of
+  `ITEMS` = heading `Daemon` (`config.toml`), `Library folder`, `Downloads folder`,
+  `Auto lyrics`, `Address`, heading `TUI` (`tui.toml`), `Spectrum fps`; columns label,
+  value (choices `◂ 10 [20] 30 ▸`, a path, or `…` waiting / `—` disconnected via the
+  `Daemon` enum built by `app::settings_rows`), description, plus a help line under the
+  rows. Headings aren't selectable (cursor and `select` skip them). `←`/`→` previous/next
+  value (clamped), `Enter` next (wrapping): `Spectrum fps` → `Action::SettingsChanged` →
+  `App::save_settings`; `Auto lyrics` → `Action::DaemonSetting(settings.set patch)`;
+  nothing without daemon values. `Enter` on a path row opens `Edit::Typing(Prompt)` drawn
+  over the value cell (scrolled to the text cursor); a trimmed, changed value is sent,
+  except `Library folder`, which goes to `Edit::Confirm` (`rescan library at <path>?
+  [y/N]`, only `y` sends). `Address` is read-only. While `edit` is open `has_focus()` is
+  true (every key goes to it, no row clicks). Rows are `Hit::List(ListId::Settings)` with
+  row = `ITEMS` index, so a double-click = `Enter`; no filter row);
   `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, on a tail `ListPane`);
-  `input.rs`: `Prompt<K>`, the one-line text input;
+  `input.rs`: `Prompt<K>`, the one-line text input with a text cursor (`cursor()`, in
+  chars; `←`/`→`/`Home`/`End`/`C-a`/`C-e` move, `Backspace`/`Del` erase around it, `C-u`
+  erases before it, `C-w` the word before it; starts at the end);
   `help.rs`: `KEYMAP` (sections: `Global`, one per pane, one per popup, `Prompts`, `Mouse`)
   and the `?` overlay (two columns when they fit, else one).
 
@@ -183,6 +194,13 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   other non-blank text → `Plain` lines with blank lines around trimmed, else `None`) and
   resets `App.lyrics_scroll`; `CurrentLyrics.needs_sync` copies the flag.
   `Store::apply` clears `lyrics` as soon as the current song changes.
+- Daemon settings (spec 013): `daemon_settings: Option<proto::Settings>`, cleared on
+  every connect. `sync_views` sends `settings.get` (`Tag::Settings`) while the view is
+  Settings and `daemon_settings_for` ≠ the connect count (once per connect; an
+  `unavailable` reply is silent). `Action::DaemonSetting` sends `settings.set`
+  (`Tag::SettingsSet`): the reply replaces `daemon_settings` + info toast `saved to
+  config.toml`; an error → error toast `settings: <message>`, values kept. Other clients'
+  changes aren't pushed (no settings event).
 - Lyrics fetch: `F` in the song modal → `Action::FetchLyrics` → `library.fetch_lyrics`
   (`Tag::LyricsFetch`); the reply goes to a toast (`fetch_message`: "lyrics found
   (timed|timed, needs sync|plain)", "no lyrics found", "instrumental", "kept your lyrics"); the modal
@@ -247,7 +265,7 @@ bold cyan border and title when focused, dim otherwise. `Pane::section()` names 
 ## Keymap
 The top modal's keys (else the focused pane's) are tried first; keys it ignores fall through to
 the global map, unless a prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
-`Ctrl-U`/`Ctrl-W` delete).
+`←`/`→`/`Home`/`End` move the text cursor, `Ctrl-U`/`Ctrl-W` delete).
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
 ±5 s, `L` loop, `s` stop (`/` belongs to the list panes; no global search key, R1), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…5` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
@@ -288,8 +306,9 @@ modal, `d` an info toast (already in the library).
 
 Logs: list pane keys (`G` = last entry, follows again).
 
-Settings: `↑↓`/`g`/`G` select, `←`/`→` previous/next value (so no seek there), `Enter`
-next value (wrapping); saved at once.
+Settings: `↑↓`/`g`/`G` select (headings skipped), `←`/`→` previous/next value (so no seek
+there; nothing on path rows), `Enter` next value (wrapping) or edit a path row; saved at
+once (TUI rows to `tui.toml`, daemon rows via `settings.set`).
 
 Queue pane (list pane keys, then): `Enter` jump (`player.jump`),
 `C` clear the queue (only here, F2; works on an empty cursor too, not on the filter row), `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
