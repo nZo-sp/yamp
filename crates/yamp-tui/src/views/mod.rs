@@ -242,8 +242,8 @@ pub fn fmt_ago(then: i64, now: i64) -> String {
     let s = (now - then).max(0);
     match s {
         ..60 => "now".into(),
-        ..3600 => format!("{}m", s / 60),
-        ..86_400 => format!("{}h", s / 3600),
+        60..3600 => format!("{}m", s / 60),
+        3600..86_400 => format!("{}h", s / 3600),
         _ => format!("{}d", s / 86_400),
     }
 }
