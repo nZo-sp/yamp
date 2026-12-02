@@ -1,13 +1,14 @@
 //! `?` help overlay: the keymap, grouped by view.
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-/// One key binding: keys, what they do, and the short label shown in the status bar's
-/// hints (`None` = only in the `?` overlay).
+/// One key binding: keys, what they do, and the short label shown in the key bar
+/// (`None` = only in the `?` overlay).
 type Binding = (&'static str, &'static str, Option<&'static str>);
 /// (section, bindings). View sections are named after `View::title`.
 type Section = (&'static str, &'static [Binding]);
@@ -148,7 +149,7 @@ pub const KEYMAP: &[Section] = &[
     (
         "Logs",
         &[
-            ("↑↓ jk", "scroll", Some("scroll")),
+            ("↑ ↓  j k", "scroll", Some("scroll")),
             ("g G", "top / bottom (follow)", Some("top/follow")),
         ],
     ),
@@ -167,6 +168,7 @@ pub const KEYMAP: &[Section] = &[
             ("click − +", "volume ±5", None),
             ("click the bar", "seek there", None),
             ("click a section", "open it (nav pane at the top)", None),
+            ("click a key", "in the bottom bar: press it", None),
             ("click a row", "select it (lists and popups)", None),
             ("double-click", "what ⏎ does there", None),
             ("wheel", "move / scroll 3 rows", None),
@@ -175,30 +177,66 @@ pub const KEYMAP: &[Section] = &[
     ),
 ];
 
-/// The status bar's key hints for `section`: its hinted bindings, then `? help`, as one
-/// line of at most `width` cells (whole entries are dropped from the right).
-pub fn hints(section: &str, width: usize) -> String {
-    let entries = KEYMAP
+/// One key bar entry: its key tokens (e.g. `["⏎", "a", "A"]`) and label.
+pub type BarEntry = (Vec<&'static str>, &'static str);
+
+/// The key bar entries for `section` (K1): its bindings with a hint label, then `? help`.
+pub fn bar_entries(section: &str) -> Vec<BarEntry> {
+    KEYMAP
         .iter()
         .filter(|s| s.0 == section)
         .flat_map(|s| s.1.iter())
-        .filter_map(|(keys, _, hint)| {
-            let keys = keys.split_whitespace().collect::<Vec<_>>().join(" ");
-            hint.map(|h| format!("{keys} {h}"))
-        })
-        .chain(std::iter::once("? help".to_string()));
-    let mut out = String::new();
+        .filter_map(|(keys, _, hint)| hint.map(|h| (keys.split_whitespace().collect(), h)))
+        .chain(std::iter::once((vec!["?"], "help")))
+        .collect()
+}
+
+/// Width of an entry drawn as `keys label` (tokens one space apart).
+pub fn entry_width((keys, label): &BarEntry) -> usize {
+    let tokens: usize = keys.iter().map(|k| k.chars().count()).sum();
+    tokens + keys.len().saturating_sub(1) + 1 + label.chars().count()
+}
+
+/// The leading entries that fit in `width` cells with 2-cell gaps (whole entries only).
+pub fn fit(entries: Vec<BarEntry>, width: usize) -> Vec<BarEntry> {
+    let mut used = 0;
+    let mut out = Vec::new();
     for e in entries {
-        let sep = if out.is_empty() { 0 } else { 2 };
-        if out.chars().count() + sep + e.chars().count() > width {
+        let w = entry_width(&e) + if out.is_empty() { 0 } else { 2 };
+        if used + w > width {
             break;
         }
-        if sep > 0 {
-            out.push_str("  ");
-        }
-        out.push_str(&e);
+        used += w;
+        out.push(e);
     }
     out
+}
+
+/// The key event a key token stands for, when it is one key (`↑↓` or `1…4` are not).
+pub fn parse_key(token: &str) -> Option<KeyEvent> {
+    let plain = |code| Some(KeyEvent::new(code, KeyModifiers::NONE));
+    match token {
+        "⏎" => plain(KeyCode::Enter),
+        "Esc" => plain(KeyCode::Esc),
+        "Del" => plain(KeyCode::Delete),
+        "Tab" => plain(KeyCode::Tab),
+        "S-Tab" => Some(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)),
+        "PgUp" => plain(KeyCode::PageUp),
+        "PgDn" => plain(KeyCode::PageDown),
+        "space" => plain(KeyCode::Char(' ')),
+        "↑" => plain(KeyCode::Up),
+        "↓" => plain(KeyCode::Down),
+        _ => {
+            let mut chars = token.chars();
+            match (chars.next(), chars.next(), chars.next(), chars.next()) {
+                (Some(c), None, ..) if c.is_ascii_graphic() => plain(KeyCode::Char(c)),
+                (Some('C'), Some('-'), Some(c), None) => {
+                    Some(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+                }
+                _ => None,
+            }
+        }
+    }
 }
 
 const KEY_WIDTH: usize = 16;
@@ -279,10 +317,19 @@ mod tests {
             .collect()
     }
 
+    /// The fitted entries as text, the way the key bar draws them.
+    fn hints(section: &str, width: usize) -> String {
+        fit(bar_entries(section), width)
+            .iter()
+            .map(|(keys, label)| format!("{} {label}", keys.join(" ")))
+            .collect::<Vec<_>>()
+            .join("  ")
+    }
+
     #[test]
     fn every_pane_has_hints_that_fit() {
         use crate::app::Pane;
-        let modals = ["Song", "Song form", "Search", "Finder"];
+        let modals = ["Song", "Song form", "Search", "Finder", "Prompts"];
         let panes = [
             Pane::Queue,
             Pane::Lyrics,
@@ -301,6 +348,13 @@ mod tests {
                 let h = hints(title, w);
                 assert!(h.chars().count() <= w, "{title} at {w}: {h}");
             }
+            // Every entry has at least one clickable key.
+            for (keys, label) in bar_entries(title) {
+                assert!(
+                    keys.iter().any(|k| parse_key(k).is_some()),
+                    "{title}: {keys:?} {label}"
+                );
+            }
         }
     }
 
@@ -313,6 +367,23 @@ mod tests {
         assert_eq!(hints("Library", 33), "⏎ a A play/end/next  f t x filter");
         assert_eq!(hints("Library", 5), "");
         assert_eq!(hints("Queue", 22), "⏎ play  d Del remove");
+    }
+
+    #[test]
+    fn parses_key_tokens() {
+        let k = |c| KeyEvent::new(c, KeyModifiers::NONE);
+        assert_eq!(parse_key("⏎"), Some(k(KeyCode::Enter)));
+        assert_eq!(parse_key("Del"), Some(k(KeyCode::Delete)));
+        assert_eq!(parse_key("A"), Some(k(KeyCode::Char('A'))));
+        assert_eq!(parse_key("?"), Some(k(KeyCode::Char('?'))));
+        assert_eq!(
+            parse_key("C-e"),
+            Some(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL))
+        );
+        assert_eq!(parse_key("S-Tab").map(|e| e.code), Some(KeyCode::BackTab));
+        assert_eq!(parse_key("↓"), Some(k(KeyCode::Down)));
+        assert_eq!(parse_key("↑↓"), None);
+        assert_eq!(parse_key("jk"), None);
     }
 
     #[test]

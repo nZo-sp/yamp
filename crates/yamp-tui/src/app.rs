@@ -422,6 +422,7 @@ impl App {
             MouseAction::ChangeVolume(d) => self.change_volume(d),
             MouseAction::Seek(ms) => self.seek_to(ms),
             MouseAction::Switch(v) => self.switch_view(v),
+            MouseAction::Key(k) => return self.on_key(k) || focused,
             MouseAction::SpectrumRate(d) => self.step_spectrum_rate(d),
             MouseAction::Click(list, index) => {
                 let op = if self.clicks.register(std::time::Instant::now(), list, index) {
@@ -749,7 +750,7 @@ impl App {
         true
     }
 
-    /// The `KEYMAP` section whose hints the status bar shows.
+    /// The `KEYMAP` section whose keys the key bar shows.
     pub fn hint_context(&self) -> &'static str {
         if self.modals.last() == Some(&Modal::Song) && self.song.form.is_some() {
             "Song form"
@@ -1388,7 +1389,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn status_bar_shows_message_left_and_hints_right() {
+    async fn bottom_row_key_bar_left_message_right() {
         let (mut app, _rx) = owning_app();
         app.error("next: queue is empty".into());
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 5)).unwrap();
@@ -1397,8 +1398,42 @@ mod tests {
         let bar: String = (0..60).map(|x| buf[(x, 4)].symbol()).collect();
         assert_eq!(
             bar,
-            " next: queue is empty        ⏎ play  d Del remove  J K move "
+            " ⏎ play  d Del remove  J K move        next: queue is empty "
         );
+        // Keys are highlighted, labels not.
+        assert_eq!(buf[(1, 4)].bg, ratatui::style::Color::Cyan);
+        assert_eq!(buf[(3, 4)].bg, ratatui::style::Color::Reset);
+    }
+
+    #[tokio::test]
+    async fn key_bar_clicks_press_keys() {
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
+        app.store.queue = yamp_proto::Queue {
+            current: Some(0),
+            songs: vec![song(1), song(2)],
+        };
+        app.queue_view.sync(&app.store.queue);
+        let r = rows(&render(&app, 100, 30));
+        let bar = r.last().unwrap();
+        assert!(bar.starts_with(" ⏎ play  d Del remove"), "{bar}");
+        let y = (r.len() - 1) as u16;
+        // A key token presses that key; a label presses the entry's first key.
+        app.on_term(click(col(bar, "Del"), y));
+        assert_eq!(app.logs.texts().last(), Some(&"queue: remove \"song 1\""));
+        app.on_term(click(col(bar, "clear"), y));
+        assert_eq!(app.logs.texts().last(), Some(&"queue: cleared"));
+        app.on_term(click(col(bar, "? help"), y));
+        assert!(app.help);
+        // A popup's keys replace the pane's, on the popup's layer.
+        app.help = false;
+        app.open_song(1);
+        app.song.set_detail(detail(1));
+        let r = rows(&render(&app, 100, 30));
+        let bar = r.last().unwrap();
+        assert!(bar.starts_with(" ⏎ play  t d tag +/-"), "{bar}");
+        app.on_term(click(col(bar, "close"), y));
+        assert!(app.modals.is_empty());
     }
 
     #[tokio::test]

@@ -228,26 +228,64 @@ fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Paragraph::new(Line::from(spans)), inner);
 }
 
+/// The bottom row: the key bar (K1) on the left, the quit prompt or the current message on
+/// the right (the message wins; whole key entries are dropped to make room).
 fn draw_status_bar(f: &mut Frame, area: Rect, app: &App) {
+    let message = if let Some(q) = app.quit_prompt.text() {
+        Some(Span::styled(q, Style::new().fg(Color::Yellow).bold()))
+    } else {
+        app.notice.as_ref().map(|n| {
+            let style = match n.level {
+                Level::Info => Style::new(),
+                Level::Error => Style::new().fg(Color::Red).bold(),
+            };
+            Span::styled(n.text.clone(), style)
+        })
+    };
+    let message_width = message.as_ref().map_or(0, |m| m.width() + 3);
+    let room = (area.width as usize).saturating_sub(message_width + 1);
+    draw_key_bar(f, area, app, room);
+    if let Some(m) = message {
+        let right = Line::from(vec![m, Span::raw(" ")]).right_aligned();
+        f.render_widget(Paragraph::new(right), area);
+    }
+}
+
+/// The key bar (K1): the hinted keys of `App::hint_context`'s `KEYMAP` section, then
+/// `? help`, in at most `room` cells from the left. Keys are highlighted; a click on a key
+/// presses it, on a label the entry's first key (`Hit::Key`).
+fn draw_key_bar(f: &mut Frame, area: Rect, app: &App, room: usize) {
+    let key_style = Style::new().fg(Color::Black).bg(Color::Cyan);
+    let entries = help::fit(help::bar_entries(app.hint_context()), room);
     let mut spans = vec![Span::raw(" ")];
-    if let Some(q) = app.quit_prompt.text() {
-        spans.push(Span::styled(q, Style::new().fg(Color::Yellow).bold()));
-    } else if let Some(n) = &app.notice {
-        let style = match n.level {
-            Level::Info => Style::new(),
-            Level::Error => Style::new().fg(Color::Red).bold(),
-        };
-        spans.push(Span::styled(n.text.clone(), style));
+    let mut x = area.x + 1;
+    for (i, (keys, label)) in entries.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+            x += 2;
+        }
+        let first = keys.iter().find_map(|k| help::parse_key(k));
+        for (j, k) in keys.iter().enumerate() {
+            if j > 0 {
+                spans.push(Span::styled(" ", key_style));
+                x += 1;
+            }
+            let w = Span::raw(*k).width() as u16;
+            if let Some(ev) = help::parse_key(k) {
+                app.hits.push(Rect::new(x, area.y, w, 1), Hit::Key(ev));
+            }
+            spans.push(Span::styled(*k, key_style));
+            x += w;
+        }
+        let label = format!(" {label}");
+        let w = Span::raw(label.as_str()).width() as u16;
+        if let Some(ev) = first {
+            app.hits.push(Rect::new(x, area.y, w, 1), Hit::Key(ev));
+        }
+        spans.push(Span::raw(label));
+        x += w;
     }
-    let left = Line::from(spans);
-    // The message wins; the hints get what is left (2-cell gap, 1 at the right edge).
-    let room = (area.width as usize).saturating_sub(left.width() + 3);
-    let hints = help::hints(app.hint_context(), room);
-    f.render_widget(Paragraph::new(left).reversed(), area);
-    if !hints.is_empty() {
-        let right = Line::from(format!("{hints} ")).dim().right_aligned();
-        f.render_widget(Paragraph::new(right).reversed(), area);
-    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 /// `m:ss` (or `h:mm:ss`).

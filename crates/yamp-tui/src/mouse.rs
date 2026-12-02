@@ -25,6 +25,8 @@ pub enum Hit {
     /// A whole pane: a click inside it focuses it (F1). Not an action of its own: list rows
     /// and buttons in it still get the click.
     Pane(Pane),
+    /// A key of the key bar: a click presses it.
+    Key(crossterm::event::KeyEvent),
     /// A section button of the nav pane.
     Nav(View),
     /// `◂` (negative) / `▸` (positive) on the visualizer border: spectrum rate step.
@@ -109,6 +111,8 @@ pub enum MouseAction {
     ChangeVolume(i16),
     Seek(u64),
     Switch(View),
+    /// Press this key (key bar).
+    Key(crossterm::event::KeyEvent),
     /// Step the spectrum rate down (negative) or up.
     SpectrumRate(i8),
     /// A click on item `index` of a list (the app turns a second one into a double-click).
@@ -192,6 +196,7 @@ fn click(area: Rect, hit: Hit, status: Option<&Status>, x: u16, y: u16) -> Optio
         }
         Hit::Nav(v) => Some(MouseAction::Switch(v)),
         Hit::Pane(_) => None,
+        Hit::Key(k) => Some(MouseAction::Key(k)),
         Hit::SpectrumRate(d) => Some(MouseAction::SpectrumRate(d.signum())),
         Hit::List { list, first } => {
             Some(MouseAction::Click(list, first + usize::from(y - area.y)))

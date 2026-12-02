@@ -192,7 +192,7 @@ open (`Esc` returns to it). `/` (global) closes all modals and opens the search 
 its query field focused; `Esc` in that field closes the modal if nothing was searched
 yet (`Search::on_key` returns `Ignored` so the app pops it). Keys go to the top modal instead of the view; an `Esc` the modal
 ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav click, `/`)
-closes all modals. The status bar hints use the top modal's `KEYMAP` section.
+closes all modals. The key bar uses the top modal's `KEYMAP` section.
 
 ## Focus
 `Pane` (spec 011 F1): `Queue`, `Lyrics`, `Library`, `Jobs`, `Logs`. `App::panes()` lists the
@@ -278,19 +278,23 @@ border says `connecting…` or `disconnected · retry in Ns` (rounded up). Insid
 section buttons ` Now playing │ Library │ Download │ Logs ` (` ♪` while playing), the
 active one bold reversed; each button (with its padding) is a `Hit::Nav(View)`.
 
-## Status bar
-Left: the quit prompt or the current `Notice` (`App::info` /
-`App::error`; a newer one replaces the older). Errors are red and expire after 5 s through
-a `select!` branch that sleeps until `notice.until` (no timer while no error is shown);
-info stays until replaced, and a new command clears it. Right: key hints for
-`App::hint_context()` (the song form → `Song form`, a focused prompt → `Prompts`, else the top modal's section, else
-the view's title), built by
-`help::hints` from the `KEYMAP` entries with a hint label, then `? help`; whole entries
-are dropped from the right when the message leaves too little room.
+## Bottom row
+Left: the key bar (K1, `draw_key_bar`): `help::bar_entries(App::hint_context())` (the
+`KEYMAP` entries with a hint label, then `? help`; the song form → `Song form`, a focused
+prompt → `Prompts`, else the top modal's section, else `Pane::section()`), as many whole
+entries as `help::fit` lets in. Key tokens are black on cyan, labels plain. Every token
+`help::parse_key` understands (`⏎`, `Esc`, `Del`, `Tab`, `S-Tab`, `PgUp`, `PgDn`, `↑`, `↓`,
+`space`, one printable char, `C-x`) is a `Hit::Key(KeyEvent)`; the label presses the
+entry's first such key. A click → `MouseAction::Key` → `App::on_key`, so it goes through the
+same routing as the key. The bar is drawn after the popups, so its hits sit on the top layer.
+Right: the quit prompt or the current `Notice` (`App::info` / `App::error`; a newer one
+replaces the older); it wins the room. Errors are red and expire after 5 s through a
+`select!` branch that sleeps until `notice.until` (no timer while no error is shown); info
+stays until replaced, and a new command clears it.
 
 ## Invariants / gotchas
 - The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` (which also
-  feeds the status bar hints) and this doc. Change them together. Every `View::title` (and `Song`, `Song form`, `Search`)
+  feeds the key bar) and this doc. Change them together. Every `Pane::section()` (and `Song`, `Song form`, `Search`, `Finder`, `Prompts`)
   must name a `KEYMAP` section (tested).
 - Volume and seek update `Store` optimistically before the request, so repeated keys add
   up; the daemon's event then confirms or corrects the value.
