@@ -2,9 +2,11 @@
 //! scrolling and mouse rows. The owner keeps the items and gives one display line per item
 //! ([`ListPane::set_lines`]); the filter matches those lines with [`Fuzzy`] as you type.
 //! An owner that also gives each item's tags ([`ListPane::set_tagged_lines`]) gets the
-//! tag terms of [`crate::tag_filter`] in its filter row (spec 014 D2–D5).
+//! tag terms of [`crate::tag_filter`] in its filter row (spec 014 D2–D5). An owner can
+//! also opt in to a marked-item selection ([`ListPane::selectable`], spec 014 D6/D7/D14).
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
@@ -37,6 +39,10 @@ pub struct ListPane {
     tail: bool,
     /// Search mode (Download, S4): the query doesn't filter the items, `⏎` submits it.
     search: bool,
+    /// `Ins` / `*` mark items (D6).
+    selectable: bool,
+    /// Marked items (indices into `lines`), shown or not (D7).
+    marked: BTreeSet<usize>,
     /// The first shown item on screen, kept across frames so the list scrolls smoothly.
     offset: Cell<usize>,
     /// Item rows at the last draw (paging).
@@ -74,6 +80,34 @@ impl ListPane {
         }
     }
 
+    /// A pane with a selection: `Ins` toggles the cursor's item and moves down, `*` marks
+    /// every shown item, or unmarks them if all are marked.
+    #[allow(dead_code)] // Library/Queue opt in from plan 020 tasks 5-6
+    pub fn selectable() -> Self {
+        Self {
+            selectable: true,
+            ..Self::default()
+        }
+    }
+
+    /// The marked items, in list order. Marks survive filter changes; the owner keeps
+    /// them meaningful across `set_lines` (indices past the end are dropped).
+    #[allow(dead_code)] // Library/Queue opt in from plan 020 tasks 5-6
+    pub fn marked(&self) -> Vec<usize> {
+        self.marked.iter().copied().collect()
+    }
+
+    #[allow(dead_code)] // Library/Queue opt in from plan 020 tasks 5-6
+    pub fn set_marked(&mut self, items: impl IntoIterator<Item = usize>) {
+        let len = self.lines.len();
+        self.marked = items.into_iter().filter(|&i| i < len).collect();
+    }
+
+    #[allow(dead_code)] // Library/Queue opt in from plan 020 tasks 5-6
+    pub fn clear_marked(&mut self) {
+        self.marked.clear();
+    }
+
     /// Replaces the lines. The cursor goes to item `keep` (an index into the new lines) if
     /// it is shown, else stays on its row (clamped); in tail mode a cursor that was on the
     /// last item stays on the last item.
@@ -102,6 +136,8 @@ impl ListPane {
     }
 
     fn refilter(&mut self, keep: Option<usize>) {
+        let len = self.lines.len();
+        self.marked.retain(|&i| i < len);
         self.shown = if self.search {
             (0..self.lines.len()).collect()
         } else if let Some(tags) = &self.tags {
@@ -265,6 +301,23 @@ impl ListPane {
         let last = self.shown.len().saturating_sub(1);
         let page = self.height.get().max(1);
         match key.code {
+            KeyCode::Insert if self.selectable => {
+                if let Some(item) = self.selected_item() {
+                    if !self.marked.remove(&item) {
+                        self.marked.insert(item);
+                    }
+                    self.selected = (self.selected + 1).min(last);
+                }
+            }
+            KeyCode::Char('*') if self.selectable => {
+                if self.shown.iter().all(|i| self.marked.contains(i)) {
+                    for i in &self.shown {
+                        self.marked.remove(i);
+                    }
+                } else {
+                    self.marked.extend(self.shown.iter().copied());
+                }
+            }
             KeyCode::Up if self.selected == 0 => self.on_filter = true,
             KeyCode::Up => self.selected -= 1,
             KeyCode::Down => self.selected = (self.selected + 1).min(last),
@@ -371,6 +424,17 @@ impl ListPane {
             })
             .collect();
         f.render_widget(Paragraph::new(lines), items);
+        let marked = Style::new().fg(Color::Yellow).bold();
+        for (y, i) in self.shown[offset..].iter().take(height).enumerate() {
+            if self.marked.contains(i) {
+                let r = Rect {
+                    y: items.y + y as u16,
+                    height: 1,
+                    ..items
+                };
+                f.buffer_mut().set_style(r, marked);
+            }
+        }
         if !self.on_filter && self.selected >= offset && self.selected < offset + height {
             let cursor = Rect {
                 y: items.y + (self.selected - offset) as u16,
@@ -425,6 +489,12 @@ impl ListPane {
         }
         f.render_widget(line, area);
         let mut right = info.to_string();
+        if !self.marked.is_empty() {
+            if !right.is_empty() {
+                right.push_str(" · ");
+            }
+            right.push_str(&format!("{} selected", self.marked.len()));
+        }
         if self.is_filtered() {
             if !right.is_empty() {
                 right.push_str(" · ");
@@ -749,6 +819,87 @@ mod tests {
             r[0].contains("#rock ") && !r[0].contains("#rockabilly"),
             "{r:?}"
         );
+    }
+
+    #[test]
+    fn selection_marks_shown_items_and_survives_the_filter() {
+        let mut p = ListPane::selectable();
+        p.set_lines(
+            ["alpha", "beta", "gamma", "delta"]
+                .map(String::from)
+                .to_vec(),
+            None,
+        );
+        let ins = key(KeyCode::Insert);
+        assert_eq!(p.on_key(ins), ListKey::Moved);
+        assert_eq!((p.marked(), p.selected_item()), (vec![0], Some(1)));
+        p.on_key(ch('G'));
+        p.on_key(ins);
+        p.on_key(ins);
+        assert_eq!(
+            p.marked(),
+            [0],
+            "toggled back; the cursor stays on the last row"
+        );
+        // `*`: some unmarked → all shown; all marked → none.
+        p.on_key(ch('*'));
+        assert_eq!(p.marked(), [0, 1, 2, 3]);
+        p.on_key(ch('*'));
+        assert!(p.marked().is_empty());
+        // Over a filter: only shown rows change; hidden marks stay.
+        p.set_marked([2]);
+        p.on_key(ch('/'));
+        for c in "ta".chars() {
+            p.on_key(ch(c));
+        }
+        assert_eq!(p.shown().len(), 2, "beta, delta");
+        assert_eq!(p.on_key(ch('*')), ListKey::Moved);
+        assert_eq!(p.query(), "ta*", "on the filter row `*` is text");
+        p.on_key(key(KeyCode::Backspace));
+        p.on_key(key(KeyCode::Down));
+        p.on_key(ch('*'));
+        assert_eq!(p.marked(), [1, 2, 3]);
+        p.on_key(ch('*'));
+        assert_eq!(p.marked(), [2], "the hidden mark stays");
+        let r = render(&p, 30, 4);
+        assert!(r[0].contains("1 selected · 2/4"), "{r:?}");
+        // Marks past the end go with the lines; clear.
+        p.set_lines(vec!["x".into(), "y".into()], None);
+        assert!(p.marked().is_empty());
+        p.set_marked([0, 1, 5]);
+        assert_eq!(p.marked(), [0, 1]);
+        p.clear_marked();
+        assert!(p.marked().is_empty());
+        // Not selectable: Ins and `*` are the owner's.
+        let mut q = pane(&["a"]);
+        assert_eq!(q.on_key(ins), ListKey::Ignored);
+        assert_eq!(q.on_key(ch('*')), ListKey::Ignored);
+    }
+
+    #[test]
+    fn marked_rows_are_yellow_bold_under_the_cursor() {
+        let mut p = ListPane::selectable();
+        p.set_lines(vec!["a".into(), "b".into()], None);
+        p.set_marked([0, 1]);
+        let mut t = Terminal::new(TestBackend::new(10, 3)).unwrap();
+        let hits = Hits::default();
+        t.draw(|f| {
+            p.draw(f, f.area(), &hits, ListId::Logs, true, "", |i, _| {
+                Line::raw(p.lines[i].clone())
+            })
+        })
+        .unwrap();
+        let buf = t.backend().buffer();
+        let marked = buf[(0, 2)].style();
+        assert_eq!(marked.fg, Some(Color::Yellow));
+        assert!(marked.add_modifier.contains(ratatui::style::Modifier::BOLD));
+        let cursor = buf[(0, 1)].style();
+        assert!(
+            cursor
+                .add_modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        );
+        assert_eq!(cursor.fg, Some(Color::Yellow));
     }
 
     #[test]

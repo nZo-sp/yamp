@@ -32,7 +32,7 @@ queue `Del` on the selection, `Alt+↑/↓` move, removal of queue `d`/`C`/`J`/`
   or `set_tags`). The filter uses `tag_filter` for tag terms and `Fuzzy` for the text part
   (D5 order, marks on text only). Library: drop `tags` state, prompt, `t`/`x`/`P`, `tags:`
   info. Load by `u`/`o` only. Add the tag hint to the filter row info. Fix tests.
-- [ ] 4. [M] `ListPane` selection (opt-in): marked item set, `Ins` (toggle + down), `*`
+- [x] 4. [M] `ListPane` selection (opt-in): marked item set, `Ins` (toggle + down), `*`
   (all/none over shown rows), only on the items, yellow bold rows (D14), `marked()` /
   `set_marked()` / `clear_marked()` for owners. Unit tests.
 - [ ] 5. [M] Library selection: opt in, keep the selection by song id across reloads (drop

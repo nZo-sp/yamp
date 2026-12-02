@@ -102,7 +102,12 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   filter row as row 0 (`on_filter`), `shown` = item indices matching the query (`Fuzzy`,
   blank = all in order; with `set_tagged_lines(lines, tags, keep)` the query's tag terms
   filter first, in list order, and only its text part is fuzzy-ranked and marked; the
-  filter row then shows `tag_hint()` in cyan, as many `#tag`s as fit before the info), `selected_item`, `select(row)` (mouse), `scroll(rows)` (wheel,
+  filter row then shows `tag_hint()` in cyan, as many `#tag`s as fit before the info),
+  `ListPane::selectable()` = opt-in selection (spec 014 D6/D7/D14): `marked` item set
+  (`marked()` in list order, `set_marked`, `clear_marked`; indices past the end dropped on
+  `set_lines`), on the items `Ins` toggles + moves down and `*` marks every shown row or,
+  if all are marked, unmarks them; hidden marks stay; marked rows drawn yellow bold under
+  the cursor; the filter row info gets `N selected`, `selected_item`, `select(row)` (mouse), `scroll(rows)` (wheel,
   never enters the filter row), `on_key` → `ListKey::{Moved, Ignored}` (ignored keys are
   the owner's item keys, then global), `draw(…, row(item, marks))` (filter row, then the
   rows from the owner's callback, cursor reversed, `Hit::List` over the item rows,
