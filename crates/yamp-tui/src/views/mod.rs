@@ -48,6 +48,8 @@ pub enum Action {
     FetchLyrics(SongId),
     /// Send `library.mark_lyrics_synced` for this song; the reply goes to the status bar.
     MarkLyricsSynced(SongId),
+    /// Send `library.reset_plays` for this song; the reply goes to the status bar.
+    ResetPlays(SongId),
     /// Show a message in the status bar.
     Notice(Level, String),
     /// Send a command, then show `info` in the status bar; `close` closes the top popup

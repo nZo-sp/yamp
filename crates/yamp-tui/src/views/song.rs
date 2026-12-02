@@ -1,4 +1,5 @@
-//! Song detail: metadata, tags (add/remove inline) and lyrics (edited in `$EDITOR`).
+//! Song detail: metadata, play stats (reset with a confirm), tags (add/remove inline) and
+//! lyrics (edited in `$EDITOR`).
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
@@ -10,7 +11,7 @@ use yamp_proto::{EnqueuePosition, LyricsFormat, LyricsSource, Method, SongDetail
 
 use super::input::{Prompt, PromptKey};
 use super::meta_form::{FormKey, MetaForm};
-use super::{Action, fmt_ms};
+use super::{Action, fmt_ago, fmt_ms, now_secs};
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
 
@@ -34,6 +35,8 @@ pub struct SongView {
     pub pending: Option<PendingLyrics>,
     /// The metadata form (`E`), drawn over the tags and lyrics.
     pub form: Option<MetaForm>,
+    /// `X` asked "Reset play stats? [y/N]".
+    pub confirm_reset: bool,
     pub generation: u64,
     pub loading: bool,
     /// What `detail` was fetched for (library revision, connect count); `None` forces a
@@ -61,7 +64,7 @@ impl SongView {
     }
 
     pub fn has_focus(&self) -> bool {
-        self.prompt.is_some() || self.pending.is_some() || self.form.is_some()
+        self.prompt.is_some() || self.pending.is_some() || self.form.is_some() || self.confirm_reset
     }
 
     /// The lyrics to put in the editor, and the file extension to use.
@@ -102,6 +105,14 @@ impl SongView {
     }
 
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
+        if self.confirm_reset {
+            // Only `y` resets; any other key cancels.
+            self.confirm_reset = false;
+            return match (key.code, &self.detail) {
+                (KeyCode::Char('y'), Some(d)) => Action::ResetPlays(d.song.id),
+                _ => Action::Redraw,
+            };
+        }
         if let Some(p) = &self.pending {
             let format = match key.code {
                 KeyCode::Char('p') => LyricsFormat::Plain,
@@ -190,6 +201,7 @@ impl SongView {
                 };
             }
             KeyCode::Char('E') => self.form = Some(MetaForm::new(&detail.song)),
+            KeyCode::Char('X') => self.confirm_reset = true,
             KeyCode::Enter => {
                 return Action::Command(Method::QueueAdd {
                     songs: Some(vec![id]),
@@ -255,6 +267,7 @@ impl SongView {
             Line::from(title),
             Line::from(format!(" {info}")),
             Line::from(format!(" {}", s.path)).dim(),
+            Line::from(format!(" {}", stats_line(s, now_secs()))).dim(),
         ];
         f.render_widget(Paragraph::new(head_lines), head);
 
@@ -322,7 +335,9 @@ impl SongView {
             Hit::List { list, first: 0 },
         );
 
-        if let Some(p) = &self.pending {
+        if self.confirm_reset {
+            f.render_widget(Line::from(" Reset play stats? [y/N]").bold(), footer);
+        } else if let Some(p) = &self.pending {
             let guess = match p.guess {
                 LyricsFormat::Plain => "plain",
                 LyricsFormat::Lrc => "lrc",
@@ -345,13 +360,27 @@ impl SongView {
             f.render_widget(
                 Line::from(format!(
                     " ⏎ play now · t add tag · d remove tag · ↑↓ select tag · \
-                     e edit lyrics · F fetch lyrics · {sync}E edit metadata · J/K scroll lyrics · \
-                     esc close",
+                     e edit lyrics · F fetch lyrics · {sync}E edit metadata · X reset plays · \
+                     J/K scroll lyrics · esc close",
                 ))
                 .dim(),
                 footer,
             );
         }
+    }
+}
+
+/// `plays: 12 · last: 3h ago`, or `plays: 0` when never played.
+fn stats_line(s: &yamp_proto::Song, now: i64) -> String {
+    match s.last_played {
+        Some(t) if s.play_count > 0 => {
+            let ago = match fmt_ago(t, now) {
+                a if a == "now" => "just now".to_string(),
+                a => format!("{a} ago"),
+            };
+            format!("plays: {} · last: {ago}", s.play_count)
+        }
+        _ => format!("plays: {}", s.play_count),
     }
 }
 
@@ -406,6 +435,36 @@ mod tests {
             }),
         });
         v
+    }
+
+    #[test]
+    fn stats_line_and_reset_confirm() {
+        let mut v = view(&[], None);
+        let now = 1_000_000;
+        let song = &v.detail.as_ref().unwrap().song;
+        assert_eq!(stats_line(song, now), "plays: 0");
+        let played = Song {
+            play_count: 12,
+            last_played: Some(now - 3 * 3600),
+            ..song.clone()
+        };
+        assert_eq!(stats_line(&played, now), "plays: 12 · last: 3h ago");
+        let just = Song {
+            last_played: Some(now),
+            ..played
+        };
+        assert_eq!(stats_line(&just, now), "plays: 12 · last: just now");
+
+        // Anything but `y` cancels, and the key is swallowed.
+        assert_eq!(v.on_key(key(KeyCode::Char('X'))), Action::Redraw);
+        assert!(v.has_focus());
+        assert_eq!(v.on_key(key(KeyCode::Enter)), Action::Redraw);
+        assert!(!v.has_focus());
+        v.on_key(key(KeyCode::Char('X')));
+        assert_eq!(v.on_key(key(KeyCode::Char('Y'))), Action::Redraw);
+        v.on_key(key(KeyCode::Char('X')));
+        assert_eq!(v.on_key(key(KeyCode::Char('y'))), Action::ResetPlays(7));
+        assert!(!v.confirm_reset);
     }
 
     #[test]

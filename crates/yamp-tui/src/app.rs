@@ -91,6 +91,8 @@ pub enum Tag {
     LyricsFetch,
     /// `library.mark_lyrics_synced` from the song modal.
     LyricsSynced,
+    /// `library.reset_plays` from the song modal.
+    PlaysReset,
     /// `spectrum.subscribe`: an `unknown_method` reply marks the daemon as too old (S9).
     Spectrum,
     /// A page of the finder's songs: (load generation, offset).
@@ -517,6 +519,12 @@ impl App {
                 self.clear_info();
                 self.client
                     .request(Method::MarkLyricsSynced { id }, Tag::LyricsSynced);
+                true
+            }
+            Action::ResetPlays(id) => {
+                self.clear_info();
+                self.client
+                    .request(Method::ResetPlays { id }, Tag::PlaysReset);
                 true
             }
             Action::Notice(level, text) => {
@@ -1167,6 +1175,10 @@ impl App {
             Tag::LyricsSynced => match reply {
                 Ok(_) => self.info("lyrics marked as synced".into()),
                 Err(e) => self.error(format!("lyrics: {}", e.message)),
+            },
+            Tag::PlaysReset => match reply {
+                Ok(_) => self.info("play stats reset".into()),
+                Err(e) => self.error(format!("play stats: {}", e.message)),
             },
             Tag::Spectrum => match reply {
                 Err(e) if e.code == ErrorCode::UnknownMethod => {
@@ -2248,6 +2260,24 @@ mod tests {
         app.on_client(ClientMsg::Event(Event::SongUpdated(song(1))));
         assert!(app.sync_views());
         assert!(app.song.loading);
+
+        // Play stats reset (spec 010, P7).
+        app.on_reply(Tag::PlaysReset, Ok(serde_json::to_value(song(1)).unwrap()));
+        assert_eq!(
+            app.notice.as_ref().map(|n| (n.level, n.text.as_str())),
+            Some((Level::Info, "play stats reset"))
+        );
+        app.on_reply(
+            Tag::PlaysReset,
+            Err(yamp_proto::ApiError::new(
+                ErrorCode::NotFound,
+                "no such song",
+            )),
+        );
+        assert_eq!(
+            app.notice.as_ref().map(|n| (n.level, n.text.as_str())),
+            Some((Level::Error, "play stats: no such song"))
+        );
     }
 
     // ---- lyrics (spec 005) ----
