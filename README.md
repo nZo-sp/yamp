@@ -102,7 +102,7 @@ The nav pane at the top lists the sections (`Alt+1…4`, `Alt+←`/`Alt+→`, or
 the connection state in its title colour. A section has one or more panes; `Tab` /
 `Shift-Tab` move the focus between them (or click one), and keys act on the focused pane.
 Sections: **Now playing** (song, progress, queue: `Enter` jump, `d`
-remove, `J`/`K` move, `C` clear; timed lyrics roll beside the queue, or above it under 80 columns;
+remove, `J`/`K` move (not while filtered), `C` clear; timed lyrics roll beside the queue, or above it under 80 columns;
 the small equalizer shows the live spectrum of what plays, `v` swaps lyrics and queue for
 a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (`f` text filter, `t` tag filter,
 `u` never played only, `o` sort by recently / most played, enqueue; `Plays` and `Last` columns),

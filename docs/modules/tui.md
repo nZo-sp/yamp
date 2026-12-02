@@ -32,8 +32,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
   `Action` (what a view asks the app to do), nav pane (`draw_nav`), key bar, toast, quit dialog, `fmt_ms`;
-  `now_playing.rs`: the player box and the queue (playing entry `▶` + green, `QueueView`
-  cursor reversed; both combine on one row). Full layout (11 rows): display window
+  `queue.rs`: `QueuePane` (the queue pane, any section: a `ListPane` over `title — artist`
+  lines, playing entry `▶` + green; `sync`, `cursor` = entry index, `on_key`) and `draw`;
+  `now_playing.rs`: the player box above the queue pane. Full layout (11 rows): display window
   (pulsing icon, marquee title, artist — album, `━●─` progress), right panel (2-row
   equalizer, LED volume `VOL ■■□…` with `−`/`+` under the first/last segment), and a row
   of tape-deck keys (`Button`: raised = bold border, pressed = lit face; ▶/⏸/↻ held by
@@ -186,7 +187,7 @@ to the first item; other keys (`Tab`, `Alt+N`, arrows `←`/`→`) fall through.
 first item or `/` go to the filter row. Editing the query puts the cursor on the best
 match. The filter row shows ` / filter` (dim) or the query, and `shown/total` while
 filtered; the cursor row is reversed. `App::filter_row_focused` makes the key bar show the
-`Filter` section. Users: Logs.
+`Filter` section. Users: Logs, Queue. No list uses `j`/`k` (F3).
 
 ## Logs
 `App.logs` records, in memory only: every notice (`notify` logs it), connect and the first
@@ -257,16 +258,16 @@ quit (see *Quit prompt*).
   (`stop_deadline`, a `select!` branch in `run`). A disconnect while `Asking` hides the
   prompt.
 
-Library: `↑↓`/`jk`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue now, `a` end,
+Library: `↑↓`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue now, `a` end,
 `A` next, `f` text filter, `t` tag expression, `u` never played only (`played: false`), `o`
 sort default → recent → most played, `x` clear text, tags and never-played (not the sort),
 `P` play tags (replaces the queue), `i` song detail, `R` rescan. Changing a filter or the
 sort goes back to page 1; the filter line shows `sort: …` and `never played` when set.
 
-Download (jobs, newest first): `↑↓`/`jk`, `g`/`G`; on a job finished while connected:
+Download (jobs, newest first): `↑↓`, `g`/`G`; on a job finished while connected:
 `Enter` enqueue now, `a` end, `A` next, `i` song modal.
 
-Search modal: `/` edit the query, `o` next provider (searches again), `↑↓`/`jk`/`g`/`G`
+Search modal: `/` edit the query, `o` next provider (searches again), `↑↓`/`g`/`G`
 over the library hits then the remote hits. Library hit or `✓` remote hit: `Enter` play
 now, `a` end, `A` next, `i` song modal. Other remote hit: `Enter`/`a`/`A` `downloads.add`
 with `enqueue` now/end/next, `d` download only. `Esc` closes. The cursor stays on a moved-to
@@ -278,15 +279,16 @@ Finder: typing edits the query (`Backspace`, `Ctrl-U`, `Ctrl-W`), `↑↓`/`Ctrl
 move, `Enter` play now and close, `Tab` add next, `Ctrl-E` add at the end, `Ctrl-O` song
 popup, `Esc`/`Ctrl-P` close.
 
-Queue pane (cursor): `↑↓`/`jk`/`g`/`G` move, `Enter` jump (`player.jump`),
-`C` clear the queue (only here, F2; works on an empty cursor too), `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
-`queue_changed` event confirms), `i` opens the selected entry's song (modal). Now playing, full layout
+Queue pane (list pane keys, then): `Enter` jump (`player.jump`),
+`C` clear the queue (only here, F2; works on an empty cursor too, not on the filter row), `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
+`queue_changed` event confirms; while filtered only an info toast, L3), `i` opens the selected entry's song (modal). Now playing, full layout
 only (keys the focused pane ignores): `v` toggles the big visualizer, `r` cycles the spectrum rate
 10 → 20 → 30 → 10 (not with an older daemon). The cursor is set
 to the current entry when the queue fills, then stays on its index (track changes don't
-move it) and is clamped when the queue shrinks (`QueueView::sync` after every event). Song modal: `Esc` close, `E` metadata form (`Tab`/`↑↓`/`S-Tab` field, `Enter` save,
+move it) and is clamped when the queue shrinks (`QueuePane::sync` after every event; the
+cursor holds an entry index, so it stays right while filtered). Song modal: `Esc` close, `E` metadata form (`Tab`/`↑↓`/`S-Tab` field, `Enter` save,
 `Esc` cancel; a local error keeps the form open), `Enter` enqueue now, `t` add tag, `d`/`Del`
-remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `F` fetch lyrics
+remove the selected tag, `↑↓` select tag, `e` edit lyrics, `F` fetch lyrics
 (lrclib.net), `S` mark lyrics synced (only when they need sync: `Action::MarkLyricsSynced` →
 `library.mark_lyrics_synced`, `Tag::LyricsSynced`; else an info toast; the footer shows
 `S` only then; the lyrics header adds `· needs sync`), `X` reset play stats (footer

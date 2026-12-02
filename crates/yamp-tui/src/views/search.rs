@@ -222,8 +222,8 @@ impl Search {
         }
         let len = self.len();
         match key.code {
-            KeyCode::Down | KeyCode::Char('j') if self.selected + 1 < len => self.selected += 1,
-            KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
+            KeyCode::Down if self.selected + 1 < len => self.selected += 1,
+            KeyCode::Up => self.selected = self.selected.saturating_sub(1),
             KeyCode::Char('g') => self.selected = 0,
             KeyCode::Char('G') => self.selected = len.saturating_sub(1),
             KeyCode::Char('/') => self.open(),
@@ -517,7 +517,7 @@ mod tests {
         assert_eq!(s.on_key(key(KeyCode::Char('i'))), Action::Open(7));
         assert_eq!(s.on_key(key(KeyCode::Char('d'))), Action::Ignored);
 
-        s.on_key(key(KeyCode::Char('j')));
+        s.on_key(key(KeyCode::Down));
         let download = |id: &str, enqueue| {
             Action::Command(Method::DownloadAdd {
                 provider: "ytdlp".into(),
@@ -555,7 +555,7 @@ mod tests {
     fn cursor_stays_on_its_remote_hit_when_library_hits_arrive() {
         let mut s = submitted("x");
         s.set_remote(vec![track("r1"), track("r2")]);
-        s.on_key(key(KeyCode::Char('j')));
+        s.on_key(key(KeyCode::Down));
         assert_eq!(s.hit(), Some(Hit::Remote(&track("r2"))));
         s.set_library(vec![song(1), song(2), song(3)]);
         assert_eq!(s.hit(), Some(Hit::Remote(&track("r2"))));

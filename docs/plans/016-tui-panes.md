@@ -21,7 +21,7 @@ of R1.
 
 ## Tasks
 - [x] 1. [L] `ListPane` component: filter row as row 0, `↑` from the first item / `/` to reach it, typing filters instantly, `↓`/`Enter`/`Esc` rules, cursor/scroll/mouse; Logs on it (L1, L2, S5) + tests.
-- [ ] 2. [M] Queue pane on `ListPane`, shared by any view; keys `Enter`/`d`/`J`/`K`/`C`/`i`, `J`/`K` disabled while filtered; drop `j`/`k` everywhere (L3, F3) + tests.
+- [x] 2. [M] Queue pane on `ListPane`, shared by any view; keys `Enter`/`d`/`J`/`K`/`C`/`i`, `J`/`K` disabled while filtered; drop `j`/`k` everywhere (L3, F3) + tests.
 - [ ] 3. [L] Library on `ListPane`: load every song matching `t`/`u`/`o` in pages of 1000 (reload on change/reconnect/filter change), instant filter, blank = sort order; remove the finder popup and `Ctrl-P` (S3) + tests.
 - [ ] 4. [M] Library view layout: one-line mini player (clickable transport) on top, library + queue panes side by side, stacked under 100 columns (S2) + tests.
 - [ ] 5. [M] Now playing: lyrics pane always shown in the full layout (timed roll, plain static + scroll when focused, `no lyrics`), hidden in compact; remove the big visualizer `v`/`r` (S1) + tests.
@@ -31,3 +31,5 @@ of R1.
 ## Review notes
 - Task 1: `/` is the list panes' filter key (L2), so the search popup moved to `Ctrl-F`
   until plan 017 replaces it with the Download search pane.
+- Task 2: `J`/`K` on a filtered queue give an info toast instead of doing nothing. `/` is
+  not in the key bar (the filter row shows it); the help overlay lists it.

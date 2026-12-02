@@ -10,6 +10,7 @@ pub mod list_pane;
 pub mod logs;
 pub mod meta_form;
 pub mod now_playing;
+pub mod queue;
 pub mod quit;
 pub mod search;
 pub mod song;

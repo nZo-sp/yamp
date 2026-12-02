@@ -32,8 +32,8 @@ impl Downloads {
         let len = store.downloads.len();
         self.selected = self.selected.min(len.saturating_sub(1));
         match key.code {
-            KeyCode::Down | KeyCode::Char('j') if self.selected + 1 < len => self.selected += 1,
-            KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
+            KeyCode::Down if self.selected + 1 < len => self.selected += 1,
+            KeyCode::Up => self.selected = self.selected.saturating_sub(1),
             KeyCode::Char('g') => self.selected = 0,
             KeyCode::Char('G') => self.selected = len.saturating_sub(1),
             _ => return self.job_key(key, store),
@@ -243,7 +243,7 @@ mod tests {
         let mut d = Downloads::default();
         // Newest first: job 2 (running) is selected and has no song.
         assert_eq!(d.on_key(key(KeyCode::Enter), &store), Action::Ignored);
-        d.on_key(key(KeyCode::Char('j')), &store);
+        d.on_key(key(KeyCode::Down), &store);
         assert_eq!(
             d.on_key(key(KeyCode::Char('A')), &store),
             Action::Command(Method::QueueAdd {

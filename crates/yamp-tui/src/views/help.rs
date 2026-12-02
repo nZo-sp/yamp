@@ -50,10 +50,15 @@ pub const KEYMAP: &[Section] = &[
     (
         "Queue",
         &[
-            ("↑↓ jk  g G", "select a queue entry", None),
+            ("↑↓  g G  PgUp PgDn", "select a queue entry", None),
             ("⏎", "play the selected entry", Some("play")),
             ("d  Del", "remove it from the queue", Some("remove")),
-            ("J  K", "move it down / up", Some("move")),
+            (
+                "J  K",
+                "move it down / up (not while filtered)",
+                Some("move"),
+            ),
+            ("/", "filter the queue", None),
             ("C", "clear the queue", Some("clear")),
             ("i", "its song details", Some("info")),
         ],
@@ -61,7 +66,7 @@ pub const KEYMAP: &[Section] = &[
     (
         "Library",
         &[
-            ("↑↓ jk  g G", "move", None),
+            ("↑↓  g G", "move", None),
             ("[ ]  PgUp PgDn", "page", None),
             (
                 "⏎  a  A",
@@ -84,7 +89,7 @@ pub const KEYMAP: &[Section] = &[
         "Song",
         &[
             ("⏎", "play now", Some("play")),
-            ("↑↓ jk", "select tag", None),
+            ("↑↓", "select tag", None),
             ("t  d", "add / remove tag", Some("tag +/-")),
             ("e", "edit lyrics in $EDITOR", Some("lyrics")),
             ("F", "fetch lyrics (lrclib.net)", Some("fetch")),
@@ -116,7 +121,7 @@ pub const KEYMAP: &[Section] = &[
         &[
             ("/", "edit the query (⏎ searches)", Some("query")),
             ("o", "next provider (searches again)", Some("provider")),
-            ("↑↓ jk  g G", "move", None),
+            ("↑↓  g G", "move", None),
             (
                 "⏎  a  A",
                 "play now / end / next (remote: after download)",
@@ -141,7 +146,7 @@ pub const KEYMAP: &[Section] = &[
     (
         "Download",
         &[
-            ("↑↓ jk  g G", "move", None),
+            ("↑↓  g G", "move", None),
             (
                 "⏎  a  A",
                 "finished: play now / add at end / next",
@@ -155,7 +160,7 @@ pub const KEYMAP: &[Section] = &[
         &[
             ("↑↓  PgUp PgDn", "move", None),
             ("g G", "top / bottom (follow)", Some("top/follow")),
-            ("/", "filter the log lines", Some("filter")),
+            ("/", "filter the log lines", None),
         ],
     ),
     (

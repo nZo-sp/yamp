@@ -163,8 +163,8 @@ impl Library {
             })
         };
         match key.code {
-            KeyCode::Down | KeyCode::Char('j') if self.selected + 1 < len => self.selected += 1,
-            KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
+            KeyCode::Down if self.selected + 1 < len => self.selected += 1,
+            KeyCode::Up => self.selected = self.selected.saturating_sub(1),
             KeyCode::Home | KeyCode::Char('g') => self.selected = 0,
             KeyCode::End | KeyCode::Char('G') => self.selected = len.saturating_sub(1),
             KeyCode::PageDown | KeyCode::Char(']')

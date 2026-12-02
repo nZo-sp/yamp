@@ -73,7 +73,7 @@ impl ListPane {
             .min(self.shown.len().saturating_sub(1));
     }
 
-    #[allow(dead_code)] // the queue and library panes use it
+    #[cfg(test)]
     pub fn query(&self) -> &str {
         &self.query
     }
@@ -99,7 +99,7 @@ impl ListPane {
     }
 
     /// The shown items, in display order.
-    #[allow(dead_code)] // the queue and library panes use it
+    #[cfg(test)]
     pub fn shown(&self) -> &[usize] {
         &self.shown
     }
@@ -120,7 +120,6 @@ impl ListPane {
     }
 
     /// Moves the cursor to item `item` if it is shown; false otherwise.
-    #[allow(dead_code)] // the queue and library panes use it
     pub fn select_item(&mut self, item: usize) -> bool {
         match self.shown.iter().position(|&i| i == item) {
             Some(row) => self.select(row),
@@ -349,6 +348,24 @@ pub fn highlighted(text: &str, marks: &[usize], base: Style) -> Vec<Span<'static
     spans
 }
 
+/// [`highlighted`] over consecutive parts of one line, each in its own style (`marks`
+/// index the whole line).
+pub fn highlighted_parts(parts: &[(&str, Style)], marks: &[usize]) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    let mut start = 0;
+    for (text, style) in parts {
+        let len = text.chars().count();
+        let local: Vec<usize> = marks
+            .iter()
+            .filter(|&&m| m >= start && m < start + len)
+            .map(|m| m - start)
+            .collect();
+        spans.extend(highlighted(text, &local, *style));
+        start += len;
+    }
+    spans
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -528,5 +545,9 @@ mod tests {
         let texts: Vec<_> = s.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(texts, ["a", "b", "c"]);
         assert_eq!(s[1].style.fg, Some(Color::Yellow));
+        let s = highlighted_parts(&[("ab", Style::new()), ("cd", Style::new().dim())], &[0, 3]);
+        let texts: Vec<_> = s.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(texts, ["a", "b", "c", "d"]);
+        assert_eq!(s[3].style.fg, Some(Color::Yellow));
     }
 }

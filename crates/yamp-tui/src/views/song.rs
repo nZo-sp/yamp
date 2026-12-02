@@ -174,10 +174,10 @@ impl SongView {
         let id = detail.song.id;
         let tags = &detail.song.tags;
         match key.code {
-            KeyCode::Down | KeyCode::Char('j') if self.selected_tag + 1 < tags.len() => {
+            KeyCode::Down if self.selected_tag + 1 < tags.len() => {
                 self.selected_tag += 1;
             }
-            KeyCode::Up | KeyCode::Char('k') => {
+            KeyCode::Up => {
                 self.selected_tag = self.selected_tag.saturating_sub(1);
             }
             KeyCode::PageDown | KeyCode::Char('J') => self.scroll = self.scroll.saturating_add(5),

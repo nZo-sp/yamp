@@ -11,7 +11,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::Line;
 
 use super::Action;
-use super::list_pane::{ListPane, highlighted};
+use super::list_pane::{ListPane, highlighted_parts};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
@@ -26,9 +26,6 @@ pub struct Entry {
     pub level: Level,
     pub text: String,
 }
-
-/// Width of `HH:MM:SS  ` at the start of each line.
-const TIME: usize = 10;
 
 #[derive(Debug)]
 pub struct Logs {
@@ -109,10 +106,9 @@ impl Logs {
                     Level::Info => Style::new(),
                     Level::Error => Style::new().fg(Color::Red),
                 };
-                let (time, text): (Vec<usize>, Vec<usize>) = marks.iter().partition(|&&m| m < TIME);
-                let text: Vec<usize> = text.into_iter().map(|m| m - TIME).collect();
-                let mut spans = highlighted(&format!("{}  ", e.time), &time, Style::new().dim());
-                spans.extend(highlighted(&e.text, &text, style));
+                let time = format!("{}  ", e.time);
+                let spans =
+                    highlighted_parts(&[(&time, Style::new().dim()), (&e.text, style)], marks);
                 Line::from(spans)
             },
         );

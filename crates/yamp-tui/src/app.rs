@@ -19,7 +19,8 @@ use crate::views::download::Downloads;
 use crate::views::finder::Finder;
 use crate::views::library::Library;
 use crate::views::logs::Logs;
-use crate::views::now_playing::{Button, QueueView};
+use crate::views::now_playing::Button;
+use crate::views::queue::QueuePane;
 use crate::views::quit::{self, Answer, QuitPrompt};
 use crate::views::search::Search;
 use crate::views::song::SongView;
@@ -210,7 +211,7 @@ pub struct App {
     pub finder: Finder,
     pub downloads: Downloads,
     pub logs: Logs,
-    pub queue_view: QueueView,
+    pub queue_view: QueuePane,
     /// Open modals, topmost last.
     pub modals: Vec<Modal>,
     /// The `?` overlay is shown; the next key closes it.
@@ -267,7 +268,7 @@ impl App {
             finder: Finder::default(),
             downloads: Downloads::default(),
             logs: Logs::default(),
-            queue_view: QueueView::default(),
+            queue_view: QueuePane::default(),
             modals: Vec::new(),
             help: false,
             edit_lyrics: false,
@@ -458,6 +459,10 @@ impl App {
                 self.logs.pane.scroll(rows);
                 true
             }
+            ListOp::Scroll(rows) if list == ListId::Queue => {
+                self.queue_view.pane.scroll(rows);
+                true
+            }
             ListOp::Activate(i) => {
                 self.select_row(list, i) && {
                     self.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
@@ -478,7 +483,7 @@ impl App {
     /// item.
     fn select_row(&mut self, list: ListId, i: usize) -> bool {
         match list {
-            ListId::Queue => self.queue_view.select(i, &self.store.queue),
+            ListId::Queue => self.queue_view.pane.select(i),
             ListId::Library => self.library.select(i),
             ListId::Downloads => self.downloads.select(i, &self.store),
             ListId::SearchLibrary => self.search.select(false, i),
@@ -782,7 +787,8 @@ impl App {
     fn filter_row_focused(&self) -> bool {
         match self.pane() {
             Pane::Logs => self.logs.pane.on_filter(),
-            Pane::Queue | Pane::Lyrics | Pane::Library | Pane::Jobs => false,
+            Pane::Queue => self.queue_view.pane.on_filter(),
+            Pane::Lyrics | Pane::Library | Pane::Jobs => false,
         }
     }
 
@@ -1828,8 +1834,8 @@ mod tests {
         });
         app.on_key(key(KeyCode::Char('i')));
         app.song.set_detail(detail(1));
-        // `j` moves the tag selection, not the library row.
-        app.on_key(key(KeyCode::Char('j')));
+        // `↓` moves the tag selection, not the library row.
+        app.on_key(key(KeyCode::Down));
         assert_eq!(app.library.selected, 0);
         // The tag prompt takes every key, including `q` and `Esc`.
         app.on_key(key(KeyCode::Char('t')));
@@ -2188,23 +2194,23 @@ mod tests {
         let (y, line) = row_with(&r, "song 3").unwrap();
         let x = col(line, "song 3");
         assert!(app.on_term(click(x, y as u16)));
-        assert_eq!(app.queue_view.cursor, Some(2));
+        assert_eq!(app.queue_view.cursor(), Some(2));
         // Wheel: 3 rows per notch, clamped like the keys.
         app.on_term(wheel(true, x, y as u16));
-        assert_eq!(app.queue_view.cursor, Some(4));
+        assert_eq!(app.queue_view.cursor(), Some(4));
         app.on_term(wheel(false, x, y as u16));
-        assert_eq!(app.queue_view.cursor, Some(1));
+        assert_eq!(app.queue_view.cursor(), Some(1));
         // Double-click = `Enter` = jump (logged as a command error: no daemon).
         render(&app, 80, 30);
         app.on_term(click(x, y as u16));
         app.on_term(click(x, y as u16));
-        assert_eq!(app.queue_view.cursor, Some(2));
+        assert_eq!(app.queue_view.cursor(), Some(2));
         // Under a popup the queue doesn't react.
         app.modals.push(Modal::Song);
         render(&app, 80, 30);
         let (y1, l1) = row_with(&r, "song 1").unwrap();
         assert!(!app.on_term(click(col(l1, "song 1"), y1 as u16)));
-        assert_eq!(app.queue_view.cursor, Some(2));
+        assert_eq!(app.queue_view.cursor(), Some(2));
     }
 
     #[tokio::test]
@@ -2509,7 +2515,7 @@ mod tests {
         app.on_key(key(KeyCode::Esc));
         assert_eq!(app.modals, [Modal::Search]);
         // A remote download request from the modal is logged.
-        app.on_key(key(KeyCode::Char('k')));
+        app.on_key(key(KeyCode::Up));
         app.on_key(key(KeyCode::Char('a')));
         assert_eq!(
             app.logs.texts().last(),
@@ -2748,7 +2754,7 @@ mod tests {
         app.on_key(key(KeyCode::Char('C')));
         app.on_key(key(KeyCode::Down));
         assert_eq!(app.logs.texts().len(), logged);
-        assert_eq!(app.queue_view.cursor, Some(0));
+        assert_eq!(app.queue_view.cursor(), Some(0));
         app.on_key(key(KeyCode::BackTab));
         assert_eq!(app.pane(), Pane::Queue);
         app.on_key(key(KeyCode::Char('C')));
@@ -2779,7 +2785,10 @@ mod tests {
         let r = rows(&render(&app, 90, 30));
         let (y, l) = row_with(&r, "song 2").unwrap();
         assert!(app.on_term(click(col(l, "song 2"), y as u16)));
-        assert_eq!((app.pane(), app.queue_view.cursor), (Pane::Queue, Some(1)));
+        assert_eq!(
+            (app.pane(), app.queue_view.cursor()),
+            (Pane::Queue, Some(1))
+        );
         let (ly, ll) = row_with(&r, "three").unwrap();
         assert!(app.on_term(click(col(ll, "three"), ly as u16)));
         assert_eq!(app.pane(), Pane::Lyrics);
