@@ -1,11 +1,11 @@
-//! Fuzzy matching for the finder (spec 009, F2): `nucleo-matcher` over one display line
+//! Fuzzy matching for the list panes (spec 009 F2, spec 011 L2): `nucleo-matcher` over one display line
 //! per song. Match indices are `char` indices into that line.
 
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use yamp_proto::Song;
 
-/// The line the finder shows and matches: `title — artist · album  #tag #tag`, missing
+/// The line the library pane matches: `title — artist · album  #tag #tag`, missing
 /// parts left out.
 pub fn song_line(s: &Song) -> String {
     let mut line = s.title.clone();

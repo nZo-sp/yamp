@@ -104,11 +104,13 @@ the connection state in its title colour. A section has one or more panes; `Tab`
 Sections: **Now playing** (song, progress, queue: `Enter` jump, `d`
 remove, `J`/`K` move (not while filtered), `C` clear; timed lyrics roll beside the queue, or above it under 80 columns;
 the small equalizer shows the live spectrum of what plays, `v` swaps lyrics and queue for
-a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (`f` text filter, `t` tag filter,
-`u` never played only, `o` sort by recently / most played, enqueue; `Plays` and `Last` columns),
+a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (every song, filtered as you type in its
+filter row: title, artist, album and `#tags`, fzf syntax `^` `$` `'` `!`; `t` tag expression,
+`u` never played only, `o` sort by recently / most played, `x` clears the filters, `Enter`/`a`/`A`
+play now / add at the end / add next; `Plays` and `Last` columns),
 **Download** (jobs with live progress), **Logs** (what happened in this session, UTC
 times). A list pane has a filter row on top (`/`, or `↑` from the first item): typing there
-filters the list instantly (fzf-like), `↓`/`Enter` go back to the items, `Esc` clears it. Three popups open over any section, dimming everything behind them:
+filters the list instantly (fzf-like), `↓`/`Enter` go back to the items, `Esc` clears it. Two popups open over any section, dimming everything behind them:
 - **Search** (`Ctrl-F`): one query, searched in the library and with the download provider
   (10 hits each; `o` changes provider). `Enter` plays a hit (a remote one is downloaded
   first, then played), `a`/`A` add it at the end / next, `d` only downloads, `i` shows the
@@ -117,16 +119,11 @@ filters the list instantly (fzf-like), `↓`/`Enter` go back to the items, `Esc`
   lyrics (`e` opens them in `$VISUAL` / `$EDITOR`, `F` fetches them from lrclib.net, `S` marks them synced) and
   `E` to edit title, artist, album, year and genre (written to the file's tags when
   possible), play count and last played (`X` resets them, after asking).
-- **Finder** (`Ctrl-P`, also over another popup): fuzzy-finds any song of the library as
-  you type, like fzf (title, artist, album and `#tags`; accents and case ignored unless
-  you type capitals; fzf syntax `^` `$` `'` `!` works). `↑`/`↓` or `Ctrl-K`/`Ctrl-J`
-  move, `Enter` plays and closes, `Tab` adds next and `Ctrl-E` at the end (it stays open
-  to queue more), `Ctrl-O` shows the song, `Esc` or `Ctrl-P` closes.
 
 The key bar at the bottom shows the main keys of the focused pane or popup (click one to
 press it); `?` shows the full keymap. Messages pop up as toasts in the bottom-right corner
 (info for 3 s, errors for 5 s). The most used keys work everywhere: `space`
-play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `Ctrl-F` search, `Ctrl-P` find.
+play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `Ctrl-F` search.
 
 The mouse works on the Now playing controls: click the transport keys, a volume segment or
 `−`/`+` (the wheel over the volume bar changes it too), the progress bar to seek, the

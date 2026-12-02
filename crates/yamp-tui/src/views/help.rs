@@ -25,7 +25,6 @@ pub const KEYMAP: &[Section] = &[
             ("L", "toggle loop", None),
             ("s", "stop", None),
             ("C-f", "search the library and the provider", None),
-            ("C-p", "find a song (fuzzy, as you type)", None),
             ("Tab  S-Tab", "next / previous pane", None),
             (
                 "A-1…4  A-← A-→",
@@ -66,18 +65,14 @@ pub const KEYMAP: &[Section] = &[
     (
         "Library",
         &[
-            ("↑↓  g G", "move", None),
-            ("[ ]  PgUp PgDn", "page", None),
+            ("↑↓  g G  PgUp PgDn", "move", None),
+            ("/", "filter the loaded songs (#tag matches tags)", None),
             (
                 "⏎  a  A",
                 "play now / add at end / add next",
                 Some("play/end/next"),
             ),
-            (
-                "f  t  x",
-                "text filter / tag expression / clear filters",
-                Some("filter"),
-            ),
+            ("t  x", "tag expression / clear filters", Some("tags/clear")),
             ("u", "never played only on / off", None),
             ("o", "sort: default → recent → most played", Some("sort")),
             ("P", "play tags (replaces the queue)", Some("play tags")),
@@ -130,17 +125,6 @@ pub const KEYMAP: &[Section] = &[
             ("d", "remote: download only", Some("download")),
             ("i", "library or ✓ hit: song details", Some("info")),
             ("Esc", "close", Some("close")),
-        ],
-    ),
-    (
-        "Finder",
-        &[
-            ("type", "filter (fzf syntax: ^ $ ' !)", None),
-            ("↑↓  C-k C-j", "move", None),
-            ("⏎", "play now and close", Some("play")),
-            ("Tab  C-e", "add next / at the end", Some("next/end")),
-            ("C-o", "song details", Some("info")),
-            ("Esc  C-p", "close", Some("close")),
         ],
     ),
     (
@@ -354,7 +338,7 @@ mod tests {
     #[test]
     fn every_pane_has_hints_that_fit() {
         use crate::app::Pane;
-        let modals = ["Song", "Song form", "Search", "Finder", "Prompts", "Filter"];
+        let modals = ["Song", "Song form", "Search", "Prompts", "Filter"];
         let panes = [
             Pane::Queue,
             Pane::Lyrics,
@@ -387,9 +371,9 @@ mod tests {
     fn hints_truncate_whole_entries_from_the_right() {
         assert_eq!(
             hints("Library", 500),
-            "⏎ a A play/end/next  f t x filter  o sort  P play tags  i info  R rescan  ? help"
+            "⏎ a A play/end/next  t x tags/clear  o sort  P play tags  i info  R rescan  ? help"
         );
-        assert_eq!(hints("Library", 33), "⏎ a A play/end/next  f t x filter");
+        assert_eq!(hints("Library", 35), "⏎ a A play/end/next  t x tags/clear");
         assert_eq!(hints("Library", 5), "");
         assert_eq!(hints("Queue", 22), "⏎ play  d Del remove");
     }

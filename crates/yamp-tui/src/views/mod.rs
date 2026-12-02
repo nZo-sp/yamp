@@ -2,7 +2,6 @@
 
 mod anim;
 pub mod download;
-pub mod finder;
 mod help;
 mod input;
 pub mod library;
@@ -55,13 +54,6 @@ pub enum Action {
     ResetPlays(SongId),
     /// Show a message in a toast.
     Notice(Level, String),
-    /// Send a command, then show `info` in a toast; `close` closes the top popup
-    /// (the finder's picks).
-    Pick {
-        method: Method,
-        info: Option<String>,
-        close: bool,
-    },
 }
 
 pub fn draw(f: &mut Frame, app: &App) {
@@ -99,10 +91,6 @@ pub fn draw(f: &mut Frame, app: &App) {
                 Modal::Search => {
                     let inner = popup(f, main, " Search (Esc closes) ");
                     app.search.draw(f, inner, &app.hits);
-                }
-                Modal::Finder => {
-                    let inner = popup(f, main, " Find (Esc closes) ");
-                    app.finder.draw(f, inner, &app.hits);
                 }
             }
         }

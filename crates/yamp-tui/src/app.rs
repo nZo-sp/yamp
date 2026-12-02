@@ -16,7 +16,6 @@ use crate::mouse::{self, Clicks, Hits, ListId, MouseAction};
 use crate::notice::{Level, Notice};
 use crate::state::{Conn, CurrentLyrics, Store};
 use crate::views::download::Downloads;
-use crate::views::finder::Finder;
 use crate::views::library::Library;
 use crate::views::logs::Logs;
 use crate::views::now_playing::Button;
@@ -66,8 +65,8 @@ fn parse<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> Result<T, ApiE
 pub enum Tag {
     /// A command whose result isn't needed; only an error is shown.
     Command(&'static str),
-    /// A library page for this request generation.
-    LibraryPage(u64),
+    /// A page of the library pane's songs: (load generation, offset).
+    LibraryPage(u64, usize),
     /// The song view's detail for this request generation.
     SongDetail(u64),
     /// `providers.list`.
@@ -96,8 +95,6 @@ pub enum Tag {
     PlaysReset,
     /// `spectrum.subscribe`: an `unknown_method` reply marks the daemon as too old (S9).
     Spectrum,
-    /// A page of the finder's songs: (load generation, offset).
-    FinderPage(u64, usize),
 }
 
 /// What the mouse does to a list row (spec 009, M1/M2).
@@ -129,12 +126,11 @@ pub enum View {
 }
 
 /// A popup drawn over the view; it gets keys before the view. Each modal's state lives
-/// in an `App` field (`song`, `search`, `finder`): there is only ever one of each.
+/// in an `App` field (`song`, `search`): there is only ever one of each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modal {
     Song,
     Search,
-    Finder,
 }
 
 /// A focusable part of a view (F1). Keys go to the focused pane before the global map.
@@ -208,7 +204,6 @@ pub struct App {
     pub library: Library,
     pub song: SongView,
     pub search: Search,
-    pub finder: Finder,
     pub downloads: Downloads,
     pub logs: Logs,
     pub queue_view: QueuePane,
@@ -265,7 +260,6 @@ impl App {
             library: Library::default(),
             song: SongView::default(),
             search: Search::default(),
-            finder: Finder::default(),
             downloads: Downloads::default(),
             logs: Logs::default(),
             queue_view: QueuePane::default(),
@@ -463,6 +457,10 @@ impl App {
                 self.queue_view.pane.scroll(rows);
                 true
             }
+            ListOp::Scroll(rows) if list == ListId::Library => {
+                self.library.pane.scroll(rows);
+                true
+            }
             ListOp::Activate(i) => {
                 self.select_row(list, i) && {
                     self.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
@@ -484,12 +482,11 @@ impl App {
     fn select_row(&mut self, list: ListId, i: usize) -> bool {
         match list {
             ListId::Queue => self.queue_view.pane.select(i),
-            ListId::Library => self.library.select(i),
+            ListId::Library => self.library.pane.select(i),
             ListId::Downloads => self.downloads.select(i, &self.store),
             ListId::SearchLibrary => self.search.select(false, i),
             ListId::SearchRemote => self.search.select(true, i),
             ListId::SongTags => self.song.select_tag(i),
-            ListId::Finder => self.finder.select(i),
             ListId::Logs => self.logs.pane.select(i),
             ListId::SongLyrics => false,
         }
@@ -518,11 +515,6 @@ impl App {
             self.switch_view(view);
             return true;
         }
-        // `Ctrl-P` opens or closes the finder from anywhere, even over a prompt (F1, F3).
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('p') {
-            self.toggle_finder();
-            return true;
-        }
         // `Ctrl-F` opens the search popup from anywhere (`/` is the list panes' filter, L2).
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('f') {
             self.open_search();
@@ -532,7 +524,6 @@ impl App {
         let action = match (modal, self.pane()) {
             (Some(Modal::Song), _) => self.song.on_key(key),
             (Some(Modal::Search), _) => self.search.on_key(key),
-            (Some(Modal::Finder), _) => self.finder.on_key(key),
             (None, Pane::Queue) => self.queue_view.on_key(key, &self.store.queue),
             (None, Pane::Lyrics) => Action::Ignored,
             (None, Pane::Library) => self.library.on_key(key),
@@ -558,8 +549,7 @@ impl App {
                     (Some(Modal::Song), _) => self.fetch_song(),
                     (Some(Modal::Search), _) => self.find(),
                     (None, Pane::Library) => self.fetch_library(),
-                    (Some(Modal::Finder), _)
-                    | (None, Pane::Queue | Pane::Lyrics | Pane::Jobs | Pane::Logs) => {}
+                    (None, Pane::Queue | Pane::Lyrics | Pane::Jobs | Pane::Logs) => {}
                 }
                 true
             }
@@ -600,20 +590,6 @@ impl App {
             }
             Action::Notice(level, text) => {
                 self.notify(level, text);
-                true
-            }
-            Action::Pick {
-                method,
-                info,
-                close,
-            } => {
-                self.command(method);
-                if let Some(text) = info {
-                    self.info(text);
-                }
-                if close {
-                    self.modals.pop();
-                }
                 true
             }
         }
@@ -669,14 +645,6 @@ impl App {
         if self.modals.last() != Some(&Modal::Song) {
             self.modals.retain(|m| *m != Modal::Song);
             self.modals.push(Modal::Song);
-        }
-    }
-
-    /// `Ctrl-P`: closes the finder (and the popups above it) if open, else opens it on top.
-    fn toggle_finder(&mut self) {
-        match self.modals.iter().position(|m| *m == Modal::Finder) {
-            Some(i) => self.modals.truncate(i),
-            None => self.modals.push(Modal::Finder),
         }
     }
 
@@ -777,7 +745,6 @@ impl App {
             match self.modals.last() {
                 Some(Modal::Song) => "Song",
                 Some(Modal::Search) => "Search",
-                Some(Modal::Finder) => "Finder",
                 None => self.pane().section(),
             }
         }
@@ -788,7 +755,8 @@ impl App {
         match self.pane() {
             Pane::Logs => self.logs.pane.on_filter(),
             Pane::Queue => self.queue_view.pane.on_filter(),
-            Pane::Lyrics | Pane::Library | Pane::Jobs => false,
+            Pane::Library => self.library.pane.on_filter(),
+            Pane::Lyrics | Pane::Jobs => false,
         }
     }
 
@@ -799,8 +767,7 @@ impl App {
             (Some(Modal::Song), _) => self.song.has_focus(),
             (Some(Modal::Search), _) => self.search.has_focus(),
             (None, Pane::Library) => self.library.has_focus(),
-            // The finder takes every key itself, so nothing falls through anyway.
-            (Some(Modal::Finder), _) | (None, _) => false,
+            (None, _) => false,
         }
     }
 
@@ -840,15 +807,6 @@ impl App {
             && self.song.loaded_for != key
         {
             self.fetch_song();
-            dirty = true;
-        }
-        if self.modals.contains(&Modal::Finder)
-            && let Some(key) = key
-            && self.finder.loaded_for != Some(key)
-        {
-            let generation = self.finder.start_load(key);
-            self.client
-                .request(Finder::page_method(0), Tag::FinderPage(generation, 0));
             dirty = true;
         }
         if self.modals.contains(&Modal::Search) {
@@ -962,14 +920,14 @@ impl App {
         }
     }
 
+    /// Loads every song matching the library pane's daemon-side filters (S3): the first
+    /// page now, each reply asks for the next.
     fn fetch_library(&mut self) {
-        let lib = &mut self.library;
-        lib.generation += 1;
-        lib.loading = true;
-        lib.loaded_for = Some((self.store.library_rev, self.connects));
-        let method = lib.page_method();
+        let generation = self
+            .library
+            .start_load((self.store.library_rev, self.connects));
         self.client
-            .request(method, Tag::LibraryPage(lib.generation));
+            .request(self.library.page_method(0), Tag::LibraryPage(generation, 0));
     }
 
     /// Keys that work in every view (unless a text input has focus).
@@ -1183,7 +1141,6 @@ impl App {
                 if let Event::SongUpdated(s) = &ev {
                     self.library.patch(s);
                     self.search.patch(s);
-                    self.finder.patch(s);
                     if self.song.id == Some(s.id) {
                         // Tags or lyrics changed: refetch the detail.
                         self.song.loaded_for = None;
@@ -1224,13 +1181,23 @@ impl App {
                     self.error(format!("{name}: {}", e.message));
                 }
             }
-            Tag::LibraryPage(generation) if generation == self.library.generation => {
-                self.library.loading = false;
+            Tag::LibraryPage(generation, offset) if generation == self.library.generation => {
                 match reply.and_then(parse) {
-                    Ok(page) => self.library.set_page(page),
+                    Ok(page) => {
+                        if let Some(next) = self.library.add_page(offset, page) {
+                            self.client.request(
+                                self.library.page_method(next),
+                                Tag::LibraryPage(generation, next),
+                            );
+                        }
+                    }
                     Err(e) => {
-                        // Leave `loaded_for` set so a bad filter isn't retried in a loop.
-                        self.error(format!("library: {}", e.message));
+                        self.library.loading = false;
+                        // Leave `loaded_for` set so a bad filter isn't retried in a loop;
+                        // disconnected: the reconnect loads again.
+                        if e.code != ErrorCode::Unavailable {
+                            self.error(format!("library: {}", e.message));
+                        }
                     }
                 }
             }
@@ -1332,27 +1299,7 @@ impl App {
                 Err(e) => self.error(format!("spectrum: {}", e.message)),
                 Ok(_) => {}
             },
-            Tag::FinderPage(generation, offset) if generation == self.finder.generation => {
-                match reply.and_then(parse) {
-                    Ok(page) => {
-                        if let Some(next) = self.finder.add_page(offset, page) {
-                            self.client.request(
-                                Finder::page_method(next),
-                                Tag::FinderPage(generation, next),
-                            );
-                        }
-                    }
-                    Err(e) => {
-                        self.finder.loading = false;
-                        // Disconnected: the reconnect loads again.
-                        if e.code != ErrorCode::Unavailable {
-                            self.error(format!("finder: {}", e.message));
-                        }
-                    }
-                }
-            }
-            Tag::LibraryPage(_)
-            | Tag::FinderPage(..)
+            Tag::LibraryPage(..)
             | Tag::SongDetail(_)
             | Tag::FindLibrary(_)
             | Tag::FindRemote(_)
@@ -1557,7 +1504,10 @@ mod tests {
         assert_eq!(app.hint_context(), "Queue");
         app.on_key(alt(KeyCode::Char('2')));
         assert_eq!(app.hint_context(), "Library");
-        app.library.open_filter();
+        app.on_key(key(KeyCode::Char('/')));
+        assert_eq!(app.hint_context(), "Filter");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Char('t')));
         assert_eq!(app.hint_context(), "Prompts");
     }
 
@@ -1605,7 +1555,7 @@ mod tests {
         app.open_song(1);
         app.on_key(alt(KeyCode::Char('2')));
         assert_eq!((app.view, app.modals.len()), (View::Library, 0));
-        app.library.open_filter();
+        app.on_key(key(KeyCode::Char('t')));
         app.on_key(alt(KeyCode::Char('1')));
         assert_eq!(app.view, View::NowPlaying);
         // Plain ←/→ still seek (no song: nothing), they don't switch.
@@ -1784,10 +1734,7 @@ mod tests {
 
         // Library: the selected row.
         app.on_key(alt(KeyCode::Char('2')));
-        app.library.set_page(yamp_proto::SongPage {
-            songs: vec![song(5)],
-            total: 1,
-        });
+        app.library.set_songs(vec![song(5)]);
         app.on_key(key(KeyCode::Char('i')));
         assert_eq!((app.modals.len(), app.song.id), (1, Some(5)));
         app.on_key(key(KeyCode::Esc));
@@ -1828,15 +1775,12 @@ mod tests {
     async fn modal_gets_keys_before_the_view_and_global_map() {
         let (mut app, _rx) = owning_app();
         app.view = View::Library;
-        app.library.set_page(yamp_proto::SongPage {
-            songs: vec![song(1), song(2)],
-            total: 2,
-        });
+        app.library.set_songs(vec![song(1), song(2)]);
         app.on_key(key(KeyCode::Char('i')));
         app.song.set_detail(detail(1));
         // `↓` moves the tag selection, not the library row.
         app.on_key(key(KeyCode::Down));
-        assert_eq!(app.library.selected, 0);
+        assert_eq!(app.library.song().map(|s| s.id), Some(1));
         // The tag prompt takes every key, including `q` and `Esc`.
         app.on_key(key(KeyCode::Char('t')));
         assert_eq!(app.hint_context(), "Prompts");
@@ -2218,33 +2162,36 @@ mod tests {
         let (mut app, _rx) = owning_app();
         app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
         app.switch_view(View::Library);
-        app.library.page = yamp_proto::SongPage {
-            songs: (1..=4).map(song).collect(),
-            total: 4,
-        };
+        app.library.set_songs((1..=4).map(song).collect());
         let r = rows(&render(&app, 100, 30));
         let (y, line) = row_with(&r, "song 4").unwrap();
         let x = col(line, "song 4");
         app.on_term(click(x, y as u16));
-        assert_eq!(app.library.selected, 3);
+        assert_eq!(app.library.pane.selected_item(), Some(3));
         // The header row is not a song.
         let (hy, hl) = row_with(&r, "Title").unwrap();
         app.on_term(click(col(hl, "Title"), hy as u16));
-        assert_eq!(app.library.selected, 3);
+        assert_eq!(app.library.pane.selected_item(), Some(3));
         // Double-click on song 2 = enqueue now.
         let (y2, l2) = row_with(&r, "song 2").unwrap();
         app.on_term(click(col(l2, "song 2"), y2 as u16));
         app.on_term(click(col(l2, "song 2"), y2 as u16));
-        assert_eq!(app.library.selected, 1);
+        assert_eq!(app.library.pane.selected_item(), Some(1));
         assert!(
             app.logs.texts().iter().any(|t| t.starts_with("queue: add")),
             "{:?}",
             app.logs.texts()
         );
+        // The wheel moves the cursor.
+        app.on_term(wheel(true, x, y as u16));
+        assert_eq!(app.library.pane.selected_item(), Some(3));
+        app.on_term(wheel(false, x, y as u16));
+        assert_eq!(app.library.pane.selected_item(), Some(0));
+        app.library.pane.select(1);
         // A prompt owns the keys: clicks do nothing.
-        app.on_key(key(KeyCode::Char('f')));
+        app.on_key(key(KeyCode::Char('t')));
         assert!(!app.on_term(click(x, y as u16)));
-        assert_eq!(app.library.selected, 1);
+        assert_eq!(app.library.pane.selected_item(), Some(1));
 
         // Logs: the wheel moves the cursor back, a click selects, the filter row takes `/`.
         app.on_key(key(KeyCode::Esc));
@@ -2349,106 +2296,64 @@ mod tests {
         }
     }
 
-    fn finder_page(songs: Vec<yamp_proto::Song>, total: u64) -> Reply {
+    fn songs_page(songs: Vec<yamp_proto::Song>, total: u64) -> Reply {
         Ok(serde_json::to_value(yamp_proto::SongPage { songs, total }).unwrap())
     }
 
     #[tokio::test]
-    async fn finder_opens_anywhere_loads_pages_and_queues() {
+    async fn library_loads_every_page_filters_and_reloads() {
         let (mut app, _rx) = owning_app();
         app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
-        // Over the search popup with its query focused: C-p still opens the finder.
-        app.on_key(ctrl('f'));
-        app.on_key(ctrl('p'));
-        assert_eq!(app.modals, [Modal::Search, Modal::Finder]);
-        assert_eq!(app.hint_context(), "Finder");
-        // Opening it starts a load; pages chain until `total`.
+        app.switch_view(View::Library);
+        // Showing it starts a load; pages chain until `total`.
         assert!(app.sync_views());
-        let generation = app.finder.generation;
-        assert!(app.finder.loading);
+        let generation = app.library.generation;
+        assert!(app.library.loading);
         assert!(!app.sync_views(), "no second load while fresh");
         app.on_reply(
-            Tag::FinderPage(generation - 1, 0),
-            finder_page(vec![titled(9, "stale")], 1),
+            Tag::LibraryPage(generation - 1, 0),
+            songs_page(vec![titled(9, "stale")], 1),
         );
-        assert!(app.finder.songs.is_empty(), "stale page dropped");
+        assert!(app.library.songs.is_empty(), "stale page dropped");
         app.on_reply(
-            Tag::FinderPage(generation, 0),
-            finder_page(vec![titled(1, "Alpha"), titled(2, "Beta")], 3),
+            Tag::LibraryPage(generation, 0),
+            songs_page(vec![titled(1, "Alpha"), titled(2, "Beta")], 3),
         );
-        assert!(app.finder.loading);
-        app.on_reply(
-            Tag::FinderPage(generation, 2),
-            finder_page(vec![titled(3, "Gamma")], 3),
-        );
-        assert!(!app.finder.loading);
+        assert!(app.library.loading);
         let r = rows(&render(&app, 100, 30));
-        assert!(r.iter().any(|l| l.contains("3/3")), "count shown");
-        // Letters go to the query, not the global keymap.
+        assert!(r.iter().any(|l| l.contains("loading 2/3")), "{r:?}");
+        app.on_reply(
+            Tag::LibraryPage(generation, 2),
+            songs_page(vec![titled(3, "Gamma")], 3),
+        );
+        assert!(!app.library.loading);
+        // `/` then letters go to the filter, not the global keymap.
+        app.on_key(key(KeyCode::Char('/')));
         for c in "gam".chars() {
             app.on_key(key(KeyCode::Char(c)));
         }
-        assert_eq!(app.finder.query, "gam");
-        assert_eq!(app.finder.song().map(|s| s.id), Some(3));
-        assert_eq!(app.modals.len(), 2, "`/` etc. didn't fire");
-        // Tab adds next and keeps it open.
-        app.on_key(key(KeyCode::Tab));
-        assert_eq!(app.modals.last(), Some(&Modal::Finder));
-        assert_eq!(app.notice.as_ref().unwrap().text, "added \"Gamma\" next");
-        // C-o: the song popup on top; Esc back to the finder.
-        app.on_key(ctrl('o'));
-        assert_eq!(app.modals, [Modal::Search, Modal::Finder, Modal::Song]);
-        app.on_key(key(KeyCode::Esc));
-        assert_eq!(app.modals.last(), Some(&Modal::Finder));
-        // Enter plays and closes.
+        assert_eq!(app.library.pane.query(), "gam");
         app.on_key(key(KeyCode::Enter));
-        assert_eq!(app.modals, [Modal::Search]);
+        assert_eq!(app.library.song().map(|s| s.id), Some(3));
+        app.on_key(key(KeyCode::Char('A')));
         assert!(
-            app.logs
-                .texts()
-                .contains(&"queue: add 1 song(s) to play now")
+            app.logs.texts().contains(&"queue: add 1 song(s) next"),
+            "{:?}",
+            app.logs.texts()
         );
-        // C-p with the song popup over the finder closes both; again reopens instantly.
-        app.on_key(ctrl('p'));
-        app.on_key(ctrl('o'));
-        app.on_key(ctrl('p'));
-        assert_eq!(app.modals, [Modal::Search]);
-        app.on_key(ctrl('p'));
-        assert!(!app.sync_views(), "songs kept while fresh");
-        assert_eq!(app.finder.songs.len(), 3);
-        // A library change reloads.
+        // A library change reloads; the old songs and the query stay meanwhile.
         app.store.apply(Event::LibraryChanged {});
         assert!(app.sync_views());
-        assert!(app.finder.generation > generation);
-        // Esc closes.
-        app.on_key(key(KeyCode::Esc));
-        assert_eq!(app.modals, [Modal::Search]);
-    }
-
-    #[tokio::test]
-    async fn finder_rows_take_clicks() {
-        let (mut app, _rx) = owning_app();
-        app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
-        app.on_key(ctrl('p'));
-        app.sync_views();
-        let generation = app.finder.generation;
-        app.on_reply(
-            Tag::FinderPage(generation, 0),
-            finder_page(vec![titled(1, "Alpha"), titled(2, "Beta")], 2),
-        );
-        let r = rows(&render(&app, 100, 30));
-        let (y, l) = row_with(&r, "Beta").unwrap();
-        app.on_term(click(col(l, "Beta"), y as u16));
-        assert_eq!(app.finder.selected, 1);
-        app.on_term(wheel(false, col(l, "Beta"), y as u16));
-        assert_eq!(app.finder.selected, 0);
-        app.on_term(click(col(l, "Beta"), y as u16));
-        app.on_term(click(col(l, "Beta"), y as u16));
-        assert!(
-            app.modals.is_empty(),
-            "double-click = Enter: play and close"
-        );
-        assert!(app.logs.texts().iter().any(|t| t.starts_with("queue: add")));
+        assert!(app.library.generation > generation);
+        assert_eq!(app.library.songs.len(), 3);
+        // A daemon-side filter change reloads at once.
+        let generation = app.library.generation;
+        app.on_key(key(KeyCode::Char('u')));
+        assert!(app.library.generation > generation);
+        let Method::Songs { played, .. } = app.library.page_method(0) else {
+            unreachable!()
+        };
+        assert_eq!(played, Some(false));
     }
 
     fn page(songs: Vec<yamp_proto::Song>) -> Reply {

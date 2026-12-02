@@ -47,7 +47,6 @@ pub enum ListId {
     SearchRemote,
     SongTags,
     SongLyrics,
-    Finder,
 }
 
 /// The hit areas of the last frame, each with the popup layer it was drawn in (0 = the

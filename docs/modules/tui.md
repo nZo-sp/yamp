@@ -14,7 +14,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `Volume`, `VolumeStep`, `Progress`, `Nav`, `SpectrumRate`, `List { list: ListId, first
   }`), `action(hits, layer, status, ev)` → `MouseAction` (pure, tested) and `Clicks`
   (double-click detection: same row of the same list within `DOUBLE_CLICK`, 400 ms).
-- `crates/yamp-tui/src/fuzzy.rs`: `song_line` (`title — artist · album  #tag …`) and
+- `crates/yamp-tui/src/fuzzy.rs`: `song_line` (`title — artist · album  #tag …`, the library
+  pane's lines) and
   `Fuzzy` (`nucleo-matcher`, smart case and normalization; `filter(query, lines)` →
   indices best first, ties in input order, blank query = all; `highlights` → matched
   `char` indices).
@@ -59,8 +60,12 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   group), `equalizer` (the small 2-row widget: real levels while playing, one dot per bar
   when paused, hidden when stopped) and `visualizer` (full size, rows green → yellow → red
   by height);
-  `library.rs`: `Library` (filter, `sort`, `never_played`, page, selection, prompt;
-  `on_key` → `Action`; columns `Plays` (blank for 0) and `Last` (`fmt_ago`));
+  `library.rs`: `Library` (the library pane, S3: `tags`, `sort`, `never_played`, every
+  matching song (`songs`, loaded in pages of `PAGE` = 1000) on a `ListPane` over their
+  `song_line`s, prompt for `t`/`P`; `on_key` → `Action`; a table with a column header
+  (Title, Artist, Album, Time, Plays (blank for 0), Last (`fmt_ago`), Tags as `#a #b`),
+  filter marks split per column (`fields`); the filter row shows `sort:`, `never played`,
+  `tags:` and `loading n/total…` on its right);
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
   prompt, lyrics format choice, metadata form, play stats line `plays: N · last: 3h ago`,
   `confirm_reset`; lyrics header `(lrc|plain · yours|lrclib)`);
@@ -69,8 +74,6 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   empty title and years outside 1-9999 are rejected locally);
   `download.rs`: `Downloads` (the job list: provider, state, progress or path; `on_key(key,
   &Store)` → `Action`);
-  `finder.rs`: `Finder` (the `Ctrl-P` popup: all songs and their lines, query, hits,
-  cursor; `on_key` → `Action`, draws only the visible rows with highlights);
   `search.rs`: `Search` (the search modal: query field, provider choice, library and
   remote hits, in-library markers; `on_key` → `Action`);
   `list_pane.rs`: `ListPane` (spec 011 L1/L2), the list component: the owner gives one
@@ -120,20 +123,25 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   shown. Lists record `Hit::List` over their visible rows with `first` = the `TableState`
   offset after rendering. A list click → `App::on_list` with `ListOp::Select`, a second
   one on the same row in time → `Activate` (select, then a synthetic `Enter`; on song
-  tags select only), wheel → `Scroll(±3)` (synthetic `↑`/`↓` keys, so the Library pages at
-  its edges; the song popup's lyrics scroll instead). `on_list` does nothing while a
+  tags select only), wheel → `Scroll(±3)` (list panes: `ListPane::scroll`; the song
+  popup's lyrics scroll; other lists get synthetic `↑`/`↓` keys). `on_list` does nothing while a
   prompt has focus. A transport key
   click = the same `press` (flash + command) as its key; ▶ only when not playing
   (`player.toggle`), ⏸ only when playing (`player.pause`). `◂`/`▸` step the spectrum rate
   (stopping at 10 and 30). Volume/seek go through the
   same optimistic `change_volume` / `seek_to` as the keys.
-- Library page: fetched with `library.songs` (page size 100) when the view is shown and its
-  `loaded_for` (library revision, connect count) is out of date, or when the filter/page
-  changes. Replies carry a generation (`Tag::LibraryPage`); stale ones are dropped.
+- Library (S3): while the view is shown and `library.loaded_for` ≠ (library revision,
+  connect count), `sync_views` loads every song matching `t`/`u`/`o`: `library.songs`
+  pages of 1000 (`Tag::LibraryPage(generation, offset)`), each reply requesting the next
+  until `total` (or an empty page); stale generations are dropped. `t`/`u`/`o`/`x` clear
+  `loaded_for` and reload at once (`Action::Fetch`), and the first page then puts the
+  cursor on the top row. The old songs stay until the new load's first page; each page
+  relists the pane (the cursor stays on its song). The filter row's query is kept across
+  reloads.
 - Song modal: `library.song` fetched (while it is the top modal) the same way (`Tag::SongDetail`), and again on a
   `song_updated` for that id (tag/lyrics edits come back as events, not from replies).
-  `song_updated` (incl. counted plays and resets) also patches the shown library page,
-  without re-sorting it (spec 010, P8).
+  `song_updated` (incl. counted plays and resets) also patches the loaded library songs
+  and their lines, without re-sorting them (spec 010, P8).
 - Search modal: a submitted query (`Action::Fetch`, `App::find`) sends `library.songs {q,
   limit: 10}` (`Tag::FindLibrary(lib_generation)`) and `providers.search {limit: 10}` on
   the chosen provider (`Tag::FindRemote(remote_generation)`); each section fills in when
@@ -155,18 +163,6 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   song is still current and its lyrics are `lrc` with at least one stamp (else `None`);
   `CurrentLyrics.needs_sync` copies the flag.
   `Store::apply` clears `lyrics` as soon as the current song changes.
-- Finder (spec 009): `Ctrl-P` is checked in `App::on_key` before any modal or prompt:
-  it closes the finder and the popups above it, or pushes `Modal::Finder` on top. While
-  it is open, `sync_views` loads every song when `finder.loaded_for` ≠ (library revision,
-  connect count): `library.songs` pages of 1000 (`Tag::FinderPage(generation, offset)`),
-  each reply requesting the next until `total` (or an empty page). The old songs stay
-  until the new load's first page; each page refilters (the cursor stays on its song).
-  `song_updated` patches them. The finder takes every key but `Esc` (letters → query,
-  which resets the cursor to the best hit), so `has_focus` is false for it and the mouse
-  works. Its picks are `Action::Pick { method, info, close }`: `Enter` plays and closes,
-  `Tab`/`Ctrl-E` add next / at the end and stay open with an `added …` toast.
-  `Ctrl-O` opens the song popup on top (`open_song` moves a lower song popup up, since
-  they share one state).
 - Lyrics fetch: `F` in the song modal → `Action::FetchLyrics` → `library.fetch_lyrics`
   (`Tag::LyricsFetch`); the reply goes to a toast (`fetch_message`: "lyrics found
   (timed|timed, needs sync|plain)", "no lyrics found", "instrumental", "kept your lyrics"); the modal
@@ -181,13 +177,14 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 ## List pane
 Keys (L2, F3): on the filter row every printable key without Ctrl/Alt edits the query
 (so `space`, `n`, `q` don't reach the global map), `Backspace`/`C-u`/`C-w` too; `↓`/`⏎` go
-to the first item (nothing when no item matches), `Esc` clears a non-empty query, else goes
-to the first item; other keys (`Tab`, `Alt+N`, arrows `←`/`→`) fall through. On the items:
+to the first item (nothing when no item matches), `Esc` clears a non-empty query, else leaves
+the row (also with no items, so the owner's keys stay reachable); other keys (`Tab`, `Alt+N`, arrows `←`/`→`) fall through. On the items:
 `↑`/`↓`, `g`/`G`/`Home`/`End`, `PgUp`/`PgDn` (the height of the last draw); `↑` on the
 first item or `/` go to the filter row. Editing the query puts the cursor on the best
 match. The filter row shows ` / filter` (dim) or the query, and `shown/total` while
 filtered; the cursor row is reversed. `App::filter_row_focused` makes the key bar show the
-`Filter` section. Users: Logs, Queue. No list uses `j`/`k` (F3).
+`Filter` section. `draw_with` adds an `info` text (dim, right of the filter row) and a
+`header` row above the items. Users: Logs, Queue, Library. No list uses `j`/`k` (F3).
 
 ## Logs
 `App.logs` records, in memory only: every notice (`notify` logs it), connect and the first
@@ -209,8 +206,7 @@ modal shows the new values once the `song_updated` event triggers a refetch.
 a bordered box with a 2/1-cell margin, drawn by `floating`). Every floating box (popups,
 help, quit dialog) first dims the screen above the key bar (`backdrop`, P1: fixed grey
 fg/bg, so stacked popups look the same); the key bar and the toast are drawn after it and
-stay bright. Each modal's state is an `App` field (`song`, `search`,
-`finder`; one of each). `i` on a queue entry, library row, finished download or search hit opens
+stay bright. Each modal's state is an `App` field (`song`, `search`; one of each). `i` on a queue entry, library row, finished download or search hit opens
 the song modal (`Action::Open`, `App::open_song`), stacked on the search modal if that is
 open (`Esc` returns to it). `Ctrl-F` (global) closes all modals and opens the search modal with
 its query field focused; `Esc` in that field closes the modal if nothing was searched
@@ -237,9 +233,8 @@ the global map, unless a prompt is open (then the prompt takes every key: `Enter
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
 ±5 s, `L` loop, `s` stop, `Ctrl-F` search modal (from anywhere, also over popups and
-prompts, like `Ctrl-P`; `/` belongs to the list panes),
-`Ctrl-P` finder (also over popups and prompts), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…4` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
-before modals and prompts, like `Ctrl-P`; closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
+prompts; `/` belongs to the list panes), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…4` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
+before modals and prompts; closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
 
 ## Quit prompt
@@ -258,11 +253,11 @@ quit (see *Quit prompt*).
   (`stop_deadline`, a `select!` branch in `run`). A disconnect while `Asking` hides the
   prompt.
 
-Library: `↑↓`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue now, `a` end,
-`A` next, `f` text filter, `t` tag expression, `u` never played only (`played: false`), `o`
-sort default → recent → most played, `x` clear text, tags and never-played (not the sort),
-`P` play tags (replaces the queue), `i` song detail, `R` rescan. Changing a filter or the
-sort goes back to page 1; the filter line shows `sort: …` and `never played` when set.
+Library pane (list pane keys, then): `Enter` enqueue now, `a` end, `A` next, `i` song
+detail, `t` tag expression, `u` never played only (`played: false`), `o` sort default →
+recent → most played, `x` clear the filter row, tags and never-played (not the sort; a
+reload only if tags or never-played were set), `P` play tags (replaces the queue), `R`
+rescan.
 
 Download (jobs, newest first): `↑↓`, `g`/`G`; on a job finished while connected:
 `Enter` enqueue now, `a` end, `A` next, `i` song modal.
@@ -274,10 +269,6 @@ with `enqueue` now/end/next, `d` download only. `Esc` closes. The cursor stays o
 remote hit when library hits arrive later; on the top row it stays on the top row.
 
 Logs: list pane keys (`G` = last entry, follows again).
-
-Finder: typing edits the query (`Backspace`, `Ctrl-U`, `Ctrl-W`), `↑↓`/`Ctrl-K`/`Ctrl-J`
-move, `Enter` play now and close, `Tab` add next, `Ctrl-E` add at the end, `Ctrl-O` song
-popup, `Esc`/`Ctrl-P` close.
 
 Queue pane (list pane keys, then): `Enter` jump (`player.jump`),
 `C` clear the queue (only here, F2; works on an empty cursor too, not on the filter row), `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
@@ -328,7 +319,7 @@ and the quit dialog. Connect (T2): the first connect gives no toast when `owned_
 
 ## Invariants / gotchas
 - The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` (which also
-  feeds the key bar) and this doc. Change them together. Every `Pane::section()` (and `Song`, `Song form`, `Search`, `Finder`, `Prompts`)
+  feeds the key bar) and this doc. Change them together. Every `Pane::section()` (and `Song`, `Song form`, `Search`, `Prompts`, `Filter`)
   must name a `KEYMAP` section (tested).
 - Volume and seek update `Store` optimistically before the request, so repeated keys add
   up; the daemon's event then confirms or corrects the value.

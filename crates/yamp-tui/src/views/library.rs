@@ -1,110 +1,144 @@
-//! Library view: one page of songs, filtered by a text search, a tag expression and
-//! "never played", in one of three orders, with enqueue and play-tags actions.
+//! Library pane (spec 011, S3): every song matching the daemon-side filters (tag
+//! expression, never played, sort), loaded in pages of [`PAGE`], on a [`ListPane`] whose
+//! filter row matches the loaded songs as you type.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState};
-use yamp_proto::{EnqueuePosition, Method, Song, SongPage, SongSort};
+use yamp_proto::{EnqueuePosition, Method, Song, SongId, SongPage, SongSort};
 
 use super::input::{Prompt, PromptKey};
-use super::{Action, fmt_ago, fmt_ms, now_secs, table_rows};
+use super::list_pane::{ListKey, ListPane, highlighted};
+use super::{Action, fmt_ago, fmt_ms, now_secs};
 use crate::app::Pane;
+use crate::fuzzy::song_line;
 use crate::mouse::{Hit, Hits, ListId};
 
-pub const PAGE_SIZE: u32 = 100;
+/// Songs per `library.songs` request while loading (the daemon's maximum page).
+pub const PAGE: u32 = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptKind {
-    Search,
     Tags,
     PlayTags,
 }
 
 #[derive(Debug)]
 pub struct Library {
-    pub query: String,
+    /// Tag expression (daemon-side).
     pub tags: String,
     pub sort: SongSort,
-    /// Show only songs never played.
+    /// Show only songs never played (daemon-side).
     pub never_played: bool,
-    pub offset: u32,
-    pub page: SongPage,
-    pub selected: usize,
+    /// The songs loaded so far, in the daemon's order; the pane's items (same indices).
+    pub songs: Vec<Song>,
+    /// The matching song count, from the last page.
+    pub total: u64,
+    pub pane: ListPane,
     pub prompt: Option<Prompt<PromptKind>>,
-    /// Request generation; replies for older generations are dropped.
+    /// Load generation; pages of older loads are dropped.
     pub generation: u64,
     pub loading: bool,
-    /// What the shown page was fetched for (library revision, connection count); `None`
-    /// forces a fetch.
+    /// What the songs were loaded for (library revision, connection count); `None`
+    /// forces a load.
     pub loaded_for: Option<(u64, u64)>,
+    /// A daemon-side filter changed: the next first page puts the cursor on the top row.
+    reset_cursor: bool,
 }
 
 impl Default for Library {
     fn default() -> Self {
         Self {
-            query: String::new(),
             tags: String::new(),
             sort: SongSort::Default,
             never_played: false,
-            offset: 0,
-            page: SongPage {
-                songs: Vec::new(),
-                total: 0,
-            },
-            selected: 0,
+            songs: Vec::new(),
+            total: 0,
+            pane: ListPane::default(),
             prompt: None,
             generation: 0,
             loading: false,
             loaded_for: None,
+            reset_cursor: false,
         }
     }
 }
 
 impl Library {
-    /// The request for the current filter and page.
-    pub fn page_method(&self) -> Method {
-        let opt = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    /// The request for the page starting at `offset`.
+    pub fn page_method(&self, offset: usize) -> Method {
+        let tags = Some(self.tags.trim().to_string()).filter(|s| !s.is_empty());
         Method::Songs {
-            q: opt(&self.query),
-            tags: opt(&self.tags),
+            q: None,
+            tags,
             sort: self.sort,
             played: self.never_played.then_some(false),
-            limit: Some(PAGE_SIZE),
-            offset: Some(self.offset),
+            limit: Some(PAGE),
+            offset: Some(offset as u32),
         }
     }
 
-    /// Applies a `song_updated` event to the shown page.
+    /// Starts a new load (the caller sends [`Self::page_method`]`(0)` with the returned
+    /// generation). The old songs stay until the first page arrives.
+    pub fn start_load(&mut self, key: (u64, u64)) -> u64 {
+        self.generation += 1;
+        self.loading = true;
+        self.loaded_for = Some(key);
+        self.generation
+    }
+
+    /// A page of the current load arrived (`offset` = where it starts). Returns the
+    /// offset of the next page to request, if any.
+    pub fn add_page(&mut self, offset: usize, page: SongPage) -> Option<usize> {
+        let keep = self.song().map(|s| s.id);
+        if offset == 0 {
+            self.songs.clear();
+        }
+        let got = page.songs.len();
+        self.songs.extend(page.songs);
+        self.total = page.total;
+        self.relist(keep);
+        if offset == 0 && std::mem::take(&mut self.reset_cursor) {
+            self.pane.select(0);
+        }
+        let next = self.songs.len();
+        if got > 0 && (next as u64) < self.total {
+            Some(next)
+        } else {
+            self.loading = false;
+            None
+        }
+    }
+
+    /// Applies a `song_updated` event (its line too, so the filter sees new tags).
     pub fn patch(&mut self, song: &Song) {
-        if let Some(s) = self.page.songs.iter_mut().find(|s| s.id == song.id) {
+        if let Some(s) = self.songs.iter_mut().find(|s| s.id == song.id) {
             *s = song.clone();
+            let keep = self.song().map(|s| s.id);
+            self.relist(keep);
         }
     }
 
-    pub fn set_page(&mut self, page: SongPage) {
-        // A shrinking library can leave us past the end: go back to the last page.
-        if page.songs.is_empty() && self.offset > 0 && page.total > 0 {
-            self.offset = (page.total.saturating_sub(1) as u32 / PAGE_SIZE) * PAGE_SIZE;
-            self.loaded_for = None;
-        }
-        self.page = page;
-        self.selected = self.selected.min(self.page.songs.len().saturating_sub(1));
+    /// Gives the pane the songs' lines, the cursor on song `keep` if still there.
+    fn relist(&mut self, keep: Option<SongId>) {
+        let keep = keep.and_then(|id| self.songs.iter().position(|s| s.id == id));
+        self.pane
+            .set_lines(self.songs.iter().map(song_line).collect(), keep);
     }
 
-    fn selected_song(&self) -> Option<&Song> {
-        self.page.songs.get(self.selected)
+    /// Loads `songs` as one complete page (tests).
+    #[cfg(test)]
+    pub fn set_songs(&mut self, songs: Vec<Song>) {
+        let total = songs.len() as u64;
+        self.start_load((0, 0));
+        self.add_page(0, SongPage { songs, total });
     }
 
-    /// Moves the cursor to row `i` of the page (mouse); false if there is no such row.
-    pub fn select(&mut self, i: usize) -> bool {
-        let ok = i < self.page.songs.len();
-        if ok {
-            self.selected = i;
-        }
-        ok
+    /// The song under the cursor.
+    pub fn song(&self) -> Option<&Song> {
+        self.pane.selected_item().and_then(|i| self.songs.get(i))
     }
 
     /// The prompt has focus and takes every key.
@@ -112,18 +146,10 @@ impl Library {
         self.prompt.is_some()
     }
 
-    pub fn open_filter(&mut self) {
-        self.prompt = Some(Prompt::new(
-            PromptKind::Search,
-            "filter",
-            self.query.clone(),
-        ));
-    }
-
-    fn refilter(&mut self) -> Action {
-        self.offset = 0;
-        self.selected = 0;
+    /// A daemon-side filter or the sort changed: load again.
+    fn reload(&mut self) -> Action {
         self.loaded_for = None;
+        self.reset_cursor = true;
         Action::Fetch
     }
 
@@ -138,13 +164,9 @@ impl Library {
                 PromptKey::Submit => {
                     let Prompt { kind, text, .. } = self.prompt.take().expect("checked above");
                     match kind {
-                        PromptKind::Search => {
-                            self.query = text;
-                            self.refilter()
-                        }
                         PromptKind::Tags => {
                             self.tags = text;
-                            self.refilter()
+                            self.reload()
                         }
                         PromptKind::PlayTags if text.trim().is_empty() => Action::Redraw,
                         PromptKind::PlayTags => Action::Command(Method::Play {
@@ -154,44 +176,39 @@ impl Library {
                 }
             };
         }
-        let len = self.page.songs.len();
-        let enqueue = |song: &Song, position| {
-            Action::Command(Method::QueueAdd {
-                songs: Some(vec![song.id]),
-                tags: None,
-                position,
+        if self.pane.on_filter() {
+            return self.pane.on_key_action(key);
+        }
+        if self.pane.on_key(key) == ListKey::Moved {
+            return Action::Redraw;
+        }
+        let enqueue = |song: Option<&Song>, position| {
+            song.map_or(Action::Ignored, |s| {
+                Action::Command(Method::QueueAdd {
+                    songs: Some(vec![s.id]),
+                    tags: None,
+                    position,
+                })
             })
         };
         match key.code {
-            KeyCode::Down if self.selected + 1 < len => self.selected += 1,
-            KeyCode::Up => self.selected = self.selected.saturating_sub(1),
-            KeyCode::Home | KeyCode::Char('g') => self.selected = 0,
-            KeyCode::End | KeyCode::Char('G') => self.selected = len.saturating_sub(1),
-            KeyCode::PageDown | KeyCode::Char(']')
-                if u64::from(self.offset + PAGE_SIZE) < self.page.total =>
-            {
-                self.offset += PAGE_SIZE;
-                self.selected = 0;
-                self.loaded_for = None;
-                return Action::Fetch;
-            }
-            KeyCode::PageUp | KeyCode::Char('[') if self.offset > 0 => {
-                self.offset = self.offset.saturating_sub(PAGE_SIZE);
-                self.selected = 0;
-                self.loaded_for = None;
-                return Action::Fetch;
-            }
-            KeyCode::Char('f') => self.open_filter(),
+            KeyCode::Enter => enqueue(self.song(), EnqueuePosition::Now),
+            KeyCode::Char('a') => enqueue(self.song(), EnqueuePosition::End),
+            KeyCode::Char('A') => enqueue(self.song(), EnqueuePosition::Next),
+            KeyCode::Char('i') => self.song().map_or(Action::Ignored, |s| Action::Open(s.id)),
             KeyCode::Char('t') => {
                 self.prompt = Some(Prompt::new(PromptKind::Tags, "tags", self.tags.clone()));
+                Action::Redraw
             }
-            KeyCode::Char('x')
-                if !self.query.is_empty() || !self.tags.is_empty() || self.never_played =>
-            {
-                self.query.clear();
+            KeyCode::Char('x') if !self.tags.is_empty() || self.never_played => {
+                self.pane.clear_query();
                 self.tags.clear();
                 self.never_played = false;
-                return self.refilter();
+                self.reload()
+            }
+            KeyCode::Char('x') if self.pane.is_filtered() => {
+                self.pane.clear_query();
+                Action::Redraw
             }
             KeyCode::Char('o') => {
                 self.sort = match self.sort {
@@ -199,11 +216,11 @@ impl Library {
                     SongSort::Recent => SongSort::MostPlayed,
                     SongSort::MostPlayed => SongSort::Default,
                 };
-                return self.refilter();
+                self.reload()
             }
             KeyCode::Char('u') => {
                 self.never_played = !self.never_played;
-                return self.refilter();
+                self.reload()
             }
             KeyCode::Char('P') => {
                 self.prompt = Some(Prompt::new(
@@ -211,150 +228,185 @@ impl Library {
                     "play tags",
                     self.tags.clone(),
                 ));
+                Action::Redraw
             }
-            KeyCode::Char('R') => return Action::Command(Method::Rescan {}),
-            KeyCode::Char('i') => {
-                return self
-                    .selected_song()
-                    .map_or(Action::Ignored, |s| Action::Open(s.id));
-            }
-            KeyCode::Enter => {
-                return self
-                    .selected_song()
-                    .map_or(Action::Ignored, |s| enqueue(s, EnqueuePosition::Now));
-            }
-            KeyCode::Char('a') => {
-                return self
-                    .selected_song()
-                    .map_or(Action::Ignored, |s| enqueue(s, EnqueuePosition::End));
-            }
-            KeyCode::Char('A') => {
-                return self
-                    .selected_song()
-                    .map_or(Action::Ignored, |s| enqueue(s, EnqueuePosition::Next));
-            }
-            _ => return Action::Ignored,
+            KeyCode::Char('R') => Action::Command(Method::Rescan {}),
+            _ => Action::Ignored,
         }
-        Action::Redraw
+    }
+
+    /// What the filter row shows on the right: sort, never played, tag expression,
+    /// loading progress.
+    fn info(&self) -> String {
+        let mut parts = Vec::new();
+        match self.sort {
+            SongSort::Default => {}
+            SongSort::Recent => parts.push("sort: recent".to_string()),
+            SongSort::MostPlayed => parts.push("sort: most played".to_string()),
+        }
+        if self.never_played {
+            parts.push("never played".into());
+        }
+        if !self.tags.trim().is_empty() {
+            parts.push(format!("tags: {}", self.tags.trim()));
+        }
+        if self.loading {
+            parts.push(format!("loading {}/{}…", self.songs.len(), self.total));
+        }
+        parts.join(" · ")
     }
 
     pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
         hits.push(area, Hit::Pane(Pane::Library));
-        let [filters, list, footer] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Min(0),
-            Constraint::Length(1),
-        ])
-        .areas(area);
-        self.draw_filters(f, filters);
-        self.draw_list(f, list, hits, focused);
-        match &self.prompt {
-            Some(p) => p.draw(f, footer),
-            None => f.render_widget(
-                Line::from(
-                    " ⏎ play now · a add · A add next · i details · f filter · t tags · \
-                     u never played · o sort · x clear · P play tags · [ ] page · R rescan",
-                )
-                .dim(),
-                footer,
-            ),
-        }
-    }
-
-    fn draw_filters(&self, f: &mut Frame, area: Rect) {
-        let value = |s: &str| {
-            if s.is_empty() {
-                Span::raw("—").dim()
-            } else {
-                Span::styled(s.to_string(), Style::new().fg(Color::Cyan))
-            }
+        let [list, footer] = if self.prompt.is_some() {
+            Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area)
+        } else {
+            [area, Rect::default()]
         };
-        let total = self.page.total;
-        let pages = total.div_ceil(u64::from(PAGE_SIZE)).max(1);
-        let page = u64::from(self.offset / PAGE_SIZE) + 1;
-        let mut spans = vec![
-            Span::raw(" filter: "),
-            value(&self.query),
-            Span::raw("   tags: "),
-            value(&self.tags),
-        ];
-        let accent = Style::new().fg(Color::Cyan);
-        match self.sort {
-            SongSort::Default => {}
-            SongSort::Recent => spans.push(Span::styled("   sort: recent", accent)),
-            SongSort::MostPlayed => spans.push(Span::styled("   sort: most played", accent)),
-        }
-        if self.never_played {
-            spans.push(Span::styled("   never played", accent));
-        }
-        spans.push(Span::raw(format!("   {total} songs · page {page}/{pages}")));
-        if self.loading {
-            spans.push(Span::raw("  loading…").dim());
-        }
-        f.render_widget(Line::from(spans), area);
-    }
-
-    fn draw_list(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
-        let block = super::pane_block(" Library ", focused);
-        if self.page.songs.is_empty() {
-            let msg = if self.loading { "" } else { " no songs match" };
-            f.render_widget(Paragraph::new(msg).dim().block(block), area);
-            return;
-        }
+        let title = format!(" Library ({}) ", self.total);
+        let block = super::pane_block(title, focused);
+        let inner = block.inner(list);
+        f.render_widget(block, list);
+        let widths = columns(inner.width);
+        let header = row(
+            &widths,
+            &COLUMNS.map(|c| (c.to_string(), Vec::new())),
+            Style::new().bold(),
+        );
         let now = now_secs();
-        let rows = self.page.songs.iter().map(|s| {
-            let style = if s.missing {
-                Style::new().fg(Color::Red).dim()
-            } else {
-                Style::new()
-            };
-            Row::new([
-                Cell::from(s.title.clone()),
-                Cell::from(s.artist.clone().unwrap_or_default()),
-                Cell::from(s.album.clone().unwrap_or_default()),
-                Cell::from(s.duration_ms.map(fmt_ms).unwrap_or_default()),
-                Cell::from(plays_cell(s.play_count)),
-                Cell::from(s.last_played.map(|t| fmt_ago(t, now)).unwrap_or_default()),
-                Cell::from(Span::styled(
-                    s.tags.join(", "),
-                    Style::new().fg(Color::Cyan),
-                )),
-            ])
-            .style(style)
-        });
-        let table = Table::new(
-            rows,
-            [
-                Constraint::Fill(3),
-                Constraint::Fill(2),
-                Constraint::Fill(2),
-                Constraint::Length(7),
-                Constraint::Length(5),
-                Constraint::Length(4),
-                Constraint::Fill(2),
-            ],
-        )
-        .header(Row::new(["Title", "Artist", "Album", "Time", "Plays", "Last", "Tags"]).bold())
-        .block(block)
-        .row_highlight_style(Style::new().reversed());
-        let mut state = TableState::default().with_selected(Some(self.selected));
-        f.render_stateful_widget(table, area, &mut state);
-        let first = state.offset();
-        hits.push(
-            table_rows(area),
-            Hit::List {
-                list: ListId::Library,
-                first,
+        let empty = if self.loading { "" } else { "no songs match" };
+        self.pane.draw_with(
+            f,
+            inner,
+            hits,
+            ListId::Library,
+            focused,
+            empty,
+            &self.info(),
+            Some(header),
+            |i, marks| {
+                let s = &self.songs[i];
+                let style = if s.missing {
+                    Style::new().fg(Color::Red).dim()
+                } else {
+                    Style::new()
+                };
+                let [title, artist, album, tags] = fields(s).map(|(text, start)| {
+                    let len = text.chars().count();
+                    let local = marks
+                        .iter()
+                        .filter(|&&m| m >= start && m < start + len)
+                        .map(|m| m - start)
+                        .collect();
+                    (text, local)
+                });
+                let plain = |t: String| (t, Vec::new());
+                let cells = [
+                    title,
+                    artist,
+                    album,
+                    plain(s.duration_ms.map(fmt_ms).unwrap_or_default()),
+                    plain(plays(s.play_count)),
+                    plain(s.last_played.map(|t| fmt_ago(t, now)).unwrap_or_default()),
+                    tags,
+                ];
+                row(&widths, &cells, style)
             },
         );
+        if let Some(p) = &self.prompt {
+            p.draw(f, footer);
+        }
     }
 }
 
-/// The `Plays` column: blank for 0, right-aligned.
-fn plays_cell(n: u64) -> Line<'static> {
+const COLUMNS: [&str; 7] = ["Title", "Artist", "Album", "Time", "Plays", "Last", "Tags"];
+
+/// Column widths for `width` cells (one-cell gaps).
+fn columns(width: u16) -> [u16; 7] {
+    let areas: [Rect; 7] = Layout::horizontal([
+        Constraint::Fill(3),
+        Constraint::Fill(2),
+        Constraint::Fill(2),
+        Constraint::Length(5),
+        Constraint::Length(5),
+        Constraint::Length(4),
+        Constraint::Fill(2),
+    ])
+    .spacing(1)
+    .areas(Rect::new(0, 0, width, 1));
+    areas.map(|r| r.width)
+}
+
+/// The title, artist, album and tags (`#a #b`) of `s`, each with the `char` index where
+/// it starts in [`song_line`] (so filter marks can be split per column).
+fn fields(s: &Song) -> [(String, usize); 4] {
+    let len = |t: &str| t.chars().count();
+    let mut at = len(&s.title);
+    let title = (s.title.clone(), 0);
+    let mut artist = (String::new(), 0);
+    let mut album = (String::new(), 0);
+    if s.artist.is_some() || s.album.is_some() {
+        at += 3; // " — "
+    }
+    if let Some(a) = &s.artist {
+        artist = (a.clone(), at);
+        at += len(a);
+        if s.album.is_some() {
+            at += 3; // " · "
+        }
+    }
+    if let Some(a) = &s.album {
+        album = (a.clone(), at);
+        at += len(a);
+    }
+    let tags: Vec<String> = s.tags.iter().map(|t| format!("#{t}")).collect();
+    let tags = (tags.join(" "), at + 2); // "  #a #b"
+    [title, artist, album, tags]
+}
+
+/// One table row: each cell cut or padded to its width, filter marks highlighted.
+fn row(widths: &[u16; 7], cells: &[(String, Vec<usize>); 7], style: Style) -> Line<'static> {
+    let mut spans = Vec::new();
+    for (i, ((text, marks), &w)) in cells.iter().zip(widths).enumerate() {
+        if i > 0 {
+            spans.push(Span::styled(" ", style));
+        }
+        let cut = fit(text, usize::from(w));
+        let pad = usize::from(w).saturating_sub(Line::raw(cut.as_str()).width());
+        // Times and counts are right-aligned.
+        let right = (3..=5).contains(&i);
+        if right {
+            spans.push(Span::styled(" ".repeat(pad), style));
+        }
+        let base = if i == 6 { style.fg(Color::Cyan) } else { style };
+        spans.extend(highlighted(&cut, marks, base));
+        if !right {
+            spans.push(Span::styled(" ".repeat(pad), style));
+        }
+    }
+    Line::from(spans)
+}
+
+/// The longest prefix of `text` at most `width` cells wide.
+fn fit(text: &str, width: usize) -> String {
+    let mut out = String::new();
+    let mut used = 0;
+    for c in text.chars() {
+        let w = Span::raw(c.to_string()).width();
+        if used + w > width {
+            break;
+        }
+        used += w;
+        out.push(c);
+    }
+    out
+}
+
+/// The `Plays` column: blank for 0.
+fn plays(n: u64) -> String {
     match n {
-        0 => Line::default(),
-        n => Line::from(n.to_string()).right_aligned(),
+        0 => String::new(),
+        n => n.to_string(),
     }
 }
 
@@ -362,6 +414,8 @@ fn plays_cell(n: u64) -> Line<'static> {
 mod tests {
     use super::*;
     use crossterm::event::KeyModifiers;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
@@ -373,11 +427,11 @@ mod tests {
         }
     }
 
-    fn song(id: i64) -> Song {
+    fn song(id: i64, title: &str) -> Song {
         Song {
             id,
             path: format!("{id}.mp3"),
-            title: format!("song {id}"),
+            title: title.into(),
             artist: None,
             album: None,
             duration_ms: None,
@@ -390,108 +444,133 @@ mod tests {
         }
     }
 
-    fn with_page(total: u64, n: i64) -> Library {
+    fn page(songs: Vec<Song>, total: u64) -> SongPage {
+        SongPage { songs, total }
+    }
+
+    fn loaded(titles: &[&str]) -> Library {
         let mut lib = Library::default();
-        lib.set_page(SongPage {
-            songs: (1..=n).map(song).collect(),
-            total,
-        });
+        lib.start_load((0, 1));
+        let songs = titles
+            .iter()
+            .enumerate()
+            .map(|(i, t)| song(i as i64 + 1, t))
+            .collect();
+        lib.add_page(0, page(songs, titles.len() as u64));
         lib
     }
 
-    #[test]
-    fn search_and_tag_prompts_refilter() {
-        let mut lib = with_page(300, 3);
-        lib.offset = PAGE_SIZE;
-        lib.loaded_for = Some((0, 1));
-        lib.on_key(key(KeyCode::Char('f')));
-        assert!(lib.has_focus());
-        // Keys go to the prompt, not the list.
-        type_str(&mut lib, "jazz");
-        assert_eq!(lib.on_key(key(KeyCode::Enter)), Action::Fetch);
-        assert!(!lib.has_focus());
-        assert_eq!(
-            (lib.query.as_str(), lib.offset, lib.loaded_for),
-            ("jazz", 0, None)
-        );
-
-        lib.on_key(key(KeyCode::Char('t')));
-        type_str(&mut lib, " rock|metal ");
-        lib.on_key(key(KeyCode::Enter));
-        assert_eq!(
-            lib.page_method(),
-            Method::Songs {
-                q: Some("jazz".into()),
-                tags: Some("rock|metal".into()),
-                sort: SongSort::Default,
-                played: None,
-                limit: Some(PAGE_SIZE),
-                offset: Some(0),
-            }
-        );
-
-        lib.on_key(key(KeyCode::Char('f')));
-        type_str(&mut lib, "zzz");
-        assert_eq!(lib.on_key(key(KeyCode::Esc)), Action::Redraw);
-        assert_eq!(lib.query, "jazz");
-
-        assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Fetch);
-        assert!(lib.query.is_empty() && lib.tags.is_empty());
+    fn shown_titles(lib: &Library) -> Vec<&str> {
+        lib.pane
+            .shown()
+            .iter()
+            .map(|&i| lib.songs[i].title.as_str())
+            .collect()
     }
 
     #[test]
-    fn sort_cycle_and_never_played() {
-        let mut lib = with_page(300, 3);
-        lib.query = "jazz".into();
-        let reset = |lib: &mut Library| {
-            lib.offset = PAGE_SIZE;
-            lib.selected = 2;
-            lib.loaded_for = Some((0, 1));
+    fn loads_in_pages_and_reload_replaces_on_first_page() {
+        let mut lib = Library::default();
+        let g = lib.start_load((1, 1));
+        assert!(lib.loading && g == 1);
+        assert_eq!(
+            lib.page_method(0),
+            Method::Songs {
+                q: None,
+                tags: None,
+                sort: SongSort::Default,
+                played: None,
+                limit: Some(PAGE),
+                offset: Some(0),
+            }
+        );
+        let next = lib.add_page(0, page(vec![song(1, "a"), song(2, "b")], 3));
+        assert_eq!(next, Some(2));
+        assert!(lib.loading);
+        assert_eq!(lib.add_page(2, page(vec![song(3, "c")], 3)), None);
+        assert!(!lib.loading);
+        assert_eq!(shown_titles(&lib), ["a", "b", "c"]);
+        // The cursor stays on its song across a reload.
+        lib.pane.select(2);
+        lib.start_load((2, 1));
+        assert_eq!(lib.songs.len(), 3, "old songs stay until the first page");
+        lib.add_page(0, page(vec![song(9, "z"), song(3, "c")], 2));
+        assert_eq!(lib.song().map(|s| s.id), Some(3));
+        // An empty page ends the load.
+        lib.start_load((3, 1));
+        assert_eq!(lib.add_page(0, page(vec![], 5)), None);
+        assert!(!lib.loading);
+    }
+
+    #[test]
+    fn filter_row_matches_loaded_songs_and_tags() {
+        let mut lib = loaded(&["Alpha", "Beta", "Alphabet"]);
+        let mut s = song(2, "Beta");
+        s.tags = vec!["rock".into()];
+        lib.patch(&s);
+        lib.on_key(key(KeyCode::Char('/')));
+        type_str(&mut lib, "alph");
+        assert_eq!(shown_titles(&lib), ["Alpha", "Alphabet"]);
+        // On the filter row, item keys are text.
+        assert_eq!(lib.on_key(key(KeyCode::Char('a'))), Action::Redraw);
+        lib.on_key(key(KeyCode::Backspace));
+        lib.on_key(key(KeyCode::Char('u')));
+        assert!(!lib.never_played);
+        lib.pane.clear_query();
+        type_str(&mut lib, "#rock");
+        assert_eq!(shown_titles(&lib), ["Beta"]);
+        lib.on_key(key(KeyCode::Enter));
+        assert_eq!(lib.song().map(|s| s.id), Some(2));
+        // `x` clears the text filter (no reload when only the text is set).
+        assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Redraw);
+        assert_eq!(shown_titles(&lib), ["Alpha", "Beta", "Alphabet"]);
+    }
+
+    #[test]
+    fn daemon_filters_reload_and_reset_the_cursor() {
+        let mut lib = loaded(&["a", "b", "c"]);
+        lib.pane.select(2);
+        lib.on_key(key(KeyCode::Char('t')));
+        assert!(lib.has_focus());
+        type_str(&mut lib, " rock|metal ");
+        assert_eq!(lib.on_key(key(KeyCode::Enter)), Action::Fetch);
+        assert!(!lib.has_focus() && lib.loaded_for.is_none());
+        let Method::Songs { tags, .. } = lib.page_method(0) else {
+            unreachable!()
         };
-        let refetched = |lib: &Library| (lib.offset, lib.selected, lib.loaded_for) == (0, 0, None);
+        assert_eq!(tags.as_deref(), Some("rock|metal"));
+        lib.start_load((0, 1));
+        lib.add_page(0, page(vec![song(3, "c"), song(4, "d")], 2));
+        assert_eq!(lib.song().map(|s| s.id), Some(3), "back to the top row");
+
         let mut sorts = vec![];
         for _ in 0..3 {
-            reset(&mut lib);
+            lib.loaded_for = Some((0, 1));
             assert_eq!(lib.on_key(key(KeyCode::Char('o'))), Action::Fetch);
-            assert!(refetched(&lib));
+            assert!(lib.loaded_for.is_none());
             sorts.push(lib.sort);
         }
         assert_eq!(
             sorts,
             [SongSort::Recent, SongSort::MostPlayed, SongSort::Default]
         );
-
         lib.on_key(key(KeyCode::Char('o')));
-        reset(&mut lib);
         assert_eq!(lib.on_key(key(KeyCode::Char('u'))), Action::Fetch);
-        assert!(refetched(&lib));
-        let Method::Songs { sort, played, .. } = lib.page_method() else {
+        let Method::Songs { sort, played, .. } = lib.page_method(0) else {
             unreachable!()
         };
         assert_eq!((sort, played), (SongSort::Recent, Some(false)));
-        lib.on_key(key(KeyCode::Char('u')));
-        lib.on_key(key(KeyCode::Char('u')));
-
-        // `x` clears text, tags and never-played, not the sort.
+        assert_eq!(lib.info(), "sort: recent · never played · tags: rock|metal");
+        // `x` clears tags and never-played, not the sort.
         assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Fetch);
-        assert!(lib.query.is_empty() && !lib.never_played);
+        assert!(lib.tags.is_empty() && !lib.never_played);
         assert_eq!(lib.sort, SongSort::Recent);
-        // Only never-played set: `x` still clears it.
-        lib.on_key(key(KeyCode::Char('u')));
-        assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Fetch);
-        assert!(!lib.never_played);
         assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Ignored);
     }
 
     #[test]
-    fn plays_column() {
-        assert_eq!(plays_cell(0), Line::default());
-        assert_eq!(plays_cell(12).to_string(), "12");
-    }
-
-    #[test]
     fn enqueue_actions_use_the_selected_song() {
-        let mut lib = with_page(3, 3);
+        let mut lib = loaded(&["a", "b", "c"]);
         lib.on_key(key(KeyCode::Down));
         let add = |position| {
             Action::Command(Method::QueueAdd {
@@ -509,19 +588,21 @@ mod tests {
             lib.on_key(key(KeyCode::Char('A'))),
             add(EnqueuePosition::Next)
         );
-        lib.on_key(key(KeyCode::End));
-        lib.on_key(key(KeyCode::Down));
-        assert_eq!(lib.selected, 2);
-        // Unknown keys fall through to the global keymap.
+        assert_eq!(lib.on_key(key(KeyCode::Char('i'))), Action::Open(2));
+        // Global keys fall through; no j/k (F3).
         assert_eq!(lib.on_key(key(KeyCode::Char(' '))), Action::Ignored);
-        // `/` is the global search modal.
-        assert_eq!(lib.on_key(key(KeyCode::Char('/'))), Action::Ignored);
+        assert_eq!(lib.on_key(key(KeyCode::Char('j'))), Action::Ignored);
+        // `/` is the filter row.
+        assert_eq!(lib.on_key(key(KeyCode::Char('/'))), Action::Redraw);
+        assert!(lib.pane.on_filter());
     }
 
     #[test]
     fn play_tags_prompt() {
-        let mut lib = with_page(0, 0);
-        lib.tags = "chill".into();
+        let mut lib = Library {
+            tags: "chill".into(),
+            ..Library::default()
+        };
         lib.on_key(key(KeyCode::Char('P')));
         assert_eq!(lib.prompt.as_ref().unwrap().text, "chill");
         type_str(&mut lib, ",live");
@@ -536,17 +617,48 @@ mod tests {
     }
 
     #[test]
-    fn paging_stays_in_range() {
-        let mut lib = with_page(150, 100);
-        assert_eq!(lib.on_key(key(KeyCode::PageUp)), Action::Ignored);
-        assert_eq!(lib.on_key(key(KeyCode::PageDown)), Action::Fetch);
-        assert_eq!(lib.offset, PAGE_SIZE);
-        assert_eq!(lib.on_key(key(KeyCode::PageDown)), Action::Ignored);
-        // The library shrank under us: jump back to the last page and refetch.
-        lib.set_page(SongPage {
-            songs: vec![],
-            total: 40,
-        });
-        assert_eq!((lib.offset, lib.loaded_for), (0, None));
+    fn fields_split_the_line() {
+        let mut s = song(1, "T");
+        s.artist = Some("Ar".into());
+        s.album = Some("Al".into());
+        s.tags = vec!["x".into(), "y".into()];
+        let line = song_line(&s);
+        for (text, start) in fields(&s) {
+            let got: String = line
+                .chars()
+                .skip(start)
+                .take(text.chars().count())
+                .collect();
+            assert_eq!(got, text, "{line}");
+        }
+        s.artist = None;
+        let line = song_line(&s);
+        let [_, _, (album, at), _] = fields(&s);
+        assert_eq!(
+            line.chars().skip(at).collect::<String>().split(' ').next(),
+            Some(album.as_str())
+        );
+        assert_eq!(plays(0), "");
+        assert_eq!(fit("héllo", 3), "hél");
+    }
+
+    #[test]
+    fn draws_header_filter_row_and_columns() {
+        let mut lib = loaded(&["Alpha", "Beta"]);
+        lib.sort = SongSort::Recent;
+        let mut t = Terminal::new(TestBackend::new(80, 6)).unwrap();
+        let hits = Hits::default();
+        t.draw(|f| lib.draw(f, f.area(), &hits, true)).unwrap();
+        let buf = t.backend().buffer();
+        let r: Vec<String> = (0..6)
+            .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect())
+            .collect();
+        assert!(r[0].contains(" Library (2) "), "{r:?}");
+        assert!(
+            r[1].contains(" / filter") && r[1].contains("sort: recent"),
+            "{r:?}"
+        );
+        assert!(r[2].contains("Title") && r[2].contains("Tags"), "{r:?}");
+        assert!(r[3].contains("Alpha") && r[4].contains("Beta"), "{r:?}");
     }
 }

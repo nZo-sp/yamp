@@ -73,6 +73,11 @@ impl ListPane {
             .min(self.shown.len().saturating_sub(1));
     }
 
+    /// Empties the query (all items shown again, in order).
+    pub fn clear_query(&mut self) {
+        self.edit_query(String::clear);
+    }
+
     #[cfg(test)]
     pub fn query(&self) -> &str {
         &self.query
@@ -155,7 +160,7 @@ impl ListPane {
 
     /// The pane's own keys (L2, F3): on the filter row every printable key edits the query
     /// (`Backspace`, `C-u`, `C-w` too), `↓`/`⏎` go to the first item, `Esc` clears the query
-    /// or goes to the first item; on the items `↑↓`, `g`/`G`, `Home`/`End`, `PgUp`/`PgDn`
+    /// or leaves the row (even with no items); on the items `↑↓`, `g`/`G`, `Home`/`End`, `PgUp`/`PgDn`
     /// move, `↑` on the first item or `/` goes to the filter row.
     pub fn on_key(&mut self, key: KeyEvent) -> ListKey {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -172,7 +177,9 @@ impl ListPane {
                     q.pop();
                 }),
                 KeyCode::Esc if !self.query.is_empty() => self.edit_query(String::clear),
-                KeyCode::Down | KeyCode::Enter | KeyCode::Esc => {
+                // An empty query and no items: Esc still leaves, so the owner's keys work.
+                KeyCode::Esc => self.enter_items(),
+                KeyCode::Down | KeyCode::Enter => {
                     if !self.shown.is_empty() {
                         self.enter_items();
                     }
@@ -223,18 +230,43 @@ impl ListPane {
         list: ListId,
         focused: bool,
         empty: &str,
+        row: impl FnMut(usize, &[usize]) -> Line<'static>,
+    ) {
+        self.draw_with(f, area, hits, list, focused, empty, "", None, row);
+    }
+
+    /// [`Self::draw`] with `info` (dim, right of the filter row, before the count) and a
+    /// `header` row between the filter row and the items (table column names).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_with(
+        &self,
+        f: &mut Frame,
+        area: Rect,
+        hits: &Hits,
+        list: ListId,
+        focused: bool,
+        empty: &str,
+        info: &str,
+        header: Option<Line<'static>>,
         mut row: impl FnMut(usize, &[usize]) -> Line<'static>,
     ) {
         if area.is_empty() {
             return;
         }
         let filter = Rect { height: 1, ..area };
-        let items = Rect {
+        let mut items = Rect {
             y: area.y + 1,
             height: area.height - 1,
             ..area
         };
-        self.draw_filter(f, filter, focused);
+        self.draw_filter(f, filter, focused, info);
+        if let Some(header) = header
+            && items.height > 0
+        {
+            f.render_widget(header, Rect { height: 1, ..items });
+            items.y += 1;
+            items.height -= 1;
+        }
         hits.push(
             filter,
             Hit::Key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)),
@@ -299,7 +331,7 @@ impl ListPane {
         offset
     }
 
-    fn draw_filter(&self, f: &mut Frame, area: Rect, focused: bool) {
+    fn draw_filter(&self, f: &mut Frame, area: Rect, focused: bool, info: &str) {
         let editing = self.on_filter && focused;
         let prompt = Span::raw(" / ").fg(Color::Cyan).bold();
         let line = if self.query.is_empty() && !editing {
@@ -314,9 +346,16 @@ impl ListPane {
             f.buffer_mut().set_style(area, Style::new().reversed());
         }
         f.render_widget(line, area);
+        let mut right = info.to_string();
         if self.is_filtered() {
-            let count = format!("{}/{} ", self.shown.len(), self.lines.len());
-            f.render_widget(Line::from(count).dim().right_aligned(), area);
+            if !right.is_empty() {
+                right.push_str(" · ");
+            }
+            right.push_str(&format!("{}/{}", self.shown.len(), self.lines.len()));
+        }
+        if !right.is_empty() {
+            right.push(' ');
+            f.render_widget(Line::from(right).dim().right_aligned(), area);
         }
         if editing {
             let x = area.x + 3 + self.query.chars().count() as u16;
@@ -465,6 +504,11 @@ mod tests {
         p.on_key(ch('z'));
         p.on_key(key(KeyCode::Down));
         assert!(p.on_filter() && p.shown().is_empty());
+        // No items at all: Esc still leaves it.
+        let mut e = ListPane::default();
+        e.on_key(ch('/'));
+        e.on_key(key(KeyCode::Esc));
+        assert!(!e.on_filter() && e.selected_item().is_none());
     }
 
     #[test]
