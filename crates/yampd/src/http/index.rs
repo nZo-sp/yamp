@@ -208,6 +208,8 @@ fn curl(base: &str, r: &Route) -> String {
         .filter(|p| p.loc == In::Query)
         .map(|p| match (p.name, p.ty) {
             ("tags", _) => "tags=rock".to_owned(),
+            ("sort", _) => "sort=recent".to_owned(),
+            (name, Ty::Bool) => format!("{name}=false"),
             (name, Ty::Int) => format!("{name}=10"),
             (name, _) => format!("{name}=love"),
         })
@@ -338,7 +340,7 @@ mod tests {
         let songs = ROUTES.iter().find(|r| r.method == "library.songs").unwrap();
         assert_eq!(
             curl(BASE, songs),
-            "curl -s 'http://127.0.0.1:7373/library/songs?q=love&tags=rock&limit=10&offset=10'"
+            "curl -s 'http://127.0.0.1:7373/library/songs?q=love&tags=rock&sort=recent&played=false&limit=10&offset=10'"
         );
         let search = ROUTES
             .iter()

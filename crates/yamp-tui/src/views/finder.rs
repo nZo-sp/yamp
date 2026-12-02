@@ -48,6 +48,8 @@ impl Finder {
         Method::Songs {
             q: None,
             tags: None,
+            sort: yamp_proto::SongSort::Default,
+            played: None,
             limit: Some(PAGE),
             offset: Some(offset as u32),
         }
@@ -307,6 +309,8 @@ mod tests {
             year: None,
             genre: None,
             missing: false,
+            play_count: 0,
+            last_played: None,
             tags: Vec::new(),
         }
     }

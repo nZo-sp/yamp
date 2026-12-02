@@ -33,7 +33,9 @@ hosts the services and the dispatcher that every API call goes through.
 `SettingsStore`, `ProviderManager` and one broadcast (capacity 256) of `Push = Event(proto::Event) | Resync`
 carrying every client event. It emits `song_updated` / `library_changed` itself; a **bridge**
 task (spawned by `new`, so it needs a runtime) turns player events into proto events,
-resolving song ids to `Song` DTOs on the library thread, in order. If the bridge lags on the
+resolving song ids to `Song` DTOs on the library thread, in order. A player `Played { song }`
+is recorded with `Library::record_play` and sent as `song_updated` with the new counts (a
+library error is only logged). If the bridge lags on the
 player channel it sends `Resync` (clients then resnapshot). It ends when the player actor
 does; it holds no `PlayerHandle`, so it doesn't keep the actor alive.
 A second **download bridge** task (weak reference, ends with the dispatcher) forwards
@@ -65,7 +67,10 @@ manager at `Config::downloads_dir()`.
   A stopped player always reports position 0 for the same reason.
 - `queue.add`: exactly one of `songs`/`tags`; ids must exist (`not_found`) and not be
   missing (`invalid_params`).
-- `library.songs`: `limit` default 100, capped at 1000.
+- `library.songs`: `limit` default 100, capped at 1000; `sort`/`played` map onto
+  `SongQuery`.
+- `library.reset_plays`: returns the `Song`; emits `song_updated` only when plays were
+  removed; unknown id → `not_found`.
 - `rescan()`: one at a time (mutex), on a **second** `Library` connection in
   `spawn_blocking`, so the library thread and the player stay responsive (WAL; other writers
   wait up to the 5 s busy timeout). Emits `library_changed` only if the scan changed something.

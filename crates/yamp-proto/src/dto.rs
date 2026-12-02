@@ -23,6 +23,26 @@ pub struct Song {
     pub missing: bool,
     /// Sorted, normalized tags.
     pub tags: Vec<String>,
+    /// Counted plays (spec 010). Missing in replies from older daemons → `0`.
+    #[serde(default)]
+    pub play_count: u64,
+    /// Last counted play, unix seconds; `None` if never played.
+    #[serde(default)]
+    pub last_played: Option<i64>,
+}
+
+/// Order of `library.songs` (spec 010, P4). Every order ends with the default one, so
+/// pages are stable.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SongSort {
+    /// Artist (none last), album, title.
+    #[default]
+    Default,
+    /// Last played first; never played songs last.
+    Recent,
+    /// Most plays first, then last played.
+    MostPlayed,
 }
 
 /// Result of `library.update_song`.

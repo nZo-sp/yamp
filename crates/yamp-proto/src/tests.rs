@@ -14,6 +14,8 @@ fn song(id: SongId) -> Song {
         genre: None,
         missing: false,
         tags: vec!["rock".into()],
+        play_count: 0,
+        last_played: None,
     }
 }
 
@@ -78,6 +80,8 @@ fn all_methods() -> Vec<Method> {
         Method::Songs {
             q: Some("x".into()),
             tags: None,
+            sort: SongSort::MostPlayed,
+            played: Some(false),
             limit: Some(10),
             offset: None,
         },
@@ -109,6 +113,7 @@ fn all_methods() -> Vec<Method> {
             year: Some(1997),
             genre: None,
         },
+        Method::ResetPlays { id: 3 },
         Method::Tags {},
         Method::Rescan {},
         Method::SettingsGet {},
@@ -215,6 +220,24 @@ fn params_defaults_and_omission() {
         }
     );
     assert_eq!(
+        Method::from_parts("library.songs", json!({"sort": "recent", "played": true})).unwrap(),
+        Method::Songs {
+            q: None,
+            tags: None,
+            sort: SongSort::Recent,
+            played: Some(true),
+            limit: None,
+            offset: None,
+        }
+    );
+    // the default sort is left out
+    assert_eq!(
+        Method::from_parts("library.songs", Value::Null)
+            .unwrap()
+            .params(),
+        json!({})
+    );
+    assert_eq!(
         Method::from_parts("library.set_lyrics", json!({"id": 1, "text": "x"})).unwrap(),
         Method::SetLyrics {
             id: 1,
@@ -252,6 +275,10 @@ fn bad_requests() {
     );
     assert_eq!(
         err(r#"{"id":2,"method":"player.volume","params":{"volume":300}}"#),
+        (Some(2), ErrorCode::InvalidParams)
+    );
+    assert_eq!(
+        err(r#"{"id":2,"method":"library.songs","params":{"sort":"loudest"}}"#),
         (Some(2), ErrorCode::InvalidParams)
     );
     // Typos in params fail loudly.
@@ -335,7 +362,8 @@ fn event_wire_format() {
             }),
             json!({"event": "queue_changed", "data": {"current": 0, "songs": [{
                 "id": 1, "path": "a/1.mp3", "title": "t1", "artist": "ar", "album": null,
-                "duration_ms": 1000, "year": null, "genre": null, "missing": false, "tags": ["rock"]
+                "duration_ms": 1000, "year": null, "genre": null, "missing": false, "tags": ["rock"],
+                "play_count": 0, "last_played": null
             }]}}),
         ),
         (
@@ -405,6 +433,22 @@ fn dto_wire_format() {
     assert_eq!(
         serde_json::from_value::<SongDetail>(v.clone()).unwrap(),
         detail
+    );
+
+    // older daemons send no play stats
+    let mut old = serde_json::to_value(song(1)).unwrap();
+    old.as_object_mut().unwrap().remove("play_count");
+    old.as_object_mut().unwrap().remove("last_played");
+    assert_eq!(serde_json::from_value::<Song>(old).unwrap(), song(1));
+    let played = Song {
+        play_count: 3,
+        last_played: Some(1_700_000_000),
+        ..song(1)
+    };
+    let pv = serde_json::to_value(&played).unwrap();
+    assert_eq!(
+        (pv["play_count"].clone(), pv["last_played"].clone()),
+        (json!(3), json!(1_700_000_000))
     );
 
     // older daemons send no source

@@ -268,7 +268,7 @@ pub static ROUTES: &[Route] = &[
         verb: Verb::Get,
         path: "/library/songs",
         method: "library.songs",
-        summary: "Search the library (missing songs included, flagged). Returns `{songs, total}`.",
+        summary: "Search the library (missing songs included, flagged). Songs carry `play_count` and `last_played` (unix seconds or null). Returns `{songs, total}`.",
         params: &[
             p(
                 "q",
@@ -278,6 +278,20 @@ pub static ROUTES: &[Route] = &[
                 "Substring of title, artist, album or path.",
             ),
             p("tags", In::Query, Ty::Str, false, "Tag expression filter."),
+            p(
+                "sort",
+                In::Query,
+                Ty::Str,
+                false,
+                "`default` (artist, album, title), `recent` (last played first) or `most_played`.",
+            ),
+            p(
+                "played",
+                In::Query,
+                Ty::Bool,
+                false,
+                "`false`: never played songs only; `true`: played at least once.",
+            ),
             p(
                 "limit",
                 In::Query,
@@ -406,6 +420,14 @@ pub static ROUTES: &[Route] = &[
         path: "/library/songs/{id}/lyrics/synced",
         method: "library.mark_lyrics_synced",
         summary: "Clear the lyrics' `needs_sync` flag (text and source kept). Returns the song detail.",
+        params: &[ID],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/library/songs/{id}/plays/reset",
+        method: "library.reset_plays",
+        summary: "Delete the song's play history (`play_count` back to 0). Returns the song.",
         params: &[ID],
         example: None,
     },

@@ -910,6 +910,59 @@ async fn fetch_lyrics_other_duration_needs_sync_until_marked() {
 }
 
 #[tokio::test]
+async fn play_stats_sort_filter_and_reset() {
+    let mut f = fixture(&["a.wav", "b.wav", "c.wav"]).await;
+    let (a, b, c) = (
+        f.id("a.wav").await,
+        f.id("b.wav").await,
+        f.id("c.wav").await,
+    );
+    // A counted play from the player becomes `song_updated` with the new counts.
+    let song =
+        f.d.lib(move |lib| record_play(lib, SongId(b)))
+            .await
+            .unwrap();
+    assert_eq!(song.play_count, 1);
+    assert!(song.last_played.is_some());
+    f.d.lib(move |lib| {
+        lib.record_play_at(SongId(a), 100)?;
+        lib.record_play_at(SongId(c), 50)?;
+        lib.record_play_at(SongId(c), 60)
+    })
+    .await
+    .unwrap();
+
+    let ids = |p: SongPage| p.songs.iter().map(|s| s.id).collect::<Vec<_>>();
+    let page: SongPage = f.ok("library.songs", json!({"sort": "recent"})).await;
+    assert_eq!(ids(page), [b, a, c]);
+    let page: SongPage = f.ok("library.songs", json!({"sort": "most_played"})).await;
+    assert_eq!(page.songs[0].play_count, 2);
+    assert_eq!(ids(page), [c, b, a]);
+    assert_eq!(
+        Method::from_parts("library.songs", json!({"sort": "loudest"}))
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidParams
+    );
+
+    let s: proto::Song = f.ok("library.reset_plays", json!({"id": c})).await;
+    assert_eq!((s.play_count, s.last_played), (0, None));
+    assert_eq!(f.next_event().await, Event::SongUpdated(s.clone()));
+    // nothing to reset: same reply, no event
+    let again: proto::Song = f.ok("library.reset_plays", json!({"id": c})).await;
+    assert_eq!(again, s);
+    assert!(f.drain().is_empty());
+    let page: SongPage = f.ok("library.songs", json!({"played": false})).await;
+    assert_eq!(ids(page), [c]);
+    let page: SongPage = f.ok("library.songs", json!({"played": true})).await;
+    assert_eq!(page.total, 2);
+    assert_eq!(
+        f.code("library.reset_plays", json!({"id": 999})).await,
+        ErrorCode::NotFound
+    );
+}
+
+#[tokio::test]
 async fn mark_lyrics_synced_errors() {
     let f = fixture(&["a.wav"]).await;
     let a = f.id("a.wav").await;

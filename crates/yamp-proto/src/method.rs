@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::dto::{EnqueuePosition, LyricsFormat, SongId};
+use crate::dto::{EnqueuePosition, LyricsFormat, SongId, SongSort};
 use crate::error::{ApiError, ErrorCode};
 
 /// A method call. On the wire: `{"method": "<name>", "params": {...}}`. Methods without
@@ -70,13 +70,17 @@ pub enum Method {
     #[serde(rename = "queue.move")]
     QueueMove { from: usize, to: usize },
     /// `GET /library/songs`: `q` searches title/artist/album/path, `tags` is a tag
-    /// expression.
+    /// expression, `played` keeps played (`true`) or never played (`false`) songs.
     #[serde(rename = "library.songs")]
     Songs {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         q: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tags: Option<String>,
+        #[serde(default, skip_serializing_if = "is_default")]
+        sort: SongSort,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        played: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,6 +131,9 @@ pub enum Method {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         genre: Option<String>,
     },
+    /// `POST /library/songs/{id}/plays/reset`: deletes the song's play history.
+    #[serde(rename = "library.reset_plays")]
+    ResetPlays { id: SongId },
     /// `GET /library/tags`
     #[serde(rename = "library.tags")]
     Tags {},
@@ -197,6 +204,10 @@ impl Method {
     }
 }
 
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
 fn plain() -> LyricsFormat {
     LyricsFormat::Plain
 }
@@ -228,6 +239,7 @@ pub const METHOD_NAMES: &[&str] = &[
     "library.fetch_lyrics",
     "library.mark_lyrics_synced",
     "library.update_song",
+    "library.reset_plays",
     "library.tags",
     "library.rescan",
     "settings.get",

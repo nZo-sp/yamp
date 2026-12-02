@@ -1439,6 +1439,8 @@ mod tests {
             year: None,
             genre: None,
             missing: false,
+            play_count: 0,
+            last_played: None,
             tags: vec!["live".into()],
         }
     }
@@ -1569,6 +1571,8 @@ mod tests {
             year: None,
             genre: None,
             missing: false,
+            play_count: 0,
+            last_played: None,
             tags: vec![],
         };
         app.store.status = Some(yamp_proto::Status {

@@ -87,6 +87,8 @@ impl Search {
         Method::Songs {
             q: Some(self.query.clone()),
             tags: None,
+            sort: yamp_proto::SongSort::Default,
+            played: None,
             limit: Some(LIMIT),
             offset: None,
         }
@@ -97,6 +99,8 @@ impl Search {
         Method::Songs {
             q: Some(format!("[{id}]")),
             tags: None,
+            sort: yamp_proto::SongSort::Default,
+            played: None,
             limit: Some(1),
             offset: None,
         }
@@ -419,6 +423,8 @@ mod tests {
             year: None,
             genre: None,
             missing: false,
+            play_count: 0,
+            last_played: None,
             tags: vec![],
         }
     }
@@ -457,6 +463,8 @@ mod tests {
             Method::Songs {
                 q: Some("lofi".into()),
                 tags: None,
+                sort: yamp_proto::SongSort::Default,
+                played: None,
                 limit: Some(LIMIT),
                 offset: None
             }
@@ -474,6 +482,8 @@ mod tests {
             Method::Songs {
                 q: Some("[abc]".into()),
                 tags: None,
+                sort: yamp_proto::SongSort::Default,
+                played: None,
                 limit: Some(1),
                 offset: None
             }

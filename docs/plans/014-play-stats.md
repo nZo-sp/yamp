@@ -24,7 +24,7 @@ Spec 010: P1–P8.
 ## Tasks
 - [x] 1. [M] Library: migration `plays` + `songs_v` `play_count`/`last_played`, `Song` fields, `record_play`, `reset_plays`, `SongQuery` `sort`/`played` with stable ordering (P3, P4) + tests.
 - [x] 2. [M] Player: `counts(played, duration)` rule, accumulate time in `Playing` per load/restart, emit `Event::Played { song }` once (P1, P2) + tests.
-- [ ] 3. [M] Proto + daemon: DTO fields, `library.songs` `sort`/`played`, `library.reset_plays`, bridge `Played` → `record_play` + `song_updated`, HTTP routes and agent index (P2, P5) + tests.
+- [x] 3. [M] Proto + daemon: DTO fields, `library.songs` `sort`/`played`, `library.reset_plays`, bridge `Played` → `record_play` + `song_updated`, HTTP routes and agent index (P2, P5) + tests.
 - [ ] 4. [M] TUI Library: `Plays`/`Last` columns, `o` sort cycle, `u` never-played, filter line, `x` (P6, P8) + tests.
 - [ ] 5. [S] TUI song popup: stats line, `X` with `[y/N]` confirm → `library.reset_plays` (P7) + tests.
 - [ ] 6. [S] Help, module docs, README, AGENTS index.

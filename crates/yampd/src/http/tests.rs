@@ -326,6 +326,38 @@ async fn library_routes() {
     );
     let v = a.ok("POST", "/library/rescan", Value::Null).await;
     assert_eq!(v["unchanged"], 3);
+
+    // play stats
+    let v = a
+        .ok(
+            "GET",
+            "/library/songs?sort=most_played&played=false",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(v["total"], 3);
+    assert_eq!(v["songs"][0]["play_count"], 0);
+    assert_eq!(v["songs"][0]["last_played"], Value::Null);
+    let v = a.ok("GET", "/library/songs?played=true", Value::Null).await;
+    assert_eq!(v["total"], 0);
+    assert_eq!(
+        a.err("GET", "/library/songs?sort=loudest", Value::Null)
+            .await,
+        e(400, "invalid_params")
+    );
+    let v = a
+        .ok(
+            "POST",
+            &format!("/library/songs/{id}/plays/reset"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!((&v["id"], &v["play_count"]), (&json!(id), &json!(0)));
+    assert_eq!(
+        a.err("POST", "/library/songs/999/plays/reset", Value::Null)
+            .await,
+        e(404, "not_found")
+    );
 }
 
 #[tokio::test]

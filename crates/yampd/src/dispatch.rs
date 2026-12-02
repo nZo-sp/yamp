@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::broadcast;
-use yamp_library::{Library, LibraryHandle, MetaEdit, SongId, SongQuery, TagExpr};
+use yamp_library::{Library, LibraryHandle, MetaEdit, SongId, SongQuery, SongSort, TagExpr};
 use yamp_player::{Command, PlayerError, PlayerHandle, PlayerState, QueueError, Source};
 use yamp_proto::{self as proto, ApiError, ErrorCode, Method};
 use yamp_provider::lyrics::Lrclib;
@@ -190,6 +190,8 @@ impl Dispatcher {
             Method::Songs {
                 q,
                 tags,
+                sort,
+                played,
                 limit,
                 offset,
             } => {
@@ -205,9 +207,14 @@ impl Dispatcher {
                         let query = SongQuery {
                             text: q.as_deref(),
                             tags: expr.as_ref(),
+                            played,
+                            sort: match sort {
+                                proto::SongSort::Default => SongSort::Default,
+                                proto::SongSort::Recent => SongSort::Recent,
+                                proto::SongSort::MostPlayed => SongSort::MostPlayed,
+                            },
                             limit,
                             offset,
-                            ..SongQuery::default()
                         };
                         let (songs, total) = lib.search_songs(&query)?;
                         let songs = songs
@@ -247,6 +254,19 @@ impl Dispatcher {
                     self.emit(proto::Event::SongUpdated(song));
                 }
                 json(self.song_detail(SongId(id)).await?)
+            }
+            Method::ResetPlays { id } => {
+                let (song, removed) = self
+                    .lib(move |lib| {
+                        let id = SongId(id);
+                        let removed = lib.reset_plays(id)?;
+                        Ok((song_dto(lib, lib.song(id)?)?, removed))
+                    })
+                    .await?;
+                if removed {
+                    self.emit(proto::Event::SongUpdated(song.clone()));
+                }
+                json(song)
             }
             Method::SetLyrics { id, text, format } => {
                 let format = match format {
@@ -644,8 +664,9 @@ impl Dispatcher {
     }
 }
 
-/// Forwards player events as proto events, resolving song ids through the library, and
-/// hands the songs of `track_changed` to the lyrics auto-fetch (L5). Runs until the player
+/// Forwards player events as proto events, resolving song ids through the library, hands
+/// the songs of `track_changed` to the lyrics auto-fetch (L5), and records counted plays
+/// (sent as `song_updated`). Runs until the player
 /// actor stops.
 async fn bridge(
     mut rx: broadcast::Receiver<yamp_player::Event>,
@@ -672,8 +693,13 @@ async fn bridge(
             P::VolumeChanged(volume) => proto::Event::VolumeChanged { volume },
             P::LoopChanged(enabled) => proto::Event::LoopChanged { enabled },
             P::Error(message) => proto::Event::Error { message },
-            // Recorded by plan 014 task 3.
-            P::Played { .. } => continue,
+            P::Played { song } => match library.call(move |lib| record_play(lib, song)).await {
+                Ok(song) => proto::Event::SongUpdated(song),
+                Err(e) => {
+                    tracing::warn!("recording a play of song {song}: {e}");
+                    continue;
+                }
+            },
             P::TrackChanged {
                 index,
                 song,
@@ -935,7 +961,15 @@ fn song_dto(lib: &Library, s: yamp_library::Song) -> yamp_library::Result<proto:
         year: s.year,
         genre: s.genre,
         missing: s.missing,
+        play_count: s.play_count,
+        last_played: s.last_played,
     })
+}
+
+/// Records a counted play (spec 010, P2) and returns the song with its new counts.
+fn record_play(lib: &Library, id: SongId) -> yamp_library::Result<proto::Song> {
+    let song = lib.record_play(id)?;
+    song_dto(lib, song)
 }
 
 /// Songs for `ids`, same order and length. Songs are never deleted from the DB, but an
@@ -955,6 +989,8 @@ pub fn songs_dto(lib: &Library, ids: &[SongId]) -> yamp_library::Result<Vec<prot
                 genre: None,
                 missing: true,
                 tags: Vec::new(),
+                play_count: 0,
+                last_played: None,
             }),
             Err(e) => Err(e),
         })

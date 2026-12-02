@@ -394,6 +394,8 @@ mod tests {
                 year: None,
                 genre: None,
                 missing: false,
+                play_count: 0,
+                last_played: None,
                 tags: tags.iter().map(|t| t.to_string()).collect(),
             },
             lyrics: lyrics.map(|t| Lyrics {

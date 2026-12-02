@@ -144,6 +144,8 @@ mod tests {
             year: Some(1999),
             genre: Some("rock".into()),
             missing: false,
+            play_count: 0,
+            last_played: None,
             tags: vec![],
         })
     }

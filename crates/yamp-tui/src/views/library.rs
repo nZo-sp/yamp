@@ -64,6 +64,8 @@ impl Library {
         Method::Songs {
             q: opt(&self.query),
             tags: opt(&self.tags),
+            sort: yamp_proto::SongSort::Default,
+            played: None,
             limit: Some(PAGE_SIZE),
             offset: Some(self.offset),
         }
@@ -338,6 +340,8 @@ mod tests {
             year: None,
             genre: None,
             missing: false,
+            play_count: 0,
+            last_played: None,
             tags: vec![],
         }
     }
@@ -375,6 +379,8 @@ mod tests {
             Method::Songs {
                 q: Some("jazz".into()),
                 tags: Some("rock|metal".into()),
+                sort: yamp_proto::SongSort::Default,
+                played: None,
                 limit: Some(PAGE_SIZE),
                 offset: Some(0),
             }
