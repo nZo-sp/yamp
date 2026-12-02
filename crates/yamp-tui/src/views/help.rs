@@ -27,7 +27,7 @@ pub const KEYMAP: &[Section] = &[
             ("C-f", "search the library and the provider", None),
             ("Tab  S-Tab", "next / previous pane", None),
             (
-                "A-1…4  A-← A-→",
+                "A-1…5  A-← A-→",
                 "open a section / previous / next (nav pane)",
                 None,
             ),
@@ -149,6 +149,18 @@ pub const KEYMAP: &[Section] = &[
         ],
     ),
     (
+        "Settings",
+        &[
+            ("↑↓  g G", "select a setting", None),
+            (
+                "←  →",
+                "previous / next value (saved at once; no seek here)",
+                Some("change"),
+            ),
+            ("⏎", "next value, wrapping", Some("next")),
+        ],
+    ),
+    (
         "Filter",
         &[
             ("type", "filter as you type (fzf syntax: ^ $ ' !)", None),
@@ -235,6 +247,8 @@ pub fn parse_key(token: &str) -> Option<KeyEvent> {
         "space" => plain(KeyCode::Char(' ')),
         "↑" => plain(KeyCode::Up),
         "↓" => plain(KeyCode::Down),
+        "←" => plain(KeyCode::Left),
+        "→" => plain(KeyCode::Right),
         _ => {
             let mut chars = token.chars();
             match (chars.next(), chars.next(), chars.next(), chars.next()) {
@@ -256,6 +270,7 @@ const LEFT: &[&str] = &[
     "Queue",
     "Search",
     "Logs",
+    "Settings",
     "Filter",
     "Prompts",
 ];
@@ -346,6 +361,7 @@ mod tests {
             Pane::Library,
             Pane::Jobs,
             Pane::Logs,
+            Pane::Settings,
         ];
         for title in panes.iter().map(|p| p.section()).chain(modals) {
             assert!(

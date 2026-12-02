@@ -98,7 +98,7 @@ daemon restarts. Quitting it (`q`) asks `Stop the daemon too?` (`y` stop, `n` ke
 playing, `Esc` don't quit). `Enter` takes the default: stop (`[Y/n]`) if this `yamp`
 started the daemon, else keep playing (`[y/N]`).
 
-The nav pane at the top lists the sections (`Alt+1…4`, `Alt+←`/`Alt+→`, or click) and shows
+The nav pane at the top lists the sections (`Alt+1…5`, `Alt+←`/`Alt+→`, or click) and shows
 the connection state in its title colour. A section has one or more panes; `Tab` /
 `Shift-Tab` move the focus between them (or click one), and keys act on the focused pane.
 Sections: **Now playing** (song, progress, queue: `Enter` jump, `d`
@@ -111,7 +111,8 @@ play now / add at the end / add next; `Plays` and `Last` columns; a one-line pla
 top with clickable transport symbols, and the queue pane beside the library, or under it
 below 100 columns),
 **Download** (jobs with live progress, filterable by provider, state or title), **Logs** (what happened in this session, UTC
-times). A list pane has a filter row on top (`/`, or `↑` from the first item): typing there
+times), **Settings** (TUI preferences, saved in `~/.config/yamp/tui.toml`: the spectrum
+rate, 10/20/30 fps; `←`/`→` or `Enter` change the selected one). A list pane has a filter row on top (`/`, or `↑` from the first item): typing there
 filters the list instantly (fzf-like), `↓`/`Enter` go back to the items, `Esc` clears it. Two popups open over any section, dimming everything behind them:
 - **Search** (`Ctrl-F`): one query, searched in the library and with the download provider
   (10 hits each; `o` changes provider). `Enter` plays a hit (a remote one is downloaded

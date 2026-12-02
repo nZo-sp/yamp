@@ -22,7 +22,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror) and `Conn`.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (nav order: Now playing,
-  Library, Download, Logs), `Pane` (focusable parts of a view), `Modal` (popups over the view), `Tag` (what a reply is for).
+  Library, Download, Logs, Settings), `Pane` (focusable parts of a view), `Modal` (popups over the view), `Tag` (what a reply is for).
 - `crates/yamp-tui/src/settings.rs`: `TuiSettings` (S6: `spectrum_fps`, one of
   `FPS_CHOICES` 10/20/30, default 10), TOML at `path_from_env()` =
   `$XDG_CONFIG_HOME/yamp/tui.toml` (else `~/.config/…`). `load` → defaults when missing
@@ -94,6 +94,11 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   the owner's item keys, then global), `draw(…, row(item, marks))` (filter row, then the
   rows from the owner's callback, cursor reversed, `Hit::List` over the item rows,
   `Hit::Key('/')` over the filter row); `highlighted(text, marks, base)` spans;
+  `settings.rs`: `Settings` (the Settings section's one pane, S6: a table of `ITEMS`
+  (only `Spectrum fps`), label, choices `◂ 10 [20] 30 ▸`, description; `↑↓`/`g`/`G`
+  select, `←`/`→` previous/next value (clamped), `Enter` next (wrapping); a change →
+  `Action::SettingsChanged` → `App::save_settings`; rows are `Hit::List(ListId::Settings)`,
+  so a double-click = `Enter`; no filter row);
   `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, on a tail `ListPane`);
   `input.rs`: `Prompt<K>`, the one-line text input;
   `help.rs`: `KEYMAP` (sections: `Global`, one per pane, one per popup, `Prompts`, `Mouse`)
@@ -224,7 +229,7 @@ ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav c
 closes all modals. The key bar uses the top modal's `KEYMAP` section.
 
 ## Focus
-`Pane` (spec 011 F1): `Queue`, `Lyrics`, `Library`, `Jobs`, `Logs`. `App::panes()` lists the
+`Pane` (spec 011 F1): `Queue`, `Lyrics`, `Library`, `Jobs`, `Logs`, `Settings`. `App::panes()` lists the
 current view's panes in `Tab` order (Now playing: `Lyrics`, `Queue` while `lyrics_shown()`,
 else `Queue`; Library: `Library`, `Queue`). `App.focus` remembers the last focused pane per view; `App::pane()` returns
 it, or the view's default (`View::default_pane`) while it isn't shown. `Tab`/`S-Tab`
@@ -242,7 +247,7 @@ the global map, unless a prompt is open (then the prompt takes every key: `Enter
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
 ±5 s, `L` loop, `s` stop, `Ctrl-F` search modal (from anywhere, also over popups and
-prompts; `/` belongs to the list panes), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…4` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
+prompts; `/` belongs to the list panes), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…5` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
 before modals and prompts; closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
 
@@ -279,6 +284,9 @@ remote hit when library hits arrive later; on the top row it stays on the top ro
 
 Logs: list pane keys (`G` = last entry, follows again).
 
+Settings: `↑↓`/`g`/`G` select, `←`/`→` previous/next value (so no seek there), `Enter`
+next value (wrapping); saved at once.
+
 Queue pane (list pane keys, then): `Enter` jump (`player.jump`),
 `C` clear the queue (only here, F2; works on an empty cursor too, not on the filter row), `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
 `queue_changed` event confirms; while filtered only an info toast, L3), `i` opens the selected entry's song (modal). Lyrics pane (plain
@@ -302,7 +310,7 @@ toast, as are daemon `error` events.
 `draw_nav`: a 3-row rounded box at the top, title ` yamp ` coloured by `Store.conn` (green
 connected, yellow connecting, red disconnected); when not connected the right of the top
 border says `connecting…` or `disconnected · retry in Ns` (rounded up). Inside, the
-section buttons ` Now playing │ Library │ Download │ Logs ` (` ♪` while playing), the
+section buttons ` Now playing │ Library │ Download │ Logs │ Settings ` (` ♪` while playing), the
 active one bold reversed; each button (with its padding) is a `Hit::Nav(View)`.
 
 ## Key bar

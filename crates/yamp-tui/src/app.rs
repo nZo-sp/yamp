@@ -23,6 +23,7 @@ use crate::views::now_playing::Button;
 use crate::views::queue::QueuePane;
 use crate::views::quit::{self, Answer, QuitPrompt};
 use crate::views::search::Search;
+use crate::views::settings::Settings as SettingsView;
 use crate::views::song::SongView;
 use crate::views::{self, Action};
 
@@ -121,6 +122,7 @@ pub enum View {
     Library,
     Download,
     Logs,
+    Settings,
 }
 
 /// A popup drawn over the view; it gets keys before the view. Each modal's state lives
@@ -140,6 +142,7 @@ pub enum Pane {
     /// The download jobs.
     Jobs,
     Logs,
+    Settings,
 }
 
 impl Pane {
@@ -152,12 +155,19 @@ impl Pane {
             Pane::Library => "Library",
             Pane::Jobs => "Download",
             Pane::Logs => "Logs",
+            Pane::Settings => "Settings",
         }
     }
 }
 
 impl View {
-    pub const ALL: &[View] = &[View::NowPlaying, View::Library, View::Download, View::Logs];
+    pub const ALL: &[View] = &[
+        View::NowPlaying,
+        View::Library,
+        View::Download,
+        View::Logs,
+        View::Settings,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -165,6 +175,7 @@ impl View {
             View::Library => "Library",
             View::Download => "Download",
             View::Logs => "Logs",
+            View::Settings => "Settings",
         }
     }
 
@@ -175,6 +186,7 @@ impl View {
             View::Library => Pane::Library,
             View::Download => Pane::Jobs,
             View::Logs => Pane::Logs,
+            View::Settings => Pane::Settings,
         }
     }
 
@@ -198,11 +210,13 @@ pub struct App {
     pub notice: Option<Notice>,
     pub view: View,
     /// The pane focused last in each view (by [`View::index`]); see [`App::pane`].
-    focus: [Pane; 4],
+    focus: [Pane; 5],
     pub library: Library,
     pub song: SongView,
     pub search: Search,
     pub downloads: Downloads,
+    /// The Settings section's pane.
+    pub settings_view: SettingsView,
     pub logs: Logs,
     pub queue_view: QueuePane,
     /// Open modals, topmost last.
@@ -259,11 +273,18 @@ impl App {
             store: Store::default(),
             notice: None,
             view: View::NowPlaying,
-            focus: [Pane::Queue, Pane::Library, Pane::Jobs, Pane::Logs],
+            focus: [
+                Pane::Queue,
+                Pane::Library,
+                Pane::Jobs,
+                Pane::Logs,
+                Pane::Settings,
+            ],
             library: Library::default(),
             song: SongView::default(),
             search: Search::default(),
             downloads: Downloads::default(),
+            settings_view: SettingsView::default(),
             logs: Logs::default(),
             queue_view: QueuePane::default(),
             modals: Vec::new(),
@@ -497,6 +518,7 @@ impl App {
             ListId::SearchRemote => self.search.select(true, i),
             ListId::SongTags => self.song.select_tag(i),
             ListId::Logs => self.logs.pane.select(i),
+            ListId::Settings => self.settings_view.select(i),
             ListId::SongLyrics | ListId::Lyrics => false,
         }
     }
@@ -538,6 +560,7 @@ impl App {
             (None, Pane::Library) => self.library.on_key(key),
             (None, Pane::Jobs) => self.downloads.on_key(key, &self.store),
             (None, Pane::Logs) => self.logs.on_key(key),
+            (None, Pane::Settings) => self.settings_view.on_key(key, &mut self.settings),
         };
         match action {
             Action::Ignored if self.has_focus() => false,
@@ -552,7 +575,10 @@ impl App {
                     (Some(Modal::Song), _) => self.fetch_song(),
                     (Some(Modal::Search), _) => self.find(),
                     (None, Pane::Library) => self.fetch_library(),
-                    (None, Pane::Queue | Pane::Lyrics | Pane::Jobs | Pane::Logs) => {}
+                    (
+                        None,
+                        Pane::Queue | Pane::Lyrics | Pane::Jobs | Pane::Logs | Pane::Settings,
+                    ) => {}
                 }
                 true
             }
@@ -593,6 +619,10 @@ impl App {
             }
             Action::Notice(level, text) => {
                 self.notify(level, text);
+                true
+            }
+            Action::SettingsChanged => {
+                self.save_settings();
                 true
             }
         }
@@ -636,6 +666,7 @@ impl App {
             View::Library => &[Pane::Library, Pane::Queue],
             View::Download => &[Pane::Jobs],
             View::Logs => &[Pane::Logs],
+            View::Settings => &[Pane::Settings],
         }
     }
 
@@ -763,7 +794,7 @@ impl App {
             Pane::Queue => self.queue_view.pane.on_filter(),
             Pane::Library => self.library.pane.on_filter(),
             Pane::Jobs => self.downloads.pane.on_filter(),
-            Pane::Lyrics => false,
+            Pane::Lyrics | Pane::Settings => false,
         }
     }
 
@@ -1579,11 +1610,13 @@ mod tests {
         app.on_key(alt(KeyCode::Right));
         assert_eq!(app.view, View::Logs);
         app.on_key(alt(KeyCode::Right));
+        assert_eq!(app.view, View::Settings);
+        app.on_key(alt(KeyCode::Right));
         assert_eq!(app.view, View::NowPlaying);
         app.on_key(alt(KeyCode::Left));
-        assert_eq!(app.view, View::Logs);
+        assert_eq!(app.view, View::Settings);
         app.on_key(alt(KeyCode::Char('9')));
-        assert_eq!(app.view, View::Logs, "no 9th section");
+        assert_eq!(app.view, View::Settings, "no 9th section");
         app.open_song(1);
         app.on_key(alt(KeyCode::Char('2')));
         assert_eq!((app.view, app.modals.len()), (View::Library, 0));
@@ -2815,6 +2848,35 @@ mod tests {
         app.load_settings(Some(path));
         assert_eq!(app.settings.spectrum_fps, 10);
         assert_eq!(app.notice.as_ref().map(|n| n.level), Some(Level::Error));
+    }
+
+    #[tokio::test]
+    async fn settings_section_changes_and_saves_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tui.toml");
+        let (mut app, _rx) = owning_app();
+        app.load_settings(Some(path.clone()));
+        app.store.status = Some(playing_status(yamp_proto::PlaybackState::Playing, false));
+        app.on_key(alt(KeyCode::Char('5')));
+        assert_eq!((app.view, app.pane()), (View::Settings, Pane::Settings));
+        assert_eq!(app.hint_context(), "Settings");
+
+        let r = rows(&render(&app, 100, 12));
+        assert!(r[1].contains("Settings"), "{}", r[1]);
+        let row = r.iter().find(|l| l.contains("Spectrum fps")).unwrap();
+        assert!(row.contains("[10]"), "{row}");
+
+        // → changes the value (not a seek) and writes the file.
+        app.on_key(key(KeyCode::Right));
+        assert_eq!(app.settings.spectrum_fps, 20);
+        assert_eq!(TuiSettings::load(&path).0.spectrum_fps, 20);
+        let r = rows(&render(&app, 100, 12));
+        assert!(r.iter().any(|l| l.contains("[20]")));
+
+        // A double-click on the row = Enter: next value.
+        assert!(app.on_list(ListId::Settings, ListOp::Activate(0)));
+        assert_eq!(app.settings.spectrum_fps, 30);
+        assert_eq!(TuiSettings::load(&path).0.spectrum_fps, 30);
     }
 
     #[tokio::test]

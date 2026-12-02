@@ -12,6 +12,7 @@ pub mod now_playing;
 pub mod queue;
 pub mod quit;
 pub mod search;
+pub mod settings;
 pub mod song;
 mod spectrum;
 
@@ -54,6 +55,8 @@ pub enum Action {
     ResetPlays(SongId),
     /// Show a message in a toast.
     Notice(Level, String),
+    /// A TUI setting changed: save the settings file.
+    SettingsChanged,
 }
 
 pub fn draw(f: &mut Frame, app: &App) {
@@ -77,6 +80,13 @@ pub fn draw(f: &mut Frame, app: &App) {
                 app.downloads.draw(f, main, &app.store, &app.hits, focused);
             }
             View::Logs => app.logs.draw(f, main, &app.hits, app.focused(Pane::Logs)),
+            View::Settings => app.settings_view.draw(
+                f,
+                main,
+                &app.settings,
+                &app.hits,
+                app.focused(Pane::Settings),
+            ),
         }
         for (i, modal) in app.modals.iter().enumerate() {
             app.hits.set_layer(i + 1);
