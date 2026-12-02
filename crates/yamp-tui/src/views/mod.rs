@@ -27,6 +27,7 @@ use crate::app::{App, Modal, Pane, View};
 use crate::mouse::Hit;
 use crate::notice::Level;
 use crate::state::Conn;
+use crate::views::quit::QuitPrompt;
 
 /// What the app must do after a view handled a key.
 #[derive(Debug, PartialEq)]
@@ -36,7 +37,7 @@ pub enum Action {
     Redraw,
     /// The view's data must be fetched again (filter or page changed).
     Fetch,
-    /// Send a command (errors go to the status bar).
+    /// Send a command (errors go to a toast).
     Command(Method),
     /// Show this song in the song view.
     Open(SongId),
@@ -44,15 +45,15 @@ pub enum Action {
     EditLyrics,
     /// Send `library.update_song`; the reply says whether the file was written.
     EditSong(Method),
-    /// Send `library.fetch_lyrics` for this song; the reply goes to the status bar.
+    /// Send `library.fetch_lyrics` for this song; the reply goes to a toast.
     FetchLyrics(SongId),
-    /// Send `library.mark_lyrics_synced` for this song; the reply goes to the status bar.
+    /// Send `library.mark_lyrics_synced` for this song; the reply goes to a toast.
     MarkLyricsSynced(SongId),
-    /// Send `library.reset_plays` for this song; the reply goes to the status bar.
+    /// Send `library.reset_plays` for this song; the reply goes to a toast.
     ResetPlays(SongId),
-    /// Show a message in the status bar.
+    /// Show a message in a toast.
     Notice(Level, String),
-    /// Send a command, then show `info` in the status bar; `close` closes the top popup
+    /// Send a command, then show `info` in a toast; `close` closes the top popup
     /// (the finder's picks).
     Pick {
         method: Method,
@@ -104,10 +105,14 @@ pub fn draw(f: &mut Frame, app: &App) {
             }
         }
     }
-    draw_status_bar(f, bar, app);
+    draw_key_bar(f, bar, app);
+    if let Some(n) = &app.notice {
+        draw_toast(f, main, n);
+    }
     if app.help {
         help::draw(f, main);
     }
+    draw_quit(f, main, app.quit_prompt);
 }
 
 /// The body rows of a bordered table with a one-line header drawn in `area`.
@@ -228,34 +233,99 @@ fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Paragraph::new(Line::from(spans)), inner);
 }
 
-/// The bottom row: the key bar (K1) on the left, the quit prompt or the current message on
-/// the right (the message wins; whole key entries are dropped to make room).
-fn draw_status_bar(f: &mut Frame, area: Rect, app: &App) {
-    let message = if let Some(q) = app.quit_prompt.text() {
-        Some(Span::styled(q, Style::new().fg(Color::Yellow).bold()))
-    } else {
-        app.notice.as_ref().map(|n| {
-            let style = match n.level {
-                Level::Info => Style::new(),
-                Level::Error => Style::new().fg(Color::Red).bold(),
-            };
-            Span::styled(n.text.clone(), style)
-        })
-    };
-    let message_width = message.as_ref().map_or(0, |m| m.width() + 3);
-    let room = (area.width as usize).saturating_sub(message_width + 1);
-    draw_key_bar(f, area, app, room);
-    if let Some(m) = message {
-        let right = Line::from(vec![m, Span::raw(" ")]).right_aligned();
-        f.render_widget(Paragraph::new(right), area);
+/// A toast (T1): a box in the bottom-right corner of `area` (just above the key bar),
+/// at most 60 cells or the area's width, the text word-wrapped; red for errors.
+fn draw_toast(f: &mut Frame, area: Rect, notice: &crate::notice::Notice) {
+    let max_inner = area.width.min(60).saturating_sub(4) as usize;
+    if max_inner == 0 || area.height < 3 {
+        return;
     }
+    let lines = wrap(&notice.text, max_inner);
+    let inner_w = lines
+        .iter()
+        .map(|l| Span::raw(l.as_str()).width())
+        .max()
+        .unwrap_or(0);
+    let height = (lines.len() as u16 + 2).min(area.height);
+    let width = inner_w as u16 + 4;
+    let r = Rect::new(area.right() - width, area.bottom() - height, width, height);
+    let style = match notice.level {
+        Level::Info => Style::new(),
+        Level::Error => Style::new().fg(Color::Red).bold(),
+    };
+    let block = block()
+        .border_style(style)
+        .padding(ratatui::widgets::Padding::horizontal(1));
+    f.render_widget(Clear, r);
+    let text: Vec<Line> = lines.into_iter().map(|l| Line::styled(l, style)).collect();
+    f.render_widget(Paragraph::new(text).block(block), r);
+}
+
+/// Greedy word wrap to lines of at most `width` cells (a longer word is cut).
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        let mut word = word.to_string();
+        loop {
+            let used = Span::raw(line.as_str()).width();
+            let sep = usize::from(!line.is_empty());
+            let w = Span::raw(word.as_str()).width();
+            if used + sep + w <= width {
+                if sep == 1 {
+                    line.push(' ');
+                }
+                line.push_str(&word);
+                break;
+            }
+            if !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+                continue;
+            }
+            // The word alone is too long: cut it.
+            let cut: String = word.chars().take(width).collect();
+            word = word.chars().skip(width).collect();
+            lines.push(cut);
+            if word.is_empty() {
+                break;
+            }
+        }
+    }
+    if !line.is_empty() || lines.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+/// The quit dialog (T3), centred in `area`.
+fn draw_quit(f: &mut Frame, area: Rect, prompt: QuitPrompt) {
+    let (question, hint) = match prompt {
+        QuitPrompt::Hidden => return,
+        QuitPrompt::Asking { owned: true } => ("Stop the daemon too? [Y/n]", "Esc: don't quit"),
+        QuitPrompt::Asking { owned: false } => ("Stop the daemon too? [y/N]", "Esc: don't quit"),
+        QuitPrompt::Stopping => ("stopping the daemon…", ""),
+    };
+    let width = (Span::raw(question).width() as u16 + 6).min(area.width);
+    let [r] = Layout::horizontal([Constraint::Length(width)])
+        .flex(ratatui::layout::Flex::Center)
+        .areas(area);
+    let [r] = Layout::vertical([Constraint::Length(4)])
+        .flex(ratatui::layout::Flex::Center)
+        .areas(r);
+    let inner = floating(f, r, " Quit ");
+    let text = vec![
+        Line::styled(question, Style::new().fg(Color::Yellow).bold()).centered(),
+        Line::raw(hint).dim().centered(),
+    ];
+    f.render_widget(Paragraph::new(text), inner);
 }
 
 /// The key bar (K1): the hinted keys of `App::hint_context`'s `KEYMAP` section, then
-/// `? help`, in at most `room` cells from the left. Keys are highlighted; a click on a key
+/// `? help`, as many as fit. Keys are highlighted; a click on a key
 /// presses it, on a label the entry's first key (`Hit::Key`).
-fn draw_key_bar(f: &mut Frame, area: Rect, app: &App, room: usize) {
+fn draw_key_bar(f: &mut Frame, area: Rect, app: &App) {
     let key_style = Style::new().fg(Color::Black).bg(Color::Cyan);
+    let room = (area.width as usize).saturating_sub(2);
     let entries = help::fit(help::bar_entries(app.hint_context()), room);
     let mut spans = vec![Span::raw(" ")];
     let mut x = area.x + 1;
@@ -328,6 +398,13 @@ mod tests {
         assert_eq!(fmt_ago(now - 300, now), "5m");
         assert_eq!(fmt_ago(now - 3 * 3600 - 59, now), "3h");
         assert_eq!(fmt_ago(now - 12 * 86_400, now), "12d");
+    }
+
+    #[test]
+    fn wraps_words_and_cuts_long_ones() {
+        assert_eq!(wrap("a bb ccc", 4), ["a bb", "ccc"]);
+        assert_eq!(wrap("abcdefghij x", 4), ["abcd", "efgh", "ij x"]);
+        assert_eq!(wrap("", 4), [""]);
     }
 
     #[test]

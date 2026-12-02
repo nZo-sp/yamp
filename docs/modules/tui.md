@@ -23,7 +23,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (nav order: Now playing,
   Library, Download, Logs), `Pane` (focusable parts of a view), `Modal` (popups over the view), `Tag` (what a reply is for).
 - `crates/yamp-tui/src/notice.rs`: `Notice { text, level: Info | Error, until }`, the
-  status bar's message; errors expire after `ERROR_TTL` (5 s).
+  toast; info expires after `INFO_TTL` (3 s), errors after `ERROR_TTL` (5 s).
 - `crates/yamp-tui/src/lrc.rs`: `Lrc::parse(text)` (L10: `[mm:ss(.f{1,3})]` stamps, several per
   line, `[offset:±ms]` with positive = earlier; gap tags `[+T]`/`[-T]` (`T` = `mm:ss(.f)` or
   `hh:mm:ss(.f)`) on their own line shift every later line's stamps, adding up (spec 008 S5);
@@ -31,7 +31,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/editor.rs`: `edit(text, ext)` runs `$VISUAL`/`$EDITOR` (default
   `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
-  `Action` (what a view asks the app to do), nav pane (`draw_nav`), status bar, `fmt_ms`;
+  `Action` (what a view asks the app to do), nav pane (`draw_nav`), key bar, toast, quit dialog, `fmt_ms`;
   `now_playing.rs`: the player box and the queue (playing entry `▶` + green, `QueueView`
   cursor reversed; both combine on one row). Full layout (11 rows): display window
   (pulsing icon, marquee title, artist — album, `━●─` progress), right panel (2-row
@@ -137,8 +137,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   arrives as a `download_progress` event). `Store` keeps the
   library song id of each `download_finished` (`downloaded_songs`), so only jobs finished
   while connected can be enqueued. A snapshot clears both (job ids restart with the
-  daemon). A `download_failed` event is also shown in the status
-  bar.
+  daemon). A `download_failed` event is also shown as an error toast.
 - Current song's lyrics (L11): `sync_views` requests `library.song` for the current song
   (`Tag::CurrentLyrics(id)`) when `lyrics_loaded_for` ≠ (song, connect count); a
   `song_updated` for the current song resets it. The reply sets `Store.lyrics` only if that
@@ -154,11 +153,11 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `song_updated` patches them. The finder takes every key but `Esc` (letters → query,
   which resets the cursor to the best hit), so `has_focus` is false for it and the mouse
   works. Its picks are `Action::Pick { method, info, close }`: `Enter` plays and closes,
-  `Tab`/`Ctrl-E` add next / at the end and stay open with `added …` in the status bar.
+  `Tab`/`Ctrl-E` add next / at the end and stay open with an `added …` toast.
   `Ctrl-O` opens the song popup on top (`open_song` moves a lower song popup up, since
   they share one state).
 - Lyrics fetch: `F` in the song modal → `Action::FetchLyrics` → `library.fetch_lyrics`
-  (`Tag::LyricsFetch`); the reply goes to the status bar (`fetch_message`: "lyrics found
+  (`Tag::LyricsFetch`); the reply goes to a toast (`fetch_message`: "lyrics found
   (timed|timed, needs sync|plain)", "no lyrics found", "instrumental", "kept your lyrics"); the modal
   refreshes from `song_updated` (sent only when the lyrics changed).
 - Lyrics editing: `e` sets a flag; the run loop drops the `EventStream` (so its reader
@@ -179,7 +178,7 @@ While scrolled, dropping the oldest entry keeps the view on the same entries.
 
 ## Metadata edit
 `Action::EditSong` sends `library.update_song` with `Tag::SongEdit`. The reply goes to the
-status bar as info (`saved "…"`, or `… in the library only (file not written: <warning>)`
+toast as info (`saved "…"`, or `… in the library only (file not written: <warning>)`
 when `file_written` is false) and so to the log; an error reply is an error notice. The
 modal shows the new values once the `song_updated` event triggers a refetch.
 
@@ -222,8 +221,9 @@ quit (see *Quit prompt*).
 - `owned_pid` is set only when the `yamp` binary started the daemon. On every connect the
   app sends `daemon.info` (`Tag::DaemonInfo`); `owns_daemon` = the pid matches. It is reset
   on connect and disconnect.
-- `q`/`Ctrl-C` while connected → `Asking { owned: owns_daemon }` (status bar: `Stop the
-  daemon too? [Y/n]` if owned, `[y/N]` if not); disconnected → quit at once. While asking,
+- `q`/`Ctrl-C` while connected → `Asking { owned: owns_daemon }` (a centred dialog, `draw_quit`,
+  titled ` Quit `: `Stop the daemon too? [Y/n]` if owned, `[y/N]` if not, and `Esc: don't
+  quit`; `stopping the daemon…` while `Stopping`); disconnected → quit at once. While asking,
   the prompt takes every key: `y` → `daemon.shutdown` (`Tag::Shutdown`), `Stopping`; `n`
   → quit; `Enter` → stop if owned, else quit; `Esc` → `Hidden`; a second `Ctrl-C` quits
   leaving the daemon running. `owned` is fixed when the prompt opens (a `daemon.info`
@@ -263,13 +263,13 @@ move it) and is clamped when the queue shrinks (`QueueView::sync` after every ev
 `Esc` cancel; a local error keeps the form open), `Enter` enqueue now, `t` add tag, `d`/`Del`
 remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `F` fetch lyrics
 (lrclib.net), `S` mark lyrics synced (only when they need sync: `Action::MarkLyricsSynced` →
-`library.mark_lyrics_synced`, `Tag::LyricsSynced`; else a status-bar note; the footer shows
+`library.mark_lyrics_synced`, `Tag::LyricsSynced`; else an info toast; the footer shows
 `S` only then; the lyrics header adds `· needs sync`), `X` reset play stats (footer
 `Reset play stats? [y/N]`: only `y` → `Action::ResetPlays` → `library.reset_plays`,
 `Tag::PlaysReset`, status `play stats reset`; any other key cancels), `J`/`K` or
 `PgUp`/`PgDn` scroll lyrics.
-Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status
-bar, which also shows daemon `error` events.
+Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, as an error
+toast, as are daemon `error` events.
 
 ## Nav pane
 `draw_nav`: a 3-row rounded box at the top, title ` yamp ` coloured by `Store.conn` (green
@@ -278,8 +278,8 @@ border says `connecting…` or `disconnected · retry in Ns` (rounded up). Insid
 section buttons ` Now playing │ Library │ Download │ Logs ` (` ♪` while playing), the
 active one bold reversed; each button (with its padding) is a `Hit::Nav(View)`.
 
-## Bottom row
-Left: the key bar (K1, `draw_key_bar`): `help::bar_entries(App::hint_context())` (the
+## Key bar
+The bottom row (K1, `draw_key_bar`): `help::bar_entries(App::hint_context())` (the
 `KEYMAP` entries with a hint label, then `? help`; the song form → `Song form`, a focused
 prompt → `Prompts`, else the top modal's section, else `Pane::section()`), as many whole
 entries as `help::fit` lets in. Key tokens are black on cyan, labels plain. Every token
@@ -287,10 +287,17 @@ entries as `help::fit` lets in. Key tokens are black on cyan, labels plain. Ever
 `space`, one printable char, `C-x`) is a `Hit::Key(KeyEvent)`; the label presses the
 entry's first such key. A click → `MouseAction::Key` → `App::on_key`, so it goes through the
 same routing as the key. The bar is drawn after the popups, so its hits sit on the top layer.
-Right: the quit prompt or the current `Notice` (`App::info` / `App::error`; a newer one
-replaces the older); it wins the room. Errors are red and expire after 5 s through a
-`select!` branch that sleeps until `notice.until` (no timer while no error is shown); info
-stays until replaced, and a new command clears it.
+The key bar takes the whole row.
+
+## Toasts
+`App.notice` (spec 011 T1), set by `App::notify` (`info` / `error`; also logged); a newer one
+replaces the older. `draw_toast`: a rounded box in the bottom-right corner of the main
+area, just above the key bar, at most 60 cells wide, text word-wrapped (`wrap`); red bold
+for errors. It expires through a `select!` branch that sleeps until `notice.until` (info
+3 s, error 5 s); a new command also clears an info toast. Drawn over popups, under the help
+and the quit dialog. Connect (T2): the first connect gives no toast when `owned_pid` is set
+(this process started the daemon; only logged), else `connected`; every later connect
+`reconnected`. A disconnect gives none (the nav pane shows it).
 
 ## Invariants / gotchas
 - The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` (which also

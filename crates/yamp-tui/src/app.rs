@@ -199,7 +199,7 @@ impl View {
 pub struct App {
     client: Client<Tag>,
     pub store: Store,
-    /// The status bar's message (last error, info).
+    /// The toast (T1): the last message, until it expires or a newer one replaces it.
     pub notice: Option<Notice>,
     pub view: View,
     /// The pane focused last in each view (by [`View::index`]); see [`App::pane`].
@@ -242,7 +242,7 @@ pub struct App {
     pub hits: Hits,
     /// The last list click, for double-clicks.
     clicks: Clicks,
-    /// The main area (between header and status bar) of the last frame; decides whether
+    /// The main area (between nav pane and key bar) of the last frame; decides whether
     /// Now playing has the full layout, so whether to subscribe to the spectrum.
     pub main_area: std::cell::Cell<ratatui::layout::Rect>,
     /// The chosen spectrum rate, one of [`SPECTRUM_RATES`] (kept only while the TUI runs).
@@ -327,7 +327,7 @@ impl App {
                     self.quit = true;
                     false
                 }
-                () = sleep_until(self.notice.as_ref().and_then(|n| n.until)) => {
+                () = sleep_until(self.notice.as_ref().map(|n| n.until)) => {
                     self.expire_notice(tokio::time::Instant::now())
                 }
                 () = sleep_until(next_frame) => {
@@ -393,7 +393,7 @@ impl App {
     /// Mouse over the areas of the last frame: only the topmost popup's areas react
     /// (spec 009, M4); ignored under the help and the quit prompt.
     fn on_mouse(&mut self, ev: crossterm::event::MouseEvent) -> bool {
-        if self.help || self.quit_prompt.text().is_some() {
+        if self.help || self.quit_prompt.shown() {
             return false;
         }
         let layer = self.modals.len();
@@ -1015,7 +1015,7 @@ impl App {
         });
     }
 
-    /// Shows `text` in the status bar, replacing the current message.
+    /// Shows `text` as a toast (replacing the current one) and logs it.
     fn notify(&mut self, level: Level, text: String) {
         self.logs.push(level, text.clone());
         self.notice = Some(Notice::new(level, text, tokio::time::Instant::now()));
@@ -1029,8 +1029,8 @@ impl App {
         self.notify(Level::Error, text);
     }
 
-    /// Removes an info message (a new action makes it stale); errors stay until they
-    /// expire or are replaced.
+    /// Removes an info toast (a new action makes it stale); errors stay until they expire
+    /// or are replaced.
     fn clear_info(&mut self) {
         if self.notice.as_ref().is_some_and(|n| n.level == Level::Info) {
             self.notice = None;
@@ -1111,10 +1111,17 @@ impl App {
     fn on_client(&mut self, msg: ClientMsg<Tag>) -> bool {
         match msg {
             ClientMsg::Connected => {
-                self.logs.push(Level::Info, "connected".into());
                 self.store.conn = Conn::Connected;
                 self.connects += 1;
                 self.notice = None;
+                // T2: no toast when we just started the daemon ourselves.
+                match self.connects {
+                    1 if self.owned_pid.is_some() => {
+                        self.logs.push(Level::Info, "connected".into())
+                    }
+                    1 => self.info("connected".into()),
+                    _ => self.info("reconnected".into()),
+                }
                 self.owns_daemon = false;
                 self.store.spectrum.reset();
                 if self.owned_pid.is_some() {
@@ -1329,7 +1336,7 @@ impl App {
     }
 }
 
-/// The status bar text for a `library.fetch_lyrics` reply (L11).
+/// The toast text for a `library.fetch_lyrics` reply (L11).
 fn fetch_message(r: &yamp_proto::LyricsFetch) -> &'static str {
     use yamp_proto::{FetchResult, LyricsFormat};
     match r.result {
@@ -1364,7 +1371,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn errors_expire_info_waits_for_replacement() {
+    async fn toasts_expire_and_replace() {
         let (mut app, _rx) = owning_app();
         let now = tokio::time::Instant::now();
         app.error("boom".into());
@@ -1372,15 +1379,14 @@ mod tests {
         assert!(app.expire_notice(now + crate::notice::ERROR_TTL + Duration::from_millis(10)));
         assert_eq!(app.notice, None);
 
-        // A newer message replaces an older one.
+        // A newer toast replaces an older one; info lasts 3 s.
         app.error("boom".into());
         app.info("hello".into());
-        assert_eq!(
-            app.notice.as_ref().map(|n| (n.text.as_str(), n.until)),
-            Some(("hello", None))
-        );
-        assert!(!app.expire_notice(now + Duration::from_secs(3600)));
-        // A command clears an info message, but not an error.
+        assert_eq!(app.notice.as_ref().map(|n| n.text.as_str()), Some("hello"));
+        assert!(!app.expire_notice(now + Duration::from_secs(2)));
+        assert!(app.expire_notice(now + crate::notice::INFO_TTL + Duration::from_millis(10)));
+        // A command clears an info toast, but not an error.
+        app.info("hello".into());
         app.command(Method::Next {});
         assert_eq!(app.notice, None);
         app.error("boom".into());
@@ -1389,20 +1395,76 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bottom_row_key_bar_left_message_right() {
+    async fn key_bar_below_and_toast_bottom_right() {
         let (mut app, _rx) = owning_app();
         app.error("next: queue is empty".into());
-        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 5)).unwrap();
-        t.draw(|f| views::draw(f, &app)).unwrap();
-        let buf = t.backend().buffer();
-        let bar: String = (0..60).map(|x| buf[(x, 4)].symbol()).collect();
+        let buf = render(&app, 60, 12);
+        let r = rows(&buf);
         assert_eq!(
-            bar,
-            " ⏎ play  d Del remove  J K move        next: queue is empty "
+            r[11],
+            " ⏎ play  d Del remove  J K move  C clear  i info  ? help    "
         );
         // Keys are highlighted, labels not.
-        assert_eq!(buf[(1, 4)].bg, ratatui::style::Color::Cyan);
-        assert_eq!(buf[(3, 4)].bg, ratatui::style::Color::Reset);
+        assert_eq!(buf[(1, 11)].bg, ratatui::style::Color::Cyan);
+        assert_eq!(buf[(3, 11)].bg, ratatui::style::Color::Reset);
+        // The toast: a red box in the corner, just above the bar.
+        let edge = "─".repeat(22);
+        assert!(r[8].ends_with(&format!("╭{edge}╮")), "{}", r[8]);
+        assert!(r[9].ends_with("│ next: queue is empty │"), "{}", r[9]);
+        assert!(r[10].ends_with(&format!("╰{edge}╯")), "{}", r[10]);
+        assert_eq!(buf[(59, 9)].fg, ratatui::style::Color::Red);
+        // Long text wraps; the box stays inside the screen.
+        app.info("saved \"a song\" in the library only (file not written: read-only)".into());
+        let r = rows(&render(&app, 40, 12));
+        assert!(
+            r[8].ends_with("│ saved \"a song\" in the library only │"),
+            "{r:#?}"
+        );
+        assert!(
+            r[9].ends_with("│ (file not written: read-only)      │"),
+            "{r:#?}"
+        );
+        // Expired: gone.
+        app.expire_notice(tokio::time::Instant::now() + crate::notice::INFO_TTL);
+        let r = rows(&render(&app, 40, 12));
+        assert!(!r.iter().any(|l| l.contains("saved")));
+    }
+
+    #[tokio::test]
+    async fn connect_toasts() {
+        // Started the daemon: no toast on the first connect, `reconnected` after a drop.
+        let (mut app, _rx) = owning_app();
+        app.on_client(ClientMsg::Connected);
+        assert_eq!(app.notice, None);
+        assert_eq!(app.logs.texts().last(), Some(&"connected"));
+        app.on_client(ClientMsg::Disconnected {
+            error: "gone".into(),
+            retry_in: Duration::from_secs(1),
+        });
+        assert_eq!(app.notice, None, "the nav pane shows it");
+        app.on_client(ClientMsg::Connected);
+        assert_eq!(app.notice.as_ref().unwrap().text, "reconnected");
+        // Attached to a running daemon: `connected`.
+        let (client, _rx) = Client::spawn("ws://127.0.0.1:1/ws".into());
+        let mut app = App::new(client, None);
+        app.on_client(ClientMsg::Connected);
+        assert_eq!(app.notice.as_ref().unwrap().text, "connected");
+    }
+
+    #[tokio::test]
+    async fn quit_dialog_is_drawn_centred() {
+        let (mut app, _rx) = owning_app();
+        app.on_key(key(KeyCode::Char('q')));
+        let r = rows(&render(&app, 60, 20));
+        let (y, line) = row_with(&r, "Stop the daemon too? [Y/n]").unwrap();
+        assert!(r[y - 1].contains(" Quit "), "{}", r[y - 1]);
+        assert!(r[y + 1].contains("Esc: don't quit"));
+        assert!((8..=11).contains(&y), "centred: {y}");
+        let x = col(line, "Stop");
+        assert!((15..=20).contains(&x), "centred: {x}");
+        app.on_key(key(KeyCode::Char('y')));
+        let r = rows(&render(&app, 60, 20));
+        assert!(row_with(&r, "stopping the daemon…").is_some());
     }
 
     #[tokio::test]

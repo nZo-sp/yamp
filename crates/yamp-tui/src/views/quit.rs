@@ -39,18 +39,9 @@ pub fn answer(key: KeyEvent, owned: bool) -> Answer {
 }
 
 impl QuitPrompt {
-    /// Status bar text, if the prompt is shown.
-    pub fn text(self) -> Option<&'static str> {
-        match self {
-            QuitPrompt::Hidden => None,
-            QuitPrompt::Asking { owned: true } => {
-                Some("Stop the daemon too? [Y/n]  (Esc: don't quit)")
-            }
-            QuitPrompt::Asking { owned: false } => {
-                Some("Stop the daemon too? [y/N]  (Esc: don't quit)")
-            }
-            QuitPrompt::Stopping => Some("stopping the daemon…"),
-        }
+    /// Whether the dialog is on screen.
+    pub fn shown(self) -> bool {
+        self != QuitPrompt::Hidden
     }
 }
 
