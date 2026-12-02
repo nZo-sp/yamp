@@ -58,9 +58,11 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   group), `equalizer` (the small 2-row widget: real levels while playing, one dot per bar
   when paused, hidden when stopped) and `visualizer` (full size, rows green → yellow → red
   by height);
-  `library.rs`: `Library` (filter, page, selection, prompt; `on_key` → `Action`);
+  `library.rs`: `Library` (filter, `sort`, `never_played`, page, selection, prompt;
+  `on_key` → `Action`; columns `Plays` (blank for 0) and `Last` (`fmt_ago`));
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
-  prompt, lyrics format choice, metadata form; lyrics header `(lrc|plain · yours|lrclib)`);
+  prompt, lyrics format choice, metadata form, play stats line `plays: N · last: 3h ago`,
+  `confirm_reset`; lyrics header `(lrc|plain · yours|lrclib)`);
   `meta_form.rs`: `MetaForm` (title/artist/album/year/genre fields; submit → the
   `library.update_song` with only the changed, trimmed fields, `""`/year `0` clears;
   empty title and years outside 1-9999 are rejected locally);
@@ -119,7 +121,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   changes. Replies carry a generation (`Tag::LibraryPage`); stale ones are dropped.
 - Song modal: `library.song` fetched (while it is the top modal) the same way (`Tag::SongDetail`), and again on a
   `song_updated` for that id (tag/lyrics edits come back as events, not from replies).
-  `song_updated` also patches the shown library page.
+  `song_updated` (incl. counted plays and resets) also patches the shown library page,
+  without re-sorting it (spec 010, P8).
 - Search modal: a submitted query (`Action::Fetch`, `App::find`) sends `library.songs {q,
   limit: 10}` (`Tag::FindLibrary(lib_generation)`) and `providers.search {limit: 10}` on
   the chosen provider (`Tag::FindRemote(remote_generation)`); each section fills in when
@@ -218,8 +221,10 @@ quit (see *Quit prompt*).
   prompt.
 
 Library: `↑↓`/`jk`, `g`/`G`, `[`/`]` or `PgUp`/`PgDn` page, `Enter` enqueue now, `a` end,
-`A` next, `f` text filter, `t` tag expression, `x` clear both, `P` play tags (replaces the
-queue), `i` song detail, `R` rescan.
+`A` next, `f` text filter, `t` tag expression, `u` never played only (`played: false`), `o`
+sort default → recent → most played, `x` clear text, tags and never-played (not the sort),
+`P` play tags (replaces the queue), `i` song detail, `R` rescan. Changing a filter or the
+sort goes back to page 1; the filter line shows `sort: …` and `never played` when set.
 
 Download (jobs, newest first): `↑↓`/`jk`, `g`/`G`; on a job finished while connected:
 `Enter` enqueue now, `a` end, `A` next, `i` song modal.
@@ -247,7 +252,10 @@ move it) and is clamped when the queue shrinks (`QueueView::sync` after every ev
 remove the selected tag, `↑↓`/`jk` select tag, `e` edit lyrics, `F` fetch lyrics
 (lrclib.net), `S` mark lyrics synced (only when they need sync: `Action::MarkLyricsSynced` →
 `library.mark_lyrics_synced`, `Tag::LyricsSynced`; else a status-bar note; the footer shows
-`S` only then; the lyrics header adds `· needs sync`), `J`/`K` or `PgUp`/`PgDn` scroll lyrics.
+`S` only then; the lyrics header adds `· needs sync`), `X` reset play stats (footer
+`Reset play stats? [y/N]`: only `y` → `Action::ResetPlays` → `library.reset_plays`,
+`Tag::PlaysReset`, status `play stats reset`; any other key cancels), `J`/`K` or
+`PgUp`/`PgDn` scroll lyrics.
 Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, in the status
 bar, which also shows daemon `error` events.
 

@@ -78,6 +78,8 @@ curl -s -X DELETE localhost:7373/queue/2
 curl -s -X PATCH localhost:7373/library/songs/1 -d '{"artist": "Muse", "title": "Uprising", "year": 2009}'
 curl -s -X POST localhost:7373/player/volume -d '{"volume": 40}'
 curl -s 'localhost:7373/library/songs?q=love&limit=10'
+curl -s 'localhost:7373/library/songs?sort=recent&limit=20'          # also most_played; played=false
+curl -s -X POST localhost:7373/library/songs/1/plays/reset
 curl -s -X POST localhost:7373/library/songs/1/tags/rock
 curl -s localhost:7373/status
 curl -s localhost:7373/daemon                                        # name, version, pid
@@ -99,7 +101,8 @@ started the daemon, else keep playing (`[y/N]`).
 Views (`Tab` / `Shift-Tab`): **Now playing** (song, progress, queue: `Enter` jump, `d`
 remove, `J`/`K` move; timed lyrics roll beside the queue, or above it under 80 columns;
 the small equalizer shows the live spectrum of what plays, `v` swaps lyrics and queue for
-a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (`f` text filter, `t` tag filter, enqueue),
+a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (`f` text filter, `t` tag filter,
+`u` never played only, `o` sort by recently / most played, enqueue; `Plays` and `Last` columns),
 **Download** (jobs with live progress), **Logs** (what happened in this session, UTC
 times). Three popups open over any view:
 - **Search** (`/`): one query, searched in the library and with the download provider
@@ -109,7 +112,7 @@ times). Three popups open over any view:
 - **Song** (`i` on a queue entry, library row, finished download or search hit): tags,
   lyrics (`e` opens them in `$VISUAL` / `$EDITOR`, `F` fetches them from lrclib.net, `S` marks them synced) and
   `E` to edit title, artist, album, year and genre (written to the file's tags when
-  possible).
+  possible), play count and last played (`X` resets them, after asking).
 - **Finder** (`Ctrl-P`, also over another popup): fuzzy-finds any song of the library as
   you type, like fzf (title, artist, album and `#tags`; accents and case ignored unless
   you type capitals; fzf syntax `^` `$` `'` `!` works). `↑`/`↓` or `Ctrl-K`/`Ctrl-J`
@@ -128,6 +131,11 @@ does there, and the wheel moves 3 rows. While a popup is open, only the top popu
 reacts. Because the TUI captures the mouse, select text with `Shift`+drag. Terminals
 shorter than 24 rows (or narrower than 62 columns) get a compact player with one-line
 buttons.
+
+## Play stats
+A song counts as played once it has actually played for half its length or 4 minutes,
+whichever comes first (pauses don't count, seeking doesn't add time). Every counted play
+is kept with its time; songs carry `play_count` and `last_played` in the API.
 
 ## Lyrics
 The first time a song without lyrics plays, the daemon looks them up once on

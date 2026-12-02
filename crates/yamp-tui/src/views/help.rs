@@ -59,9 +59,11 @@ pub const KEYMAP: &[Section] = &[
             ),
             (
                 "f  t  x",
-                "text filter / tag expression / clear both",
+                "text filter / tag expression / clear filters",
                 Some("filter"),
             ),
+            ("u", "never played only on / off", None),
+            ("o", "sort: default → recent → most played", Some("sort")),
             ("P", "play tags (replaces the queue)", Some("play tags")),
             ("i", "song details", Some("info")),
             ("R", "rescan the library", Some("rescan")),
@@ -76,6 +78,7 @@ pub const KEYMAP: &[Section] = &[
             ("e", "edit lyrics in $EDITOR", Some("lyrics")),
             ("F", "fetch lyrics (lrclib.net)", Some("fetch")),
             ("S", "mark lyrics as synced", None),
+            ("X", "reset play stats (asks first)", None),
             (
                 "E",
                 "edit title / artist / album / year / genre",
@@ -288,7 +291,7 @@ mod tests {
     fn hints_truncate_whole_entries_from_the_right() {
         assert_eq!(
             hints("Library", 500),
-            "⏎ a A play/end/next  f t x filter  P play tags  i info  R rescan  ? help"
+            "⏎ a A play/end/next  f t x filter  o sort  P play tags  i info  R rescan  ? help"
         );
         assert_eq!(hints("Library", 33), "⏎ a A play/end/next  f t x filter");
         assert_eq!(hints("Library", 5), "");
