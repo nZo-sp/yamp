@@ -100,7 +100,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: none. No draft plan; parked ideas are in `docs/intent/`.
+Active: none. Drafts: `docs/plans/019-tui-daemon-settings.md` (spec 013, do first), `docs/plans/018-ytmusic-cookies.md` (spec 012, after 019). Parked ideas are in `docs/intent/`.
 Plans 001–017 are `done` (archived).
 
 ## Docs index: what to read and when
@@ -120,6 +120,10 @@ doc is deleted.
 | `docs/specs/009-mouse-lists-finder.md` | Mouse on lists (click/double-click/wheel, popups), `Ctrl-P` fuzzy finder (nucleo) |
 | `docs/specs/010-play-stats.md` | Play stats: what counts as a play, `plays` history, sort/filter by plays, reset, TUI columns |
 | `docs/specs/011-tui-panes.md` | TUI redesign: nav pane, focus + panes, list pane with filter row, key bar, toasts, backdrop, Library/Download/Settings sections |
+| `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
+| `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
+| `docs/specs/013-tui-daemon-settings.md` | Daemon settings in the TUI Settings section: Daemon/TUI groups, lyrics toggle, path edit, read-only address |
+| `docs/plans/019-tui-daemon-settings.md` | Draft: tasks for spec 013 |
 | `docs/intent/audio-device.md` | Parked: audio device auto-recovery + TUI output picker; agreed points and open questions |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Parked: Windows single-exe support; Unix-only spots found, open questions |
