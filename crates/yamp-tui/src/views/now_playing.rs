@@ -1,6 +1,6 @@
-//! Now playing (display window, equalizer, LED volume, tape-deck keys) above the queue
-//! pane (`queue.rs`). A song with timed lyrics adds a rolling lyrics panel
-//! beside (or above) the queue.
+//! Now playing (display window, equalizer, LED volume, tape-deck keys) above the lyrics
+//! pane and the queue pane (`queue.rs`), side by side (or stacked when narrow); the
+//! compact layout shows the queue only.
 
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
@@ -11,7 +11,8 @@ use yamp_proto::{PlaybackState, Song, Status};
 
 use super::{anim, fmt_ms};
 use crate::app::{App, Pane};
-use crate::mouse::Hit;
+use crate::mouse::{Hit, ListId};
+use crate::state::LyricsBody;
 
 /// A transport key of the player box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,110 +117,80 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
             draw_full(f, inner, app, status);
         }
     }
-    if app.visualizer && !compact(area) {
-        draw_visualizer(f, queue, app);
-        return;
-    }
-    let lyrics = app.store.lyrics.as_ref().filter(|_| !compact(area));
-    let Some(lyrics) = lyrics else {
+    if compact(area) {
         super::queue::draw(f, queue, app);
         return;
-    };
+    }
     let [lyrics_area, queue] = if area.width >= LYRICS_SIDE_MIN_WIDTH {
         Layout::horizontal([Constraint::Percentage(50); 2]).areas(queue)
     } else {
         Layout::vertical([Constraint::Percentage(33), Constraint::Min(0)]).areas(queue)
     };
-    app.hits.push(lyrics_area, Hit::Pane(Pane::Lyrics));
-    let focused = app.focused(Pane::Lyrics);
-    draw_lyrics(
-        f,
-        lyrics_area,
-        lyrics,
-        app.store.position_now(app.now),
-        focused,
-    );
+    draw_lyrics(f, lyrics_area, app);
     super::queue::draw(f, queue, app);
 }
 
-/// The big spectrum visualizer (S5) in place of lyrics and queue, with the rate control
-/// `◂ N fps ▸` on the top border (S6).
-fn draw_visualizer(f: &mut Frame, area: Rect, app: &App) {
-    let block = super::block().title(" Spectrum ");
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-    if app.store.spectrum.unsupported {
-        let msg = Paragraph::new("spectrum not supported by this daemon")
-            .alignment(Alignment::Center)
-            .dim();
-        let [mid] = Layout::vertical([Constraint::Length(1)])
-            .flex(Flex::Center)
-            .areas(inner);
-        f.render_widget(msg, mid);
-        return;
-    }
-    // ` ◂ 10 fps ▸ `, right-aligned on the top border, before the corner.
-    let rate = format!(" ◂ {:>2} fps ▸ ", app.spectrum_fps);
-    let w = Span::raw(&rate).width() as u16;
-    let x = (area.x + area.width).saturating_sub(w + 1).max(area.x);
-    let r = Rect::new(x, area.y, w, 1).intersection(area);
-    f.render_widget(Line::from(rate).bold(), r);
-    // Each arrow with a cell of slack on both sides.
-    app.hits.push(
-        Rect::new(x, area.y, 3, 1).intersection(r),
-        Hit::SpectrumRate(-1),
-    );
-    app.hits.push(
-        Rect::new(x + w.saturating_sub(3), area.y, 3, 1).intersection(r),
-        Hit::SpectrumRate(1),
-    );
-    let state = app
-        .store
-        .status
-        .as_ref()
-        .map_or(PlaybackState::Stopped, |s| s.state);
-    let bands = app.store.spectrum.levels(app.now);
-    let lines = super::spectrum::visualizer(&bands, inner.width, inner.height, state);
-    f.render_widget(Paragraph::new(lines), inner);
-}
-
-/// The rolling lyrics (L9): the current line highlighted in the middle row. Before the
-/// first stamp the first line sits there, not highlighted.
-/// Lyrics that need sync (spec 008, S6) roll the same way, with no line highlighted.
-fn draw_lyrics(
-    f: &mut Frame,
-    area: Rect,
-    lyrics: &crate::state::CurrentLyrics,
-    position_ms: u64,
-    focused: bool,
-) {
-    let lrc = &lyrics.lrc;
-    let title = if lyrics.needs_sync {
+/// The lyrics pane (S1): timed lyrics roll (L9: the current line highlighted in the middle
+/// row; before the first stamp the first line sits there, not highlighted; lyrics that need
+/// sync roll with no line highlighted), plain lyrics are static text scrolled from
+/// `App.lyrics_scroll`, none → `no lyrics`.
+fn draw_lyrics(f: &mut Frame, area: Rect, app: &App) {
+    app.hits.push(area, Hit::Pane(Pane::Lyrics));
+    let lyrics = app.store.lyrics.as_ref();
+    let title = if lyrics.is_some_and(|l| l.needs_sync) {
         " Lyrics · needs sync "
     } else {
         " Lyrics "
     };
-    let block = super::pane_block(title, focused);
+    let block = super::pane_block(title, app.focused(Pane::Lyrics));
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let current = lrc.line_at(position_ms);
-    let highlighted = current.filter(|_| !lyrics.needs_sync);
-    let middle = i64::from(inner.height / 2);
-    let first = current.unwrap_or(0) as i64 - middle;
-    let lines = (0..i64::from(inner.height)).map(|row| {
-        let i = first + row;
-        let Some(l) = usize::try_from(i).ok().and_then(|i| lrc.lines().get(i)) else {
-            return Line::default();
-        };
-        if Some(i as usize) == highlighted {
-            let text = if l.text.is_empty() { "♪" } else { &l.text };
-            Line::styled(text.to_string(), Style::new().fg(Color::Yellow).bold())
-        } else {
-            Line::from(l.text.clone()).dim()
+    app.lyrics_rows.set(usize::from(inner.height));
+    let lines: Vec<Line> = match lyrics.map(|l| (&l.body, l.needs_sync)) {
+        None => {
+            let [mid] = Layout::vertical([Constraint::Length(1)])
+                .flex(Flex::Center)
+                .areas(inner);
+            f.render_widget(Paragraph::new("no lyrics").centered().dim(), mid);
+            return;
         }
-    });
-    let p = Paragraph::new(lines.collect::<Vec<_>>()).alignment(Alignment::Center);
-    f.render_widget(p, inner);
+        Some((LyricsBody::Plain(text), _)) => {
+            app.hits.push(
+                inner,
+                Hit::List {
+                    list: ListId::Lyrics,
+                    first: 0,
+                },
+            );
+            let max = text.len().saturating_sub(usize::from(inner.height));
+            text.iter()
+                .skip(app.lyrics_scroll.min(max))
+                .take(usize::from(inner.height))
+                .map(|l| Line::raw(l.clone()))
+                .collect()
+        }
+        Some((LyricsBody::Timed(lrc), needs_sync)) => {
+            let current = lrc.line_at(app.store.position_now(app.now));
+            let highlighted = current.filter(|_| !needs_sync);
+            let middle = i64::from(inner.height / 2);
+            let first = current.unwrap_or(0) as i64 - middle;
+            (0..i64::from(inner.height))
+                .map(|row| {
+                    let i = first + row;
+                    let Some(l) = usize::try_from(i).ok().and_then(|i| lrc.lines().get(i)) else {
+                        return Line::default();
+                    };
+                    if Some(i as usize) == highlighted {
+                        let text = if l.text.is_empty() { "♪" } else { &l.text };
+                        Line::styled(text.to_string(), Style::new().fg(Color::Yellow).bold())
+                    } else {
+                        Line::from(l.text.clone()).dim()
+                    }
+                })
+                .collect()
+        }
+    };
+    f.render_widget(Paragraph::new(lines).alignment(Alignment::Center), inner);
 }
 
 /// Boombox: display window and equalizer + volume panel side by side, keys below.

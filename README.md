@@ -102,9 +102,9 @@ The nav pane at the top lists the sections (`Alt+1…4`, `Alt+←`/`Alt+→`, or
 the connection state in its title colour. A section has one or more panes; `Tab` /
 `Shift-Tab` move the focus between them (or click one), and keys act on the focused pane.
 Sections: **Now playing** (song, progress, queue: `Enter` jump, `d`
-remove, `J`/`K` move (not while filtered), `C` clear; timed lyrics roll beside the queue, or above it under 80 columns;
-the small equalizer shows the live spectrum of what plays, `v` swaps lyrics and queue for
-a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (every song, filtered as you type in its
+remove, `J`/`K` move (not while filtered), `C` clear; a lyrics pane beside the queue, or above it under 80 columns: timed lyrics
+roll, plain lyrics scroll with the arrows when the pane has the focus; the small
+equalizer shows the live spectrum of what plays), **Library** (every song, filtered as you type in its
 filter row: title, artist, album and `#tags`, fzf syntax `^` `$` `'` `!`; `t` tag expression,
 `u` never played only, `o` sort by recently / most played, `x` clears the filters, `Enter`/`a`/`A`
 play now / add at the end / add next; `Plays` and `Last` columns; a one-line player on
@@ -129,7 +129,7 @@ play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `Ctrl
 
 The mouse works on the Now playing controls: click the transport keys, a volume segment or
 `−`/`+` (the wheel over the volume bar changes it too), the progress bar to seek, the
-nav pane sections, the key bar keys, and the visualizer's `◂`/`▸`. On every list (queue, Library, Download,
+nav pane sections, the key bar keys, and the Library's one-line player. On every list (queue, Library, Download,
 Logs, and the lists in the popups) a click selects a row, a double-click does what `Enter`
 does there, and the wheel moves 3 rows. While a popup is open, only the top popup
 reacts. Because the TUI captures the mouse, select text with `Shift`+drag. Terminals

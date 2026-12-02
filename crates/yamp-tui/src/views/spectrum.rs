@@ -1,5 +1,5 @@
 //! The live spectrum (spec 006): the daemon's 64 bands grouped into screen columns, drawn
-//! as the small equalizer of the player box or the big visualizer.
+//! as the small equalizer of the player box.
 
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
@@ -34,17 +34,6 @@ pub fn equalizer(
 ) -> Vec<Line<'static>> {
     levels(bands, width, height, state)
         .map_or_else(Vec::new, |l| braille(&l, height, anim::eq_color))
-}
-
-/// The big visualizer's bars (S5): like [`equalizer`], full size, each row colored green →
-/// yellow → red by its height (like the LED volume).
-pub fn visualizer(
-    bands: &[u8],
-    width: u16,
-    height: u16,
-    state: PlaybackState,
-) -> Vec<Line<'static>> {
-    levels(bands, width, height, state).map_or_else(Vec::new, |l| braille(&l, height, height_color))
 }
 
 /// Dot rows per cell, and the bits of a braille cell's left / right dot column, bottom dot
@@ -98,18 +87,6 @@ fn braille(levels: &[u32], height: u16, color: fn(u16, u16) -> Color) -> Vec<Lin
         .collect()
 }
 
-/// Rows up to 60 % of the height green, up to 80 % yellow, the rest red (the LED volume's
-/// 12/16/20 segments).
-fn height_color(row: u16, height: u16) -> Color {
-    // Rows from the bottom, this one included, over the height.
-    let top = u32::from(height - row) * 100 / u32::from(height.max(1));
-    match top {
-        0..=60 => Color::Green,
-        61..=80 => Color::Yellow,
-        _ => Color::Red,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,15 +119,5 @@ mod tests {
         );
         assert_eq!(text(&equalizer(&bands, 2, 2, Paused)), ["  ", "⣀⣀"]);
         assert!(equalizer(&bands, 2, 2, Stopped).is_empty());
-    }
-
-    #[test]
-    fn visualizer_is_full_size_and_colored_by_height() {
-        let v = visualizer(&[255; 64], 3, 10, Playing);
-        assert_eq!(text(&v), vec!["⣿⣿⣿".to_string(); 10]);
-        let colors: Vec<_> = v.iter().map(|l| l.spans[0].style.fg).collect();
-        let (g, y, r) = (Some(Color::Green), Some(Color::Yellow), Some(Color::Red));
-        assert_eq!(colors, [r, r, y, y, g, g, g, g, g, g]);
-        assert!(visualizer(&[255; 64], 3, 10, Stopped).is_empty());
     }
 }

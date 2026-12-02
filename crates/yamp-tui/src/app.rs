@@ -14,7 +14,7 @@ use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
 use crate::mouse::{self, Clicks, Hits, ListId, MouseAction};
 use crate::notice::{Level, Notice};
-use crate::state::{Conn, CurrentLyrics, Store};
+use crate::state::{Conn, CurrentLyrics, LyricsBody, Store};
 use crate::views::download::Downloads;
 use crate::views::library::Library;
 use crate::views::logs::Logs;
@@ -110,9 +110,8 @@ pub enum ListOp {
 
 const VOLUME_STEP: u8 = 5;
 const SEEK_STEP_MS: u64 = 5_000;
-/// The spectrum rates `r` and the visualizer's `◂`/`▸` step through (S6); the first is
-/// the default.
-pub const SPECTRUM_RATES: [u32; 3] = [10, 20, 30];
+/// The spectrum rate of the player box's equalizer.
+pub const SPECTRUM_FPS: u32 = 10;
 /// How long to wait for the `daemon.shutdown` reply before quitting anyway.
 const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -241,12 +240,14 @@ pub struct App {
     /// The main area (between nav pane and key bar) of the last frame; decides whether
     /// Now playing has the full layout, so whether to subscribe to the spectrum.
     pub main_area: std::cell::Cell<ratatui::layout::Rect>,
-    /// The chosen spectrum rate, one of [`SPECTRUM_RATES`] (kept only while the TUI runs).
+    /// The spectrum rate to subscribe to while the equalizer is shown.
     pub spectrum_fps: u32,
     /// The last `spectrum.subscribe` sent: (fps, connect count).
     spectrum_sent: Option<(u32, u64)>,
-    /// `v`: the big spectrum visualizer replaces lyrics and queue (full layout only).
-    pub visualizer: bool,
+    /// First shown line of plain lyrics in the lyrics pane (reset when lyrics arrive).
+    pub lyrics_scroll: usize,
+    /// Text rows of the lyrics pane at the last draw (scroll limit and page size).
+    pub lyrics_rows: std::cell::Cell<usize>,
 }
 
 impl App {
@@ -279,9 +280,10 @@ impl App {
             hits: Hits::default(),
             clicks: Clicks::default(),
             main_area: std::cell::Cell::default(),
-            spectrum_fps: SPECTRUM_RATES[0],
+            spectrum_fps: SPECTRUM_FPS,
             spectrum_sent: None,
-            visualizer: false,
+            lyrics_scroll: 0,
+            lyrics_rows: std::cell::Cell::new(0),
         }
     }
 
@@ -418,7 +420,6 @@ impl App {
             MouseAction::Seek(ms) => self.seek_to(ms),
             MouseAction::Switch(v) => self.switch_view(v),
             MouseAction::Key(k) => return self.on_key(k) || focused,
-            MouseAction::SpectrumRate(d) => self.step_spectrum_rate(d),
             MouseAction::Click(list, index) => {
                 let op = if self.clicks.register(std::time::Instant::now(), list, index) {
                     ListOp::Activate(index)
@@ -457,6 +458,7 @@ impl App {
                 self.queue_view.pane.scroll(rows);
                 true
             }
+            ListOp::Scroll(rows) if list == ListId::Lyrics => self.scroll_lyrics(isize::from(rows)),
             ListOp::Scroll(rows) if list == ListId::Library => {
                 self.library.pane.scroll(rows);
                 true
@@ -488,7 +490,7 @@ impl App {
             ListId::SearchRemote => self.search.select(true, i),
             ListId::SongTags => self.song.select_tag(i),
             ListId::Logs => self.logs.pane.select(i),
-            ListId::SongLyrics => false,
+            ListId::SongLyrics | ListId::Lyrics => false,
         }
     }
 
@@ -525,16 +527,10 @@ impl App {
             (Some(Modal::Song), _) => self.song.on_key(key),
             (Some(Modal::Search), _) => self.search.on_key(key),
             (None, Pane::Queue) => self.queue_view.on_key(key, &self.store.queue),
-            (None, Pane::Lyrics) => Action::Ignored,
+            (None, Pane::Lyrics) => self.lyrics_key(key),
             (None, Pane::Library) => self.library.on_key(key),
             (None, Pane::Jobs) => self.downloads.on_key(key, &self.store),
             (None, Pane::Logs) => self.logs.on_key(key),
-        };
-        let action = match action {
-            Action::Ignored if modal.is_none() && self.view == View::NowPlaying => {
-                self.spectrum_key(key)
-            }
-            a => a,
         };
         match action {
             Action::Ignored if self.has_focus() => false,
@@ -608,36 +604,6 @@ impl App {
         }
     }
 
-    /// Now playing's spectrum keys, in the full layout only: `v` toggles the visualizer,
-    /// `r` cycles the rate (while a spectrum is shown, so not for an older daemon).
-    fn spectrum_key(&mut self, key: KeyEvent) -> Action {
-        if views::now_playing::compact(self.main_area.get()) {
-            return Action::Ignored;
-        }
-        match key.code {
-            KeyCode::Char('v') => self.visualizer = !self.visualizer,
-            KeyCode::Char('r') if !self.store.spectrum.unsupported => {
-                let i = SPECTRUM_RATES.iter().position(|&r| r == self.spectrum_fps);
-                let next = i.map_or(0, |i| (i + 1) % SPECTRUM_RATES.len());
-                self.spectrum_fps = SPECTRUM_RATES[next];
-            }
-            _ => return Action::Ignored,
-        }
-        Action::Redraw
-    }
-
-    /// `◂`/`▸`: one rate step down/up, stopping at the ends.
-    fn step_spectrum_rate(&mut self, delta: i8) {
-        let i = SPECTRUM_RATES
-            .iter()
-            .position(|&r| r == self.spectrum_fps)
-            .unwrap_or(0);
-        let i = i
-            .saturating_add_signed(isize::from(delta))
-            .min(SPECTRUM_RATES.len() - 1);
-        self.spectrum_fps = SPECTRUM_RATES[i];
-    }
-
     /// Shows `id` in the song modal, on top (opening it if needed; one lower in the stack
     /// moves up, as it shares the one song state).
     fn open_song(&mut self, id: yamp_proto::SongId) {
@@ -666,12 +632,45 @@ impl App {
         }
     }
 
-    /// Whether Now playing shows the lyrics pane: timed lyrics, the full layout (from the
-    /// last draw), no visualizer.
+    /// Whether Now playing shows the lyrics pane: the full layout (from the last draw).
     pub fn lyrics_shown(&self) -> bool {
-        self.store.lyrics.is_some()
-            && !self.visualizer
-            && !views::now_playing::compact(self.main_area.get())
+        !views::now_playing::compact(self.main_area.get())
+    }
+
+    /// The lyrics pane's keys: plain lyrics scroll (`↑↓`, `PgUp`/`PgDn`, `g`/`G`,
+    /// `Home`/`End`); timed lyrics roll by themselves.
+    fn lyrics_key(&mut self, key: KeyEvent) -> Action {
+        if !matches!(
+            self.store.lyrics.as_ref().map(|l| &l.body),
+            Some(LyricsBody::Plain(_))
+        ) || key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return Action::Ignored;
+        }
+        let page = self.lyrics_rows.get().max(1) as isize;
+        let by = match key.code {
+            KeyCode::Up => -1,
+            KeyCode::Down => 1,
+            KeyCode::PageUp => -page,
+            KeyCode::PageDown => page,
+            KeyCode::Char('g') | KeyCode::Home => isize::MIN / 2,
+            KeyCode::Char('G') | KeyCode::End => isize::MAX / 2,
+            _ => return Action::Ignored,
+        };
+        self.scroll_lyrics(by);
+        Action::Redraw
+    }
+
+    /// Scrolls plain lyrics by `by` lines, clamped so the last line stays at the bottom.
+    fn scroll_lyrics(&mut self, by: isize) -> bool {
+        let Some(LyricsBody::Plain(lines)) = self.store.lyrics.as_ref().map(|l| &l.body) else {
+            return false;
+        };
+        let max = lines.len().saturating_sub(self.lyrics_rows.get());
+        self.lyrics_scroll = self.lyrics_scroll.saturating_add_signed(by).min(max);
+        true
     }
 
     /// The focused pane of the current view: the one focused last, or the view's default
@@ -1265,16 +1264,14 @@ impl App {
                 if self.store.current_song().is_some_and(|s| s.id == id)
                     && let Ok(detail) = reply.and_then(parse::<yamp_proto::SongDetail>)
                 {
-                    self.store.lyrics = detail
-                        .lyrics
-                        .filter(|l| l.format == yamp_proto::LyricsFormat::Lrc)
-                        .map(|l| (crate::lrc::Lrc::parse(&l.text), l.needs_sync))
-                        .filter(|(lrc, _)| !lrc.is_empty())
-                        .map(|(lrc, needs_sync)| CurrentLyrics {
+                    self.lyrics_scroll = 0;
+                    self.store.lyrics = detail.lyrics.and_then(|l| {
+                        LyricsBody::parse(&l.text, l.format).map(|body| CurrentLyrics {
                             song: id,
-                            lrc,
-                            needs_sync,
-                        });
+                            body,
+                            needs_sync: l.needs_sync,
+                        })
+                    });
                 }
             }
             // The modal refreshes from the `song_updated` event (only sent on a change).
@@ -2065,66 +2062,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn visualizer_toggles_and_steps_its_rate() {
-        use yamp_proto::PlaybackState as S;
-        let (mut app, _rx) = owning_app();
-        app.store.status = Some(playing_status(S::Playing, false));
-        app.store.queue.songs = vec![song(1)];
-        app.now = app.started;
-        app.store.spectrum.push(&[255; 64], app.now);
-        let r = rows(&render(&app, 80, 24));
-        assert!(r[14].contains("Queue"), "{}", r[14]);
-
-        // `v`: the visualizer replaces the queue, full bars, rate on the border.
-        app.on_key(key(KeyCode::Char('v')));
-        let r = rows(&render(&app, 80, 24));
-        assert!(
-            r[14].contains("Spectrum") && r[14].contains("◂ 10 fps ▸"),
-            "{}",
-            r[14]
-        );
-        assert!(!r.iter().any(|l| l.contains("Queue")));
-        assert!(
-            r[15..22]
-                .iter()
-                .all(|l| l[l.find('⣿').unwrap()..].starts_with(&"⣿".repeat(78)))
-        );
-
-        // `r` cycles the rate up and wraps.
-        for want in [20, 30, 10] {
-            app.on_key(key(KeyCode::Char('r')));
-            assert_eq!(app.spectrum_fps, want);
-        }
-        // `◂`/`▸` step it, stopping at the ends.
-        let r = rows(&render(&app, 80, 24));
-        let (down, up) = (col(&r[14], "◂"), col(&r[14], "▸"));
-        app.on_term(click(down, 14));
-        assert_eq!(app.spectrum_fps, 10);
-        for want in [20, 30, 30] {
-            app.on_term(click(up, 14));
-            assert_eq!(app.spectrum_fps, want);
-        }
-
-        // An older daemon: a message, no rate control.
-        app.store.spectrum.unsupported = true;
-        let r = rows(&render(&app, 80, 24));
-        assert!(!r[14].contains("fps"), "{}", r[14]);
-        assert!(
-            r.iter()
-                .any(|l| l.contains("spectrum not supported by this daemon"))
-        );
-        app.on_key(key(KeyCode::Char('r')));
-        assert_eq!(app.spectrum_fps, 30);
-
-        // `v` again: back to the queue. In the compact layout `v` does nothing.
-        app.on_key(key(KeyCode::Char('v')));
-        assert!(!app.visualizer);
-        render(&app, 80, 20);
-        app.on_key(key(KeyCode::Char('v')));
-        assert!(!app.visualizer);
-    }
-
-    #[tokio::test]
     async fn clicks_hit_what_was_drawn() {
         use yamp_proto::PlaybackState as S;
         let (mut app, _rx) = owning_app();
@@ -2596,7 +2533,10 @@ mod tests {
     async fn current_lyrics_are_fetched_and_follow_the_song() {
         use yamp_proto::LyricsFormat as F;
         let (mut app, _rx) = lyrics_app();
-        assert_eq!(app.store.lyrics.as_ref().unwrap().lrc.lines().len(), 3);
+        assert!(matches!(
+            &app.store.lyrics.as_ref().unwrap().body,
+            LyricsBody::Timed(l) if l.lines().len() == 3
+        ));
         // One request per song and connect; `song_updated` for it asks again.
         app.sync_views();
         assert_eq!(app.lyrics_loaded_for, Some((1, app.connects)));
@@ -2604,10 +2544,22 @@ mod tests {
         assert_eq!(app.lyrics_loaded_for, Some((1, app.connects)));
         app.on_client(ClientMsg::Event(Event::SongUpdated(song(1))));
         assert_eq!(app.lyrics_loaded_for, None);
-        // Plain lyrics or a stale reply show nothing / change nothing.
-        app.on_reply(Tag::CurrentLyrics(1), lyrics_detail(1, "words", F::Plain));
-        assert!(app.store.lyrics.is_none());
+        // Plain lyrics are kept as plain lines (blank ones around trimmed); a stale reply
+        // changes nothing; blank lyrics are none.
+        app.on_reply(
+            Tag::CurrentLyrics(1),
+            lyrics_detail(1, "\nwords\n\nmore\n\n", F::Plain),
+        );
+        assert_eq!(
+            app.store.lyrics.as_ref().unwrap().body,
+            LyricsBody::Plain(vec!["words".into(), "".into(), "more".into()])
+        );
         app.on_reply(Tag::CurrentLyrics(2), lyrics_detail(2, LRC, F::Lrc));
+        assert!(matches!(
+            app.store.lyrics.as_ref().unwrap().body,
+            LyricsBody::Plain(_)
+        ));
+        app.on_reply(Tag::CurrentLyrics(1), lyrics_detail(1, " \n", F::Plain));
         assert!(app.store.lyrics.is_none());
         app.on_reply(Tag::CurrentLyrics(1), lyrics_detail(1, LRC, F::Lrc));
         assert!(app.store.lyrics.is_some());
@@ -2731,10 +2683,10 @@ mod tests {
         assert_eq!(app.pane(), Pane::Jobs, "one pane: stays");
         app.on_key(alt(KeyCode::Char('1')));
         assert_eq!(app.pane(), Pane::Lyrics);
-        app.store.lyrics = None;
+        // The compact layout has no lyrics pane.
+        render(&app, 90, 15);
         assert_eq!(app.pane(), Pane::Queue);
-        let lyrics = lyrics_app().0.store.lyrics;
-        app.store.lyrics = lyrics;
+        render(&app, 90, 30);
         assert_eq!(app.pane(), Pane::Lyrics, "back when shown again");
 
         // A popup holds the focus: Tab does nothing, no pane draws focused.
@@ -2758,13 +2710,52 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_timed_lyrics_shows_only_the_queue() {
+    async fn lyrics_pane_shows_none_or_plain_text_that_scrolls() {
+        use yamp_proto::LyricsFormat as F;
         let (mut app, _rx) = lyrics_app();
+        // No lyrics: the pane says so, beside the queue.
         app.store.lyrics = None;
-        let rows = rows(&render(&app, 90, 30));
-        assert!(row_with(&rows, " Lyrics ").is_none());
-        let (_, q) = row_with(&rows, "Queue (1)").unwrap();
-        assert!(q.starts_with("╭ Queue (1)"), "full width: {q}");
+        let r = rows(&render(&app, 90, 30));
+        let (_, title) = row_with(&r, " Lyrics ").expect("always shown");
+        assert!(title.contains("Queue (1)"), "{title}");
+        assert!(row_with(&r, "no lyrics").is_some());
+        // Plain lyrics: static, from the top.
+        let text: Vec<String> = (1..=40).map(|i| format!("line {i}")).collect();
+        app.on_reply(
+            Tag::CurrentLyrics(1),
+            lyrics_detail(1, &text.join("\n"), F::Plain),
+        );
+        let r = rows(&render(&app, 90, 30));
+        assert!(row_with(&r, "line 1 ").is_some(), "{r:#?}");
+        let rows_shown = app.lyrics_rows.get();
+        assert!(rows_shown > 0 && rows_shown < 40);
+        // Focused: the keys scroll it, clamped at the end; g goes back up.
+        app.on_key(key(KeyCode::BackTab));
+        assert_eq!(app.pane(), Pane::Lyrics);
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::PageDown));
+        assert_eq!(app.lyrics_scroll, 1 + rows_shown);
+        app.on_key(key(KeyCode::Char('G')));
+        assert_eq!(app.lyrics_scroll, 40 - rows_shown);
+        let r = rows(&render(&app, 90, 30));
+        assert!(row_with(&r, "line 40").is_some() && row_with(&r, "line 1 ").is_none());
+        app.on_key(key(KeyCode::Char('g')));
+        assert_eq!(app.lyrics_scroll, 0);
+        // The wheel scrolls it too.
+        let r = rows(&render(&app, 90, 30));
+        let (y, l) = row_with(&r, "line 2").unwrap();
+        app.on_term(wheel(true, col(l, "line 2"), y as u16));
+        assert_eq!(app.lyrics_scroll, 3);
+        // New lyrics start at the top.
+        app.on_reply(Tag::CurrentLyrics(1), lyrics_detail(1, "x", F::Plain));
+        assert_eq!(app.lyrics_scroll, 0);
+        // Timed lyrics: the keys do nothing here (they fall through to the global map).
+        app.on_reply(Tag::CurrentLyrics(1), lyrics_detail(1, LRC, F::Lrc));
+        assert!(!app.on_key(key(KeyCode::Char('g'))));
+        // `v` / `r` are gone (R1).
+        app.on_key(key(KeyCode::Char('v')));
+        let r = rows(&render(&app, 90, 30));
+        assert!(row_with(&r, "Queue (1)").is_some());
     }
 
     #[tokio::test]

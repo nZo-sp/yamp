@@ -31,8 +31,8 @@ pub struct Store {
     /// When `status.position_ms` was last set, so the position can be estimated between
     /// the daemon's `position` events (see [`Store::position_now`]).
     pub position_at: Option<Instant>,
-    /// Timed lyrics of the current song, when it has `lrc` lyrics (the app fetches them
-    /// with `library.song`). Cleared when the current song changes.
+    /// Lyrics of the current song (the app fetches them with `library.song`). Cleared
+    /// when the current song changes.
     pub lyrics: Option<CurrentLyrics>,
     /// The live spectrum (`spectrum` events), smoothed for drawing.
     pub spectrum: SpectrumBars,
@@ -109,9 +109,33 @@ impl SpectrumBars {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurrentLyrics {
     pub song: SongId,
-    pub lrc: Lrc,
+    pub body: LyricsBody,
     /// Timed for another duration (spec 008): shown without a highlighted line.
     pub needs_sync: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LyricsBody {
+    /// `lrc` lyrics with at least one stamp: they roll with the position.
+    Timed(Lrc),
+    /// Plain lyrics (or `lrc` without stamps): static text, one entry per line.
+    Plain(Vec<String>),
+}
+
+impl LyricsBody {
+    /// The body for lyrics `text` in `format`; `None` when there is nothing to show.
+    pub fn parse(text: &str, format: yamp_proto::LyricsFormat) -> Option<Self> {
+        if format == yamp_proto::LyricsFormat::Lrc {
+            let lrc = Lrc::parse(text);
+            if !lrc.is_empty() {
+                return Some(Self::Timed(lrc));
+            }
+        }
+        let lines: Vec<String> = text.lines().map(|l| l.trim_end().to_string()).collect();
+        let start = lines.iter().position(|l| !l.trim().is_empty())?;
+        let end = lines.iter().rposition(|l| !l.trim().is_empty())? + 1;
+        Some(Self::Plain(lines[start..end].to_vec()))
+    }
 }
 
 impl Default for Store {

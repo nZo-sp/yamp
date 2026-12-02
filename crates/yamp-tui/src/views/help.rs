@@ -42,8 +42,8 @@ pub const KEYMAP: &[Section] = &[
     (
         "Now playing",
         &[
-            ("v", "spectrum visualizer on / off", Some("visualizer")),
-            ("r", "spectrum rate 10 / 20 / 30 fps", None),
+            ("↑↓  PgUp PgDn", "plain lyrics: scroll", Some("scroll")),
+            ("g G", "plain lyrics: top / bottom", None),
         ],
     ),
     (

@@ -11,7 +11,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/mouse.rs`: `Hits` (click areas of the last frame, `RefCell`,
   cleared at the start of `views::draw`, pushed by the views while drawing, each tagged
   with the popup layer it was drawn in: 0 = view, n = n-th modal), `Hit` (`Button`,
-  `Volume`, `VolumeStep`, `Progress`, `Nav`, `SpectrumRate`, `List { list: ListId, first
+  `Volume`, `VolumeStep`, `Progress`, `Nav`, `List { list: ListId, first
   }`), `action(hits, layer, status, ev)` → `MouseAction` (pure, tested) and `Clicks`
   (double-click detection: same row of the same list within `DOUBLE_CLICK`, 400 ms).
 - `crates/yamp-tui/src/fuzzy.rs`: `song_line` (`title — artist · album  #tag …`, the library
@@ -40,26 +40,23 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   equalizer, LED volume `VOL ■■□…` with `−`/`+` under the first/last segment), and a row
   of tape-deck keys (`Button`: raised = bold border, pressed = lit face; ▶/⏸/↻ held by
   the state, any key flashes pressed for `FLASH` after use). Compact layout (6 rows,
-  one-line buttons) when the main area is under 20 rows or 62 columns. With
-  `Store.lyrics` (timed lyrics) and the full layout, the area below the box splits: lyrics
-  panel left, queue right (50/50), or stacked (lyrics on top, 33 %) under 80 columns
-  (`draw_lyrics`: current line yellow bold in the middle row, `♪` for a blank one, others
-  dim, centred; before the first stamp line 0 sits in the middle, unhighlighted; lyrics with
-  `needs_sync` roll the same way with no line highlighted and ` Lyrics · needs sync ` as
-  the title). Compact
-  layout: no lyrics. The full layout's equalizer draws the live spectrum (the fake one when
-  the daemon is too old; the compact layout always uses the fake one, it doesn't
-  subscribe). With `App.visualizer` (`v`) the area below the box is the big visualizer
-  instead of lyrics and queue (`draw_visualizer`: `◂ N fps ▸` on the top border, right,
-  with `Hit::SpectrumRate(-1/1)` over the arrows; "spectrum not supported by this daemon"
-  when unsupported);
+  one-line buttons) when the main area is under 20 rows or 62 columns. In the full layout
+  the area below the box always splits (S1): lyrics pane left, queue right (50/50), or
+  stacked (lyrics on top, 33 %) under 80 columns. `draw_lyrics` by `Store.lyrics`: timed
+  lyrics roll (current line yellow bold in the middle row, `♪` for a blank one, others
+  dim, centred; before the first stamp line 0 sits in the middle, unhighlighted; lyrics
+  with `needs_sync` roll the same way with no line highlighted and ` Lyrics · needs sync `
+  as the title); plain lyrics are static centred text from `App.lyrics_scroll` (clamped
+  so the last line stays at the bottom; `App.lyrics_rows` = text rows of the last draw;
+  `Hit::List(ListId::Lyrics)` for the wheel); none → `no lyrics`. Compact layout: queue
+  only. The full layout's equalizer draws the live spectrum (the fake one when the daemon
+  is too old; the compact layout always uses the fake one, it doesn't subscribe);
   `anim.rs`: pure functions of the frame clock: fake equalizer (eighth blocks), icon
   pulse/blink, marquee;
   `spectrum.rs`: the live spectrum, drawn in braille dots like btop (two bars per cell,
   4 dot rows per cell, so full bars stay apart): `columns` (64 bands → N bars, max of each
-  group), `equalizer` (the small 2-row widget: real levels while playing, one dot per bar
-  when paused, hidden when stopped) and `visualizer` (full size, rows green → yellow → red
-  by height);
+  group) and `equalizer` (the small 2-row widget: real levels while playing, one dot per
+  bar when paused, hidden when stopped);
   `library.rs`: `draw_view` (the Library section, S2: the one-row mini player
   (`now_playing::draw_mini`: transport symbols as `Hit::Button`s, state icon, `title —
   artist` marquee, progress bar `Hit::Progress` with the time, `vol N%`), then the library
@@ -116,7 +113,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   rises at once and falls at most 425/`fps` per frame; `levels(now)` is all 0 once no
   frame came for `SPECTRUM_STALE` (300 ms), and the next frame then starts from 0.
   `App::sync_spectrum` runs after every draw: the wanted rate (`wanted_spectrum_fps`) is
-  `App.spectrum_fps` (10/20/30, default 10, not saved) while Now playing is the view and
+  `App.spectrum_fps` (`SPECTRUM_FPS`, 10) while Now playing is the view and
   `App.main_area` (set by the last draw) gives the full layout, else 0; it sends
   `spectrum.subscribe` (`Tag::Spectrum`) when that differs from what this connection last
   got (a new connection counts as 0). An `unknown_method` reply sets
@@ -131,8 +128,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   popup's lyrics scroll; other lists get synthetic `↑`/`↓` keys). `on_list` does nothing while a
   prompt has focus. A transport key
   click = the same `press` (flash + command) as its key; ▶ only when not playing
-  (`player.toggle`), ⏸ only when playing (`player.pause`). `◂`/`▸` step the spectrum rate
-  (stopping at 10 and 30). Volume/seek go through the
+  (`player.toggle`), ⏸ only when playing (`player.pause`). Volume/seek go through the
   same optimistic `change_volume` / `seek_to` as the keys.
 - Library (S3): while the view is shown and `library.loaded_for` ≠ (library revision,
   connect count), `sync_views` loads every song matching `t`/`u`/`o`: `library.songs`
@@ -164,8 +160,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - Current song's lyrics (L11): `sync_views` requests `library.song` for the current song
   (`Tag::CurrentLyrics(id)`) when `lyrics_loaded_for` ≠ (song, connect count); a
   `song_updated` for the current song resets it. The reply sets `Store.lyrics` only if that
-  song is still current and its lyrics are `lrc` with at least one stamp (else `None`);
-  `CurrentLyrics.needs_sync` copies the flag.
+  song is still current (`LyricsBody::parse`: `lrc` with at least one stamp → `Timed`,
+  other non-blank text → `Plain` lines with blank lines around trimmed, else `None`) and
+  resets `App.lyrics_scroll`; `CurrentLyrics.needs_sync` copies the flag.
   `Store::apply` clears `lyrics` as soon as the current song changes.
 - Lyrics fetch: `F` in the song modal → `Action::FetchLyrics` → `library.fetch_lyrics`
   (`Tag::LyricsFetch`); the reply goes to a toast (`fetch_message`: "lyrics found
@@ -276,9 +273,9 @@ Logs: list pane keys (`G` = last entry, follows again).
 
 Queue pane (list pane keys, then): `Enter` jump (`player.jump`),
 `C` clear the queue (only here, F2; works on an empty cursor too, not on the filter row), `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
-`queue_changed` event confirms; while filtered only an info toast, L3), `i` opens the selected entry's song (modal). Now playing, full layout
-only (keys the focused pane ignores): `v` toggles the big visualizer, `r` cycles the spectrum rate
-10 → 20 → 30 → 10 (not with an older daemon). The cursor is set
+`queue_changed` event confirms; while filtered only an info toast, L3), `i` opens the selected entry's song (modal). Lyrics pane (plain
+lyrics only; `App::lyrics_key`): `↑`/`↓`, `PgUp`/`PgDn`, `g`/`G`/`Home`/`End` scroll. The
+queue cursor is set
 to the current entry when the queue fills, then stays on its index (track changes don't
 move it) and is clamped when the queue shrinks (`QueuePane::sync` after every event; the
 cursor holds an entry index, so it stays right while filtered). Song modal: `Esc` close, `E` metadata form (`Tab`/`↑↓`/`S-Tab` field, `Enter` save,

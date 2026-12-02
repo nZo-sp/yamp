@@ -29,8 +29,6 @@ pub enum Hit {
     Key(crossterm::event::KeyEvent),
     /// A section button of the nav pane.
     Nav(View),
-    /// `◂` (negative) / `▸` (positive) on the visualizer border: spectrum rate step.
-    SpectrumRate(i8),
     /// The rows of a list (spec 009, M5): one item per row, `first` = the index of the item
     /// on the area's top row. Text panes (logs, lyrics) use it for the wheel only.
     List { list: ListId, first: usize },
@@ -47,6 +45,8 @@ pub enum ListId {
     SearchRemote,
     SongTags,
     SongLyrics,
+    /// Now playing's lyrics pane (plain lyrics: wheel only).
+    Lyrics,
 }
 
 /// The hit areas of the last frame, each with the popup layer it was drawn in (0 = the
@@ -112,8 +112,6 @@ pub enum MouseAction {
     Switch(View),
     /// Press this key (key bar).
     Key(crossterm::event::KeyEvent),
-    /// Step the spectrum rate down (negative) or up.
-    SpectrumRate(i8),
     /// A click on item `index` of a list (the app turns a second one into a double-click).
     Click(ListId, usize),
     /// Wheel over a list: move the cursor (or scroll the text) by this many rows.
@@ -196,7 +194,6 @@ fn click(area: Rect, hit: Hit, status: Option<&Status>, x: u16, y: u16) -> Optio
         Hit::Nav(v) => Some(MouseAction::Switch(v)),
         Hit::Pane(_) => None,
         Hit::Key(k) => Some(MouseAction::Key(k)),
-        Hit::SpectrumRate(d) => Some(MouseAction::SpectrumRate(d.signum())),
         Hit::List { list, first } => {
             Some(MouseAction::Click(list, first + usize::from(y - area.y)))
         }
@@ -244,8 +241,6 @@ mod tests {
         hits.push(Rect::new(23, 6, 1, 1), Hit::VolumeStep(1));
         hits.push(Rect::new(1, 8, 10, 1), Hit::Progress);
         hits.push(Rect::new(0, 10, 5, 1), Hit::Nav(View::Logs));
-        hits.push(Rect::new(0, 12, 3, 1), Hit::SpectrumRate(-1));
-        hits.push(Rect::new(9, 12, 3, 1), Hit::SpectrumRate(1));
         let stopped = status(PlaybackState::Stopped);
         let playing = status(PlaybackState::Playing);
         let s = Some(&stopped);
@@ -286,8 +281,6 @@ mod tests {
         assert_eq!(action(&hits, 0, s, left(10, 8)), Some(Seek(90_000)));
         assert_eq!(action(&hits, 0, None, left(4, 8)), None);
         assert_eq!(action(&hits, 0, s, left(3, 10)), Some(Switch(View::Logs)));
-        assert_eq!(action(&hits, 0, s, left(1, 12)), Some(SpectrumRate(-1)));
-        assert_eq!(action(&hits, 0, s, left(10, 12)), Some(SpectrumRate(1)));
         // Elsewhere, other buttons, or the wheel off the volume bar: nothing.
         assert_eq!(action(&hits, 0, s, left(40, 40)), None);
         assert_eq!(
