@@ -106,13 +106,14 @@ pub fn draw(f: &mut Frame, app: &App) {
         }
     }
     draw_key_bar(f, bar, app);
-    if let Some(n) = &app.notice {
-        draw_toast(f, main, n);
-    }
     if app.help {
         help::draw(f, main);
     }
     draw_quit(f, main, app.quit_prompt);
+    // Last, so no backdrop dims it.
+    if let Some(n) = &app.notice {
+        draw_toast(f, main, n);
+    }
 }
 
 /// The body rows of a bordered table with a one-line header drawn in `area`.
@@ -145,13 +146,16 @@ pub fn pane_block<'a>(title: impl Into<Line<'a>>, focused: bool) -> Block<'a> {
 /// Clears a box over `area` (2-cell margin left/right, 1 top/bottom), draws it as a
 /// floating box (see [`floating`]) and returns the inside.
 fn popup(f: &mut Frame, area: Rect, title: &str) -> Rect {
-    floating(f, area.inner(Margin::new(2, 1)), title)
+    floating(f, area, area.inner(Margin::new(2, 1)), title)
 }
 
-/// Draws a box over `r` that floats above the view: a shadow (see [`shadow`]), then the
-/// cleared box with an accent title. Returns the inside.
-fn floating(f: &mut Frame, r: Rect, title: &str) -> Rect {
-    shadow(f.buffer_mut(), r);
+/// Draws a box over `r` that floats above the view (P1): the backdrop (see [`backdrop`])
+/// from the top of the screen to the bottom of `main`, so the key bar below stays
+/// readable, then the cleared box with an accent title. Returns the inside.
+fn floating(f: &mut Frame, main: Rect, r: Rect, title: &str) -> Rect {
+    let buf = f.buffer_mut();
+    let under = Rect::new(buf.area.x, buf.area.y, buf.area.width, main.bottom());
+    backdrop(buf, under);
     let block = block()
         .title(title.to_string())
         .title_style(Style::new().fg(Color::Cyan).bold());
@@ -161,19 +165,14 @@ fn floating(f: &mut Frame, r: Rect, title: &str) -> Rect {
     inner
 }
 
-/// Shades the cells a shadow of `r` covers: 2 columns to the right (cells are tall) and
-/// 1 row below, offset by one row / two columns, clipped to the buffer. The text behind
-/// stays readable.
-fn shadow(buf: &mut Buffer, r: Rect) {
+/// Dims every cell of `area` (clipped to the buffer) with fixed grey colours: the text
+/// behind stays readable, and dimming twice (stacked popups) looks the same as once.
+fn backdrop(buf: &mut Buffer, area: Rect) {
     let style = Style::new()
         .fg(Color::Indexed(242))
         .bg(Color::Indexed(234))
         .not_bold();
-    let right = Rect::new(r.right(), r.y + 1, 2, r.height.saturating_sub(1));
-    let below = Rect::new(r.x + 2, r.bottom(), r.width, 1);
-    for area in [right, below] {
-        buf.set_style(area.intersection(buf.area), style);
-    }
+    buf.set_style(area.intersection(buf.area), style);
 }
 
 /// The nav pane (N1, N2): a box titled `yamp` (green connected, yellow connecting, red
@@ -312,7 +311,7 @@ fn draw_quit(f: &mut Frame, area: Rect, prompt: QuitPrompt) {
     let [r] = Layout::vertical([Constraint::Length(4)])
         .flex(ratatui::layout::Flex::Center)
         .areas(r);
-    let inner = floating(f, r, " Quit ");
+    let inner = floating(f, area, r, " Quit ");
     let text = vec![
         Line::styled(question, Style::new().fg(Color::Yellow).bold()).centered(),
         Line::raw(hint).dim().centered(),
@@ -415,19 +414,21 @@ mod tests {
     }
 
     #[test]
-    fn shadow_shades_right_and_below_clipped() {
-        let mut buf = Buffer::empty(Rect::new(0, 0, 10, 6));
-        shadow(&mut buf, Rect::new(1, 1, 6, 3));
-        let shaded = |x, y| buf[(x, y)].bg == Color::Indexed(234);
-        // Right: columns 7-8, rows 2-3 (not row 1, the offset).
-        assert!(!shaded(7, 1));
-        assert!(shaded(7, 2) && shaded(8, 3));
-        // Below: row 4, columns 3-8.
-        assert!(!shaded(2, 4));
-        assert!(shaded(3, 4) && shaded(8, 4));
-        // The box itself and the rest are untouched.
-        assert!(!shaded(4, 2) && !shaded(9, 2) && !shaded(3, 5));
-        // A box at the edge doesn't panic.
-        shadow(&mut buf, Rect::new(5, 3, 5, 3));
+    fn floating_dims_everything_above_the_key_bar() {
+        let backend = ratatui::backend::TestBackend::new(20, 8);
+        let mut term = ratatui::Terminal::new(backend).unwrap();
+        term.draw(|f| {
+            let main = Rect::new(0, 3, 20, 4);
+            let inner = floating(f, main, Rect::new(4, 4, 8, 3), " x ");
+            assert_eq!(inner, Rect::new(5, 5, 6, 1));
+        })
+        .unwrap();
+        let buf = term.backend().buffer();
+        let dimmed = |x, y| buf[(x, y)].bg == Color::Indexed(234);
+        // Nav rows and main rows around the box are dimmed, the box isn't.
+        assert!(dimmed(0, 0) && dimmed(19, 2) && dimmed(0, 6) && dimmed(19, 4));
+        assert!(!dimmed(4, 4) && !dimmed(6, 5));
+        // The key bar row stays as it is.
+        assert!((0..20).all(|x| !dimmed(x, 7)));
     }
 }

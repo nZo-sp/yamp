@@ -295,7 +295,7 @@ pub fn draw(f: &mut Frame, area: Rect) {
     let [popup] = Layout::vertical([Constraint::Length(height)])
         .flex(Flex::Center)
         .areas(popup);
-    let inner = super::floating(f, popup, " Keys (any key closes) ");
+    let inner = super::floating(f, area, popup, " Keys (any key closes) ");
     let areas = Layout::horizontal(columns.iter().map(|c| Constraint::Length(c.1))).split(inner);
     for ((lines, _), a) in columns.into_iter().zip(areas.iter()) {
         f.render_widget(Paragraph::new(lines), *a);
