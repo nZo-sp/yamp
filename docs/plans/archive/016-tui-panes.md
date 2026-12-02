@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/011-tui-panes.md
 depends_on: [docs/plans/archive/015-tui-shell.md]
 ---
@@ -38,3 +38,9 @@ of R1.
   pane with no items kept the cursor there, hiding the owner's keys such as `t`/`u`).
 - Task 5: `lrc` lyrics without any stamp show as plain text. The spectrum rate is fixed at
   10 fps (`SPECTRUM_FPS`); plan 017's settings can make it configurable.
+- Task 6: the jobs pane filters `provider state title`, so `failed` or `running` narrows the
+  list. The cursor stays on its job (by id) as jobs arrive, newest first.
+- Review: the diff covers F3, L1–L3, S1–S3, S5 and the finder / big visualizer / `j`/`k`
+  part of R1. Known limits: the search popup (`Ctrl-F`) and the Download view's footer hint
+  line stay until plan 017 adds the Download search pane; the list pane's filter matches the
+  display line only (no per-column filter syntax).

@@ -1,7 +1,7 @@
 ---
 status: draft
 spec: docs/specs/011-tui-panes.md
-depends_on: [docs/plans/016-tui-panes.md]
+depends_on: [docs/plans/archive/016-tui-panes.md]
 ---
 # Plan 017: TUI download search and settings
 
