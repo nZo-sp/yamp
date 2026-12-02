@@ -23,7 +23,7 @@ of R1.
 - [x] 1. [L] `ListPane` component: filter row as row 0, `↑` from the first item / `/` to reach it, typing filters instantly, `↓`/`Enter`/`Esc` rules, cursor/scroll/mouse; Logs on it (L1, L2, S5) + tests.
 - [x] 2. [M] Queue pane on `ListPane`, shared by any view; keys `Enter`/`d`/`J`/`K`/`C`/`i`, `J`/`K` disabled while filtered; drop `j`/`k` everywhere (L3, F3) + tests.
 - [x] 3. [L] Library on `ListPane`: load every song matching `t`/`u`/`o` in pages of 1000 (reload on change/reconnect/filter change), instant filter, blank = sort order; remove the finder popup and `Ctrl-P` (S3) + tests.
-- [ ] 4. [M] Library view layout: one-line mini player (clickable transport) on top, library + queue panes side by side, stacked under 100 columns (S2) + tests.
+- [x] 4. [M] Library view layout: one-line mini player (clickable transport) on top, library + queue panes side by side, stacked under 100 columns (S2) + tests.
 - [ ] 5. [M] Now playing: lyrics pane always shown in the full layout (timed roll, plain static + scroll when focused, `no lyrics`), hidden in compact; remove the big visualizer `v`/`r` (S1) + tests.
 - [ ] 6. [S] Download jobs on `ListPane` (filter row) + test.
 - [ ] 7. [S] Help overlay, module doc, README.

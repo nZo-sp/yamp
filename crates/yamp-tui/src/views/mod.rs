@@ -71,10 +71,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     } else {
         match app.view {
             View::NowPlaying => now_playing::draw(f, main, app),
-            View::Library => {
-                app.library
-                    .draw(f, main, &app.hits, app.focused(Pane::Library));
-            }
+            View::Library => library::draw_view(f, main, app),
             View::Download => {
                 let focused = app.focused(Pane::Jobs);
                 app.downloads.draw(f, main, &app.store, &app.hits, focused);

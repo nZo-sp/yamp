@@ -660,7 +660,7 @@ impl App {
         match self.view {
             View::NowPlaying if self.lyrics_shown() => &[Pane::Lyrics, Pane::Queue],
             View::NowPlaying => &[Pane::Queue],
-            View::Library => &[Pane::Library],
+            View::Library => &[Pane::Library, Pane::Queue],
             View::Download => &[Pane::Jobs],
             View::Logs => &[Pane::Logs],
         }
@@ -2012,6 +2012,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn library_section_has_mini_player_library_and_queue() {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(S::Playing, false));
+        app.store.position_at = Some(app.started);
+        app.now = app.started;
+        app.store.queue = yamp_proto::Queue {
+            current: Some(0),
+            songs: vec![song(1), song(2)],
+        };
+        app.queue_view.sync(&app.store.queue);
+        app.switch_view(View::Library);
+        app.library.set_songs(vec![song(7)]);
+        assert_eq!(app.pane(), Pane::Library, "default focus");
+        // Wide: one mini player row, then library and queue side by side.
+        let r = rows(&render(&app, 120, 20));
+        assert!(
+            r[3].contains("song 1") && r[3].contains("vol  65%"),
+            "{r:?}"
+        );
+        assert!(r[3].contains("●") && r[3].contains("0:00 / 0:10"), "{r:?}");
+        assert!(
+            r[4].contains("Library (1)") && r[4].contains("Queue (2)"),
+            "{r:?}"
+        );
+        // The transport symbols are buttons.
+        assert!(app.on_term(click(col(&r[3], "⏭"), 3)));
+        assert_eq!(app.flash.unwrap().0, Button::Next);
+        // `Tab` focuses the queue: its keys work here too.
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.pane(), Pane::Queue);
+        assert_eq!(app.hint_context(), "Queue");
+        app.on_key(key(KeyCode::Char('J')));
+        assert!(
+            app.logs
+                .texts()
+                .iter()
+                .any(|t| t.starts_with("queue: move")),
+            "{:?}",
+            app.logs.texts()
+        );
+        // A click in the library pane focuses it again.
+        let (y, l) = row_with(&r, "song 7").unwrap();
+        app.on_term(click(col(l, "song 7"), y as u16));
+        assert_eq!(app.pane(), Pane::Library);
+        // Narrow: stacked, library on top.
+        let r = rows(&render(&app, 90, 30));
+        let (ly, _) = row_with(&r, "Library (1)").unwrap();
+        let (qy, _) = row_with(&r, "Queue (2)").unwrap();
+        assert!(ly < qy, "{r:?}");
+    }
+
+    #[tokio::test]
     async fn visualizer_toggles_and_steps_its_rate() {
         use yamp_proto::PlaybackState as S;
         let (mut app, _rx) = owning_app();
@@ -2670,7 +2723,12 @@ mod tests {
         app.on_key(alt(KeyCode::Char('2')));
         assert_eq!(app.pane(), Pane::Library);
         app.on_key(key(KeyCode::Tab));
-        assert_eq!(app.pane(), Pane::Library, "one pane: stays");
+        assert_eq!(app.pane(), Pane::Queue);
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.pane(), Pane::Library, "wraps");
+        app.on_key(alt(KeyCode::Char('3')));
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.pane(), Pane::Jobs, "one pane: stays");
         app.on_key(alt(KeyCode::Char('1')));
         assert_eq!(app.pane(), Pane::Lyrics);
         app.store.lyrics = None;

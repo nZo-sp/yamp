@@ -12,7 +12,7 @@ use yamp_proto::{EnqueuePosition, Method, Song, SongId, SongPage, SongSort};
 use super::input::{Prompt, PromptKey};
 use super::list_pane::{ListKey, ListPane, highlighted};
 use super::{Action, fmt_ago, fmt_ms, now_secs};
-use crate::app::Pane;
+use crate::app::{App, Pane};
 use crate::fuzzy::song_line;
 use crate::mouse::{Hit, Hits, ListId};
 
@@ -317,6 +317,25 @@ impl Library {
             p.draw(f, footer);
         }
     }
+}
+
+/// Narrower than this, the queue pane goes under the library pane instead of beside it.
+const SIDE_MIN_WIDTH: u16 = 100;
+
+/// The Library section (S2): the mini player on top, then the library pane (left, 60 %)
+/// and the queue pane (right), stacked under [`SIDE_MIN_WIDTH`] columns.
+pub fn draw_view(f: &mut Frame, area: Rect, app: &App) {
+    let [mini, panes] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+    super::now_playing::draw_mini(f, mini, app);
+    let split = [Constraint::Percentage(60), Constraint::Percentage(40)];
+    let [library, queue] = if area.width >= SIDE_MIN_WIDTH {
+        Layout::horizontal(split).areas(panes)
+    } else {
+        Layout::vertical(split).areas(panes)
+    };
+    app.library
+        .draw(f, library, &app.hits, app.focused(Pane::Library));
+    super::queue::draw(f, queue, app);
 }
 
 const COLUMNS: [&str; 7] = ["Title", "Artist", "Album", "Time", "Plays", "Last", "Tags"];

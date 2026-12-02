@@ -107,7 +107,9 @@ the small equalizer shows the live spectrum of what plays, `v` swaps lyrics and 
 a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (every song, filtered as you type in its
 filter row: title, artist, album and `#tags`, fzf syntax `^` `$` `'` `!`; `t` tag expression,
 `u` never played only, `o` sort by recently / most played, `x` clears the filters, `Enter`/`a`/`A`
-play now / add at the end / add next; `Plays` and `Last` columns),
+play now / add at the end / add next; `Plays` and `Last` columns; a one-line player on
+top with clickable transport symbols, and the queue pane beside the library, or under it
+below 100 columns),
 **Download** (jobs with live progress), **Logs** (what happened in this session, UTC
 times). A list pane has a filter row on top (`/`, or `↑` from the first item): typing there
 filters the list instantly (fzf-like), `↓`/`Enter` go back to the items, `Esc` clears it. Two popups open over any section, dimming everything behind them:

@@ -60,7 +60,11 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   group), `equalizer` (the small 2-row widget: real levels while playing, one dot per bar
   when paused, hidden when stopped) and `visualizer` (full size, rows green → yellow → red
   by height);
-  `library.rs`: `Library` (the library pane, S3: `tags`, `sort`, `never_played`, every
+  `library.rs`: `draw_view` (the Library section, S2: the one-row mini player
+  (`now_playing::draw_mini`: transport symbols as `Hit::Button`s, state icon, `title —
+  artist` marquee, progress bar `Hit::Progress` with the time, `vol N%`), then the library
+  pane (60 %) and the queue pane side by side, stacked (library on top) under 100
+  columns); `Library` (the library pane, S3: `tags`, `sort`, `never_played`, every
   matching song (`songs`, loaded in pages of `PAGE` = 1000) on a `ListPane` over their
   `song_line`s, prompt for `t`/`P`; `on_key` → `Action`; a table with a column header
   (Title, Artist, Album, Time, Plays (blank for 0), Last (`fmt_ago`), Tags as `#a #b`),
@@ -217,7 +221,7 @@ closes all modals. The key bar uses the top modal's `KEYMAP` section.
 ## Focus
 `Pane` (spec 011 F1): `Queue`, `Lyrics`, `Library`, `Jobs`, `Logs`. `App::panes()` lists the
 current view's panes in `Tab` order (Now playing: `Lyrics`, `Queue` while `lyrics_shown()`,
-else `Queue`). `App.focus` remembers the last focused pane per view; `App::pane()` returns
+else `Queue`; Library: `Library`, `Queue`). `App.focus` remembers the last focused pane per view; `App::pane()` returns
 it, or the view's default (`View::default_pane`) while it isn't shown. `Tab`/`S-Tab`
 cycle the panes (wrapping; nothing while a popup is open). A left click inside a pane
 focuses it (`Hit::Pane`, pushed over the whole pane before its rows; `Hits::pane_at`;

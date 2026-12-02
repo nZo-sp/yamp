@@ -320,6 +320,60 @@ fn draw_compact(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     f.render_widget(Line::from(spans), buttons);
 }
 
+/// The mini player (spec 011 S2), one row: transport symbols (each a `Hit::Button`), state
+/// icon, `title — artist` (scrolling while playing), progress bar (a `Hit::Progress`) with
+/// the time, volume.
+pub fn draw_mini(f: &mut Frame, area: Rect, app: &App) {
+    let Some(status) = &app.store.status else {
+        return;
+    };
+    if area.is_empty() {
+        return;
+    }
+    // ` ⏮  ⏹  ▶  ⏸  ⏭  ↻ ` : 3 cells per symbol, room for symbols drawn wide.
+    const BUTTON: u16 = 3;
+    let buttons_width = BUTTON * Button::ALL.len() as u16 + 1;
+    let volume = format!(" vol {:>3}% ", status.volume);
+    let [buttons, rest, vol] = Layout::horizontal([
+        Constraint::Length(buttons_width),
+        Constraint::Min(0),
+        Constraint::Length(volume.chars().count() as u16),
+    ])
+    .areas(area);
+    for (i, b) in Button::ALL.into_iter().enumerate() {
+        let cell =
+            Rect::new(buttons.x + 1 + BUTTON * i as u16, area.y, BUTTON, 1).intersection(buttons);
+        let style = if pressed(app, status, b) {
+            Style::new().fg(b.color()).bold()
+        } else {
+            Style::new().dim()
+        };
+        f.render_widget(Line::styled(format!(" {}", b.symbol()), style), cell);
+        app.hits.push(cell, Hit::Button(b));
+    }
+    f.render_widget(Line::raw(volume).dim(), vol);
+    let [title, progress] =
+        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(rest);
+    let (icon, color) = state_icon(status.state);
+    let name = app.store.current_song().map_or_else(
+        || "nothing playing".to_string(),
+        |s| match &s.artist {
+            Some(a) => format!("{} — {a}", s.title),
+            None => s.title.clone(),
+        },
+    );
+    let room = usize::from(title.width.saturating_sub(3));
+    let playing = status.state == PlaybackState::Playing;
+    f.render_widget(
+        Line::from(vec![
+            Span::styled(format!(" {icon} "), Style::new().fg(color).bold()),
+            Span::raw(anim::marquee(&name, room, playing, app.anim_time())).bold(),
+        ]),
+        title,
+    );
+    draw_progress(f, progress, app, status);
+}
+
 /// Pressed: held by the player state, or flashing after its key was used.
 fn pressed(app: &App, status: &Status, b: Button) -> bool {
     b.held(status) || app.flashing(b)
