@@ -43,7 +43,8 @@ yamp crates (the TUI links it without SQLite or audio).
 ## Invariants / gotchas
 - Adding a method: add the variant **and** its name to `METHOD_NAMES` (same order); the
   `every_method_round_trips_and_is_named` test checks both.
-- `queue.add` "exactly one of songs/tags" is checked by the dispatcher, not by serde.
+- `queue.add` "exactly one of songs/tags" and `queue.remove` "exactly one of
+  index/indices" (`indices` not empty) are checked by the dispatcher, not by serde.
 - Download events: `download_progress` and `download_failed` carry a `DownloadJob`;
   `download_finished` carries `{job, song}` (`song` = the new library song or `null`).
   Payloads are boxed to keep `Event` small. `DownloadProgress.percent` is a float, so

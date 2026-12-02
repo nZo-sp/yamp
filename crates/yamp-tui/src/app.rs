@@ -1134,7 +1134,13 @@ impl App {
             }
             Method::Play { tags: Some(t) } => format!("queue: replaced by tags `{t}`"),
             Method::QueueClear {} => "queue: cleared".into(),
-            Method::QueueRemove { index } => format!("queue: remove {}", title(*index)),
+            Method::QueueRemove {
+                index: Some(i),
+                indices: None,
+            } => format!("queue: remove {}", title(*i)),
+            Method::QueueRemove {
+                indices: Some(is), ..
+            } => format!("queue: remove {} entries", is.len()),
             Method::QueueMove { from, to } => {
                 format!("queue: move {} to #{}", title(*from), to + 1)
             }
@@ -1571,7 +1577,10 @@ mod tests {
         app.error("boom".into());
         app.command(Method::QueueClear {});
         app.command(Method::Next {});
-        app.command(Method::QueueRemove { index: 2 });
+        app.command(Method::QueueRemove {
+            index: Some(2),
+            indices: None,
+        });
         let gone = || ClientMsg::Disconnected {
             error: "refused".into(),
             retry_in: Duration::from_secs(1),

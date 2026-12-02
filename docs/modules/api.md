@@ -36,7 +36,8 @@ with the JSON result, or `ErrorBody` with `ErrorCode::http_status()`.
 OpenAPI 3.0.3 document. Both are generated once at router build from `ROUTES` (no `utoipa`),
 with the base URL from the settings' `bind:port`. The Markdown has an intro (errors, tag
 syntax), one `###` per route (summary, params, a curl example with path/query sample values
-and the route's `example` body), and a WebSocket section listing every method. OpenAPI
+and the route's `example` body), and a WebSocket section listing every method with all its
+routes (`queue.remove` has two: `DELETE /queue/{index}` and `POST /queue/remove`). OpenAPI
 operations carry `operationId` (`.` → `_`), path/query `parameters`, a JSON `requestBody`
 built from body params, and `x-ws-method`; result schemas are left open (`{}`).
 

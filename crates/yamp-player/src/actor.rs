@@ -47,6 +47,8 @@ pub enum Command {
     Clear,
     /// Remove the queue entry at this index (see `Queue::remove`).
     Remove(usize),
+    /// Remove these queue entries in one step (see `Queue::remove_many`).
+    RemoveMany(Vec<usize>),
     Move {
         from: usize,
         to: usize,
@@ -338,6 +340,7 @@ impl Actor {
             }
             Command::Clear => self.queue.clear(),
             Command::Remove(i) => self.queue.remove(i)?,
+            Command::RemoveMany(is) => self.queue.remove_many(&is)?,
             Command::Move { from, to } => self.queue.move_entry(from, to)?,
             Command::Jump(i) => self.queue.jump(i)?,
             Command::SetLibraryRoot(root) => {
@@ -900,6 +903,21 @@ mod tests {
         let state = f.player.state().await.unwrap();
         assert_eq!((state.songs.clone(), state.song), (vec![a, b], Some(a)));
         assert_eq!(state.status, Status::Playing);
+
+        // Several at once: one queue change.
+        f.drain();
+        f.player
+            .send(Command::RemoveMany(vec![1, 0]))
+            .await
+            .unwrap();
+        let state = f.player.state().await.unwrap();
+        assert_eq!((state.songs.len(), state.status), (0, Status::Stopped));
+        let changes = f
+            .drain()
+            .into_iter()
+            .filter(|e| matches!(e, Event::QueueChanged { .. }))
+            .count();
+        assert_eq!(changes, 1);
 
         let err = f.player.send(Command::Jump(5)).await.unwrap_err();
         assert!(matches!(

@@ -302,6 +302,43 @@ impl Queue {
         Ok(self.next())
     }
 
+    /// Removes every entry in `indices` in one step (duplicates collapse; any index out of
+    /// range is an error and nothing is removed). Removing the current entry follows the
+    /// `remove` rule, with the first remaining entry after it as the replacement.
+    pub fn remove_many(&mut self, indices: &[usize]) -> Result<Effect, QueueError> {
+        for &i in indices {
+            self.check(i)?;
+        }
+        let mut gone = vec![false; self.songs.len()];
+        for &i in indices {
+            gone[i] = true;
+        }
+        let mut i = 0;
+        self.songs.retain(|_| {
+            i += 1;
+            !gone[i - 1]
+        });
+        let Some(cur) = self.current else {
+            return Ok(Effect::None);
+        };
+        // Entries kept before `cur`: its new index, or its replacement's if it went.
+        let kept_before = gone[..cur].iter().filter(|g| !**g).count();
+        if !gone[cur] {
+            self.current = Some(kept_before);
+            return Ok(Effect::None);
+        }
+        if self.songs.is_empty() {
+            self.current = None;
+            return Ok(self.stop());
+        }
+        if self.status == Status::Stopped {
+            self.current = (kept_before < self.songs.len()).then_some(kept_before);
+            return Ok(Effect::None);
+        }
+        self.current = kept_before.checked_sub(1);
+        Ok(self.next())
+    }
+
     /// Moves the entry at `from` to `to` (both indexes in the current queue). The current
     /// song stays current; nothing is reloaded.
     pub fn move_entry(&mut self, from: usize, to: usize) -> Result<Effect, QueueError> {
@@ -871,6 +908,53 @@ mod tests {
         // Nothing current: removing anything is plain.
         assert_eq!(q.remove(0), Ok(Effect::None));
         assert!(q.songs().is_empty());
+    }
+
+    #[test]
+    fn remove_many_keeps_or_shifts_the_current_entry() {
+        let mut q = playing(5, 2); // [1 2 3* 4 5]
+        assert_eq!(q.remove_many(&[4, 0, 0]), Ok(Effect::None));
+        assert_eq!((raw(&q), q.current()), (vec![2, 3, 4], Some(1)));
+        assert_eq!(
+            q.remove_many(&[0, 3]),
+            Err(QueueError::OutOfRange { index: 3, len: 3 })
+        );
+        assert_eq!(raw(&q), vec![2, 3, 4], "nothing removed on error");
+        assert_eq!(q.remove_many(&[]), Ok(Effect::None));
+        assert_eq!(raw(&q), vec![2, 3, 4]);
+    }
+
+    #[test]
+    fn remove_many_with_the_current_entry() {
+        // Playing: the first remaining entry after it plays.
+        let mut q = playing(5, 1); // [1 2* 3 4 5]
+        assert_eq!(q.remove_many(&[1, 2, 0]), Ok(Effect::Load));
+        assert_eq!(
+            (raw(&q), q.current_song(), q.status()),
+            (vec![4, 5], Some(SongId(4)), Status::Playing)
+        );
+        // Nothing left after it: stops (or wraps with loop on).
+        let mut q = playing(4, 2);
+        assert_eq!(q.remove_many(&[2, 3]), Ok(Effect::Stop));
+        assert_eq!((raw(&q), q.current()), (vec![1, 2], None));
+        let mut q = playing(4, 2);
+        q.set_loop(Some(true));
+        assert_eq!(q.remove_many(&[3, 2]), Ok(Effect::Load));
+        assert_eq!(q.current_song(), Some(SongId(1)));
+        // Everything: empties and stops.
+        let mut q = playing(3, 1);
+        assert_eq!(q.remove_many(&[0, 1, 2]), Ok(Effect::Stop));
+        assert_eq!((q.songs().len(), q.current()), (0, None));
+        // Stopped: current moves to the replacement, nothing loads.
+        let mut q = playing(4, 1);
+        q.stop();
+        assert_eq!(q.remove_many(&[0, 1]), Ok(Effect::None));
+        assert_eq!(
+            (q.current_song(), q.status()),
+            (Some(SongId(3)), Status::Stopped)
+        );
+        assert_eq!(q.remove_many(&[0, 1]), Ok(Effect::None));
+        assert_eq!(q.current(), None, "removed through the end");
     }
 
     #[test]

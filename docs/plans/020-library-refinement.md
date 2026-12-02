@@ -20,7 +20,7 @@ queue `Del` on the selection, `Alt+↑/↓` move, removal of queue `d`/`C`/`J`/`
 - Docs: `docs/modules/{proto,api,player,tui}.md`, `AGENTS.md` index.
 
 ## Tasks
-- [ ] 1. [M] Daemon: `queue.remove` takes exactly one of `index`/`indices`. `Queue::remove_many`
+- [x] 1. [M] Daemon: `queue.remove` takes exactly one of `index`/`indices`. `Queue::remove_many`
   (dedup, range check before any change, one step, same current-entry rule as `remove`), the
   actor command, the dispatcher check, `POST /queue/remove`. Tests in queue, proto and
   dispatch. Update the proto/api/player module docs.

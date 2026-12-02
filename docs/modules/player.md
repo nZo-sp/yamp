@@ -20,7 +20,7 @@ Every command mutates the queue and returns an `Effect` for the engine:
 Commands: `play(all_playable, rng)`, `play_tags(matches, rng)`, `pause`, `toggle`, `stop`,
 `next`, `prev(position_ms)`, `set_loop(Option<bool>)`, `clear`,
 `enqueue(ids, position)` / `enqueue_shuffled(ids, position, rng)`, `remove(index)`,
-`move_entry(from, to)`, `jump(index)`. Behavior follows the queue table in spec 001.
+`remove_many(indices)`, `move_entry(from, to)`, `jump(index)`. Behavior follows the queue table in spec 001.
 Index commands give `QueueError::OutOfRange` (state unchanged) for an index ≥ the length.
 
 Choices where the spec is silent:
@@ -35,6 +35,10 @@ Choices where the spec is silent:
   plays; if it was the last entry, like `next` past the end (wrap with loop on, else Stopped
   with no current song). The only entry → empty queue, Stopped. While Stopped → no load;
   `current` stays on the same index (or `None` past the end).
+- `remove_many`: checks every index before changing anything; duplicates collapse; one
+  step. Same rule as `remove`, with the first kept entry after the current one as its
+  replacement (its index = kept entries before the current one). Empty list → no-op (the
+  dispatcher rejects it first).
 - `move_entry`: `current` follows the same song; `Effect::None`.
 - `jump`: `start_at(index)` (Playing, `Load`), even for the current entry.
 - Empty input: `play_tags` / `enqueue` give `QueueError::NoMatch`, and `play` on an empty
@@ -50,7 +54,7 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
   `subscribe()` → `broadcast::Receiver<Event>`; `spectrum()` → the engine's `Spectrum`
   (see `audio.md`; called directly, not through the actor). The actor ends when all handles drop.
 - `Command`: `Play | PlayTags(TagExpr) | Pause | Toggle | Stop | Next | Prev | Seek(ms) |
-  SetVolume(u8) | SetLoop(Option<bool>) | Clear | Remove(index) | Move { from, to } | Jump(index) | Enqueue { source: Songs(ids) | Tags(expr), position }
+  SetVolume(u8) | SetLoop(Option<bool>) | Clear | Remove(index) | RemoveMany(indices) | Move { from, to } | Jump(index) | Enqueue { source: Songs(ids) | Tags(expr), position }
   | SetLibraryRoot(path)` (new folder for resolving `rel_path`; the loaded song keeps playing).
 - `Event`: `StatusChanged`, `TrackChanged { index, song, duration_ms }` (also on a reload of
   the same index), `Position { position_ms }`, `QueueChanged { songs, current }`,

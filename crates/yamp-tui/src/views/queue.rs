@@ -67,9 +67,10 @@ impl QueuePane {
         let last = queue.songs.len().saturating_sub(1);
         match key.code {
             KeyCode::Enter => Action::Command(Method::Jump { index: c }),
-            KeyCode::Char('d') | KeyCode::Delete => {
-                Action::Command(Method::QueueRemove { index: c })
-            }
+            KeyCode::Char('d') | KeyCode::Delete => Action::Command(Method::QueueRemove {
+                index: Some(c),
+                indices: None,
+            }),
             // Moving inside a filtered list is ambiguous (L3).
             KeyCode::Char('J' | 'K') if self.pane.is_filtered() => {
                 Action::Notice(Level::Info, "clear the filter to move queue entries".into())
@@ -200,7 +201,10 @@ mod tests {
         );
         assert_eq!(
             v.on_key(key(KeyCode::Delete), &q),
-            Action::Command(Method::QueueRemove { index: 1 })
+            Action::Command(Method::QueueRemove {
+                index: Some(1),
+                indices: None,
+            })
         );
         assert_eq!(v.on_key(key(KeyCode::Char('i')), &q), Action::Open(2));
         assert_eq!(
@@ -254,7 +258,10 @@ mod tests {
         assert_eq!(v.cursor(), Some(3));
         assert_eq!(
             v.on_key(key(KeyCode::Char('d')), &q),
-            Action::Command(Method::QueueRemove { index: 3 })
+            Action::Command(Method::QueueRemove {
+                index: Some(3),
+                indices: None,
+            })
         );
     }
 }

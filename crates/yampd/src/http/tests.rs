@@ -194,6 +194,17 @@ async fn queue_routes() {
         (v["current"].as_u64(), &v["songs"][0]["id"]),
         (Some(0), &json!(other))
     );
+    a.ok("POST", "/queue", json!({"songs": [other, other]}))
+        .await;
+    assert_eq!(
+        a.err("POST", "/queue/remove", json!({"indices": [0, 9]}))
+            .await,
+        e(400, "invalid_params")
+    );
+    let v = a
+        .ok("POST", "/queue/remove", json!({"indices": [3, 2]}))
+        .await;
+    assert_eq!(v["songs"].as_array().unwrap().len(), 2);
     let v = a.ok("DELETE", "/queue/1", Value::Null).await;
     assert_eq!(v["songs"].as_array().unwrap().len(), 1);
     assert_eq!(

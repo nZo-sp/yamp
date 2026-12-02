@@ -179,8 +179,20 @@ impl Dispatcher {
                 self.send(Command::Clear).await?;
                 json(self.queue().await?)
             }
-            Method::QueueRemove { index } => {
-                self.send(Command::Remove(index)).await?;
+            Method::QueueRemove { index, indices } => {
+                let cmd = match (index, indices) {
+                    (Some(i), None) => Command::Remove(i),
+                    (None, Some(is)) if !is.is_empty() => Command::RemoveMany(is),
+                    (None, Some(_)) => {
+                        return Err(ApiError::invalid_params("`indices` is empty"));
+                    }
+                    _ => {
+                        return Err(ApiError::invalid_params(
+                            "give exactly one of `index` or `indices`",
+                        ));
+                    }
+                };
+                self.send(cmd).await?;
                 json(self.queue().await?)
             }
             Method::QueueMove { from, to } => {

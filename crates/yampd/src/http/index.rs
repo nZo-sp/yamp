@@ -68,10 +68,15 @@ pub fn markdown(base: &str) -> String {
          params. Methods (one per endpoint above):\n"
     );
     for name in METHOD_NAMES {
-        let route = ROUTES.iter().find(|r| r.method == *name);
-        let _ = match route {
-            Some(r) => writeln!(w, "- `{name}`: `{} {}`", r.verb.as_str(), r.path),
-            None => writeln!(w, "- `{name}`"),
+        let routes: Vec<String> = ROUTES
+            .iter()
+            .filter(|r| r.method == *name)
+            .map(|r| format!("`{} {}`", r.verb.as_str(), r.path))
+            .collect();
+        let _ = if routes.is_empty() {
+            writeln!(w, "- `{name}`")
+        } else {
+            writeln!(w, "- `{name}`: {}", routes.join(" or "))
         };
     }
     let _ = writeln!(

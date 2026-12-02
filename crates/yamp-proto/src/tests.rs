@@ -75,7 +75,10 @@ fn all_methods() -> Vec<Method> {
             position: EnqueuePosition::Now,
         },
         Method::QueueClear {},
-        Method::QueueRemove { index: 1 },
+        Method::QueueRemove {
+            index: None,
+            indices: Some(vec![0, 2]),
+        },
         Method::QueueMove { from: 0, to: 3 },
         Method::Songs {
             q: Some("x".into()),
@@ -217,6 +220,13 @@ fn params_defaults_and_omission() {
             songs: Some(vec![4]),
             tags: None,
             position: EnqueuePosition::End
+        }
+    );
+    assert_eq!(
+        Method::from_parts("queue.remove", json!({"index": 1})).unwrap(),
+        Method::QueueRemove {
+            index: Some(1),
+            indices: None
         }
     );
     assert_eq!(

@@ -61,10 +61,16 @@ pub enum Method {
     /// `DELETE /queue`
     #[serde(rename = "queue.clear")]
     QueueClear {},
-    /// `DELETE /queue/{index}`. Removing the current entry plays the next one (or stops
-    /// at the end).
+    /// `DELETE /queue/{index}` or `POST /queue/remove {indices}`: exactly one of
+    /// `index` / `indices`. The entries go in one step; removing the current entry plays
+    /// the first remaining one after it (or stops at the end).
     #[serde(rename = "queue.remove")]
-    QueueRemove { index: usize },
+    QueueRemove {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        indices: Option<Vec<usize>>,
+    },
     /// `POST /queue/move`: move the entry at `from` to `to`; the current song stays
     /// current.
     #[serde(rename = "queue.move")]

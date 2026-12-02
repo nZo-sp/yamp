@@ -249,6 +249,22 @@ pub static ROUTES: &[Route] = &[
     },
     Route {
         verb: Verb::Post,
+        path: "/queue/remove",
+        method: "queue.remove",
+        summary: "Remove several queue entries in one step (duplicates collapse; any index out \
+                  of range removes nothing). Removing the current entry plays the first \
+                  remaining one after it (or stops at the end).",
+        params: &[p(
+            "indices",
+            In::Body,
+            Ty::IntList,
+            true,
+            "Queue indexes (0-based), not empty.",
+        )],
+        example: Some(r#"{"indices": [0, 3]}"#),
+    },
+    Route {
+        verb: Verb::Post,
         path: "/queue/move",
         method: "queue.move",
         summary: "Move the queue entry at `from` to `to`; the current song stays current.",

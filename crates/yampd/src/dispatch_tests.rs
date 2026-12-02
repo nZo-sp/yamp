@@ -200,9 +200,20 @@ async fn queue_remove_move_and_jump() {
     let s: Status = f.ok("status", Value::Null).await;
     assert_eq!(s.song.unwrap().id, a);
 
+    // Several at once, the current one among them: the next survivor plays.
+    f.ok::<Value>("queue.add", json!({"songs": [c, c]})).await;
+    let q: Queue = f.ok("queue.remove", json!({"indices": [3, 0, 0]})).await;
+    assert_eq!((ids(&q), q.current), (vec![b, c], Some(0)));
+    let s: Status = f.ok("status", Value::Null).await;
+    assert_eq!((s.song.unwrap().id, s.state), (b, PlaybackState::Playing));
+
     for (m, p) in [
         ("player.jump", json!({"index": 2})),
         ("queue.remove", json!({"index": 5})),
+        ("queue.remove", json!({"indices": [0, 5]})),
+        ("queue.remove", json!({"indices": []})),
+        ("queue.remove", json!({})),
+        ("queue.remove", json!({"index": 0, "indices": [1]})),
         ("queue.move", json!({"from": 0, "to": 2})),
     ] {
         assert_eq!(
