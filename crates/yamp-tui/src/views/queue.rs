@@ -1,7 +1,9 @@
 //! The queue pane (spec 011, L3), shared by every section that shows the queue: a
 //! [`ListPane`] over the entries (`title — artist`), playing entry `▶` + green.
+//! `Ins`/`*` mark entries by index; the marks are cleared on every queue change (spec 014
+//! D13), `Del` removes them (or the cursor's entry) with one `queue.remove`.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
@@ -16,7 +18,7 @@ use crate::notice::Level;
 
 /// The queue cursor. It starts on the current entry when the queue fills, then stays on
 /// its index (track changes don't move it), clamped when the queue shrinks.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct QueuePane {
     pub pane: ListPane,
     /// Entries at the last sync.
@@ -31,8 +33,24 @@ fn line(s: &Song) -> String {
     }
 }
 
+impl Default for QueuePane {
+    fn default() -> Self {
+        Self {
+            pane: ListPane::selectable(),
+            len: 0,
+        }
+    }
+}
+
 impl QueuePane {
-    /// Call after every queue change.
+    /// The queue itself changed (`queue_changed`, a snapshot): indices shift, so the marks
+    /// go (D13). Then [`Self::sync`].
+    pub fn queue_changed(&mut self, queue: &Queue) {
+        self.pane.clear_marked();
+        self.sync(queue);
+    }
+
+    /// Call after every event (the cursor follows the queue's length and current entry).
     pub fn sync(&mut self, queue: &Queue) {
         let keep = if self.len == 0 {
             queue.current.or(Some(0))
@@ -54,9 +72,15 @@ impl QueuePane {
         if self.pane.on_filter() {
             return self.pane.on_key_action(key);
         }
-        // `C` clears the queue only from the queue pane (F2), also with no cursor.
-        if key.code == KeyCode::Char('C') {
-            return Action::Command(Method::QueueClear {});
+        // `Del` (D10): every marked entry, hidden ones too, else the cursor's entry.
+        if key.code == KeyCode::Delete {
+            let marked = self.pane.marked();
+            if !marked.is_empty() {
+                return Action::Command(Method::QueueRemove {
+                    index: None,
+                    indices: Some(marked),
+                });
+            }
         }
         if self.pane.on_key(key) == ListKey::Moved {
             return Action::Redraw;
@@ -65,26 +89,28 @@ impl QueuePane {
             return Action::Ignored;
         };
         let last = queue.songs.len().saturating_sub(1);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
             KeyCode::Enter => Action::Command(Method::Jump { index: c }),
-            KeyCode::Char('d') | KeyCode::Delete => Action::Command(Method::QueueRemove {
+            KeyCode::Delete => Action::Command(Method::QueueRemove {
                 index: Some(c),
                 indices: None,
             }),
-            // Moving inside a filtered list is ambiguous (L3).
-            KeyCode::Char('J' | 'K') if self.pane.is_filtered() => {
+            // `Alt+↑/↓` move the cursor's entry (D12), marks or not. Moving inside a
+            // filtered list is ambiguous (L3).
+            KeyCode::Up | KeyCode::Down if alt && self.pane.is_filtered() => {
                 Action::Notice(Level::Info, "clear the filter to move queue entries".into())
             }
-            // Move the entry; the cursor goes with it (the `queue_changed` event confirms).
-            KeyCode::Char('J') if c < last => {
+            // The cursor goes with the entry (the `queue_changed` event confirms).
+            KeyCode::Down if alt && c < last => {
                 self.pane.select_item(c + 1);
                 Action::Command(Method::QueueMove { from: c, to: c + 1 })
             }
-            KeyCode::Char('K') if c > 0 => {
+            KeyCode::Up if alt && c > 0 => {
                 self.pane.select_item(c - 1);
                 Action::Command(Method::QueueMove { from: c, to: c - 1 })
             }
-            KeyCode::Char('J' | 'K') => Action::Redraw,
+            KeyCode::Up | KeyCode::Down if alt => Action::Redraw,
             KeyCode::Char('i') => queue
                 .songs
                 .get(c)
@@ -189,6 +215,14 @@ mod tests {
         assert_eq!(v.cursor(), Some(0));
     }
 
+    fn alt(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::ALT)
+    }
+
+    fn remove(index: Option<usize>, indices: Option<Vec<usize>>) -> Action {
+        Action::Command(Method::QueueRemove { index, indices })
+    }
+
     #[test]
     fn keys_move_the_cursor_and_send_queue_methods() {
         let q = queue(3, Some(0));
@@ -199,23 +233,17 @@ mod tests {
             v.on_key(key(KeyCode::Enter), &q),
             Action::Command(Method::Jump { index: 1 })
         );
-        assert_eq!(
-            v.on_key(key(KeyCode::Delete), &q),
-            Action::Command(Method::QueueRemove {
-                index: Some(1),
-                indices: None,
-            })
-        );
+        assert_eq!(v.on_key(key(KeyCode::Delete), &q), remove(Some(1), None));
         assert_eq!(v.on_key(key(KeyCode::Char('i')), &q), Action::Open(2));
         assert_eq!(
-            v.on_key(key(KeyCode::Char('J')), &q),
+            v.on_key(alt(KeyCode::Down), &q),
             Action::Command(Method::QueueMove { from: 1, to: 2 })
         );
         assert_eq!(v.cursor(), Some(2));
         // Already last: nothing to send.
-        assert_eq!(v.on_key(key(KeyCode::Char('J')), &q), Action::Redraw);
+        assert_eq!(v.on_key(alt(KeyCode::Down), &q), Action::Redraw);
         assert_eq!(
-            v.on_key(key(KeyCode::Char('K')), &q),
+            v.on_key(alt(KeyCode::Up), &q),
             Action::Command(Method::QueueMove { from: 2, to: 1 })
         );
         assert_eq!(v.cursor(), Some(1));
@@ -223,16 +251,46 @@ mod tests {
         assert_eq!(v.cursor(), Some(2));
         v.on_key(key(KeyCode::Char('g')), &q);
         assert_eq!(v.cursor(), Some(0));
-        assert_eq!(
-            v.on_key(key(KeyCode::Char('C')), &q),
-            Action::Command(Method::QueueClear {})
-        );
-        // No j/k (F3); global keys fall through.
-        assert_eq!(v.on_key(key(KeyCode::Char('j')), &q), Action::Ignored);
-        assert_eq!(v.on_key(key(KeyCode::Char('n')), &q), Action::Ignored);
+        // No j/k (F3), no d/C/J/K (spec 014); global keys fall through.
+        for c in ['j', 'n', 'd', 'C', 'J', 'K'] {
+            assert_eq!(v.on_key(key(KeyCode::Char(c)), &q), Action::Ignored, "{c}");
+        }
         // `↑` from the first entry reaches the filter row.
         v.on_key(key(KeyCode::Up), &q);
         assert!(v.pane.on_filter() && v.cursor().is_none());
+    }
+
+    #[test]
+    fn del_removes_the_marked_entries_in_one_request() {
+        let q = queue(4, Some(0));
+        let mut v = QueuePane::default();
+        v.sync(&q);
+        v.on_key(key(KeyCode::Down), &q);
+        v.on_key(key(KeyCode::Insert), &q); // entry 1, cursor to 2
+        v.on_key(key(KeyCode::Down), &q);
+        v.on_key(key(KeyCode::Insert), &q); // entry 3
+        assert_eq!(v.pane.marked(), [1, 3]);
+        // A move ignores the marks.
+        assert_eq!(
+            v.on_key(alt(KeyCode::Up), &q),
+            Action::Command(Method::QueueMove { from: 3, to: 2 })
+        );
+        // Hidden marks count (D7).
+        v.on_key(key(KeyCode::Char('/')), &q);
+        for c in "song 4".chars() {
+            v.on_key(key(KeyCode::Char(c)), &q);
+        }
+        v.on_key(key(KeyCode::Enter), &q);
+        assert_eq!(
+            v.on_key(key(KeyCode::Delete), &q),
+            remove(None, Some(vec![1, 3]))
+        );
+        // Track changes keep the marks; a queue change clears them (D13).
+        v.sync(&queue(4, Some(1)));
+        assert_eq!(v.pane.marked(), [1, 3]);
+        v.queue_changed(&queue(4, Some(1)));
+        assert!(v.pane.marked().is_empty());
+        assert_eq!(v.on_key(key(KeyCode::Delete), &q), remove(Some(3), None));
     }
 
     #[test]
@@ -241,7 +299,7 @@ mod tests {
         let mut v = QueuePane::default();
         v.sync(&q);
         v.on_key(key(KeyCode::Char('/')), &q);
-        // On the filter row `C`, `d`, `J` are text.
+        // On the filter row `*` and letters are text.
         for c in "song 4".chars() {
             assert_eq!(v.on_key(key(KeyCode::Char(c)), &q), Action::Redraw);
         }
@@ -252,16 +310,10 @@ mod tests {
             Action::Command(Method::Jump { index: 3 })
         );
         assert!(matches!(
-            v.on_key(key(KeyCode::Char('J')), &q),
+            v.on_key(alt(KeyCode::Down), &q),
             Action::Notice(Level::Info, _)
         ));
         assert_eq!(v.cursor(), Some(3));
-        assert_eq!(
-            v.on_key(key(KeyCode::Char('d')), &q),
-            Action::Command(Method::QueueRemove {
-                index: Some(3),
-                indices: None,
-            })
-        );
+        assert_eq!(v.on_key(key(KeyCode::Delete), &q), remove(Some(3), None));
     }
 }

@@ -50,14 +50,22 @@ pub const KEYMAP: &[Section] = &[
         &[
             ("↑↓  g G  PgUp PgDn", "select a queue entry", None),
             ("⏎", "play the selected entry", Some("play")),
-            ("d  Del", "remove it from the queue", Some("remove")),
             (
-                "J  K",
-                "move it down / up (not while filtered)",
+                "Del",
+                "remove the marked entries, or the selected one",
+                Some("remove"),
+            ),
+            (
+                "A-↑  A-↓",
+                "move it up / down (not while filtered)",
                 Some("move"),
             ),
+            (
+                "Ins  *",
+                "mark + down / mark all shown (again: none)",
+                Some("mark"),
+            ),
             ("/", "filter the queue", None),
-            ("C", "clear the queue", Some("clear")),
             ("i", "its song details", Some("info")),
         ],
     ),
@@ -254,6 +262,9 @@ pub fn parse_key(token: &str) -> Option<KeyEvent> {
         "⏎" => plain(KeyCode::Enter),
         "Esc" => plain(KeyCode::Esc),
         "Del" => plain(KeyCode::Delete),
+        "Ins" => plain(KeyCode::Insert),
+        "A-↑" => Some(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)),
+        "A-↓" => Some(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
         "Tab" => plain(KeyCode::Tab),
         "S-Tab" => Some(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)),
         "PgUp" => plain(KeyCode::PageUp),
@@ -406,7 +417,7 @@ mod tests {
         );
         assert_eq!(hints("Library", 27), "⏎ a A play/end/next  o sort");
         assert_eq!(hints("Library", 5), "");
-        assert_eq!(hints("Queue", 22), "⏎ play  d Del remove");
+        assert_eq!(hints("Queue", 26), "⏎ play  Del remove");
     }
 
     #[test]
@@ -414,6 +425,11 @@ mod tests {
         let k = |c| KeyEvent::new(c, KeyModifiers::NONE);
         assert_eq!(parse_key("⏎"), Some(k(KeyCode::Enter)));
         assert_eq!(parse_key("Del"), Some(k(KeyCode::Delete)));
+        assert_eq!(parse_key("Ins"), Some(k(KeyCode::Insert)));
+        assert_eq!(
+            parse_key("A-↑"),
+            Some(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT))
+        );
         assert_eq!(parse_key("A"), Some(k(KeyCode::Char('A'))));
         assert_eq!(parse_key("?"), Some(k(KeyCode::Char('?'))));
         assert_eq!(

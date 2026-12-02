@@ -1230,8 +1230,13 @@ impl App {
                         self.lyrics_loaded_for = None;
                     }
                 }
+                let queue_changed = matches!(ev, Event::QueueChanged(_) | Event::Snapshot(_));
                 self.store.apply(ev);
-                self.queue_view.sync(&self.store.queue);
+                if queue_changed {
+                    self.queue_view.queue_changed(&self.store.queue);
+                } else {
+                    self.queue_view.sync(&self.store.queue);
+                }
                 self.downloads.sync(&self.store);
             }
             ClientMsg::Reply { tag, reply } => self.on_reply(tag, reply),
@@ -1474,7 +1479,7 @@ mod tests {
         let r = rows(&buf);
         assert_eq!(
             r[11],
-            " ⏎ play  d Del remove  J K move  C clear  i info  ? help    "
+            " ⏎ play  Del remove  A-↑ A-↓ move  Ins * mark  i info       "
         );
         // Keys are highlighted, labels not.
         assert_eq!(buf[(1, 11)].bg, ratatui::style::Color::Cyan);
@@ -1550,13 +1555,21 @@ mod tests {
         app.queue_view.sync(&app.store.queue);
         let r = rows(&render(&app, 100, 30));
         let bar = r.last().unwrap();
-        assert!(bar.starts_with(" ⏎ play  d Del remove"), "{bar}");
+        assert!(
+            bar.starts_with(" ⏎ play  Del remove  A-↑ A-↓ move"),
+            "{bar}"
+        );
         let y = (r.len() - 1) as u16;
         // A key token presses that key; a label presses the entry's first key.
         app.on_term(click(col(bar, "Del"), y));
         assert_eq!(app.logs.texts().last(), Some(&"queue: remove \"song 1\""));
-        app.on_term(click(col(bar, "clear"), y));
-        assert_eq!(app.logs.texts().last(), Some(&"queue: cleared"));
+        app.on_term(click(col(bar, "A-↓"), y));
+        assert_eq!(
+            app.logs.texts().last(),
+            Some(&"queue: move \"song 1\" to #2")
+        );
+        app.on_term(click(col(bar, "mark"), y));
+        assert_eq!(app.queue_view.pane.marked(), [1]);
         app.on_term(click(col(bar, "? help"), y));
         assert!(app.help);
         // A popup's keys replace the pane's, on the popup's layer.
@@ -2148,7 +2161,7 @@ mod tests {
         app.on_key(key(KeyCode::Tab));
         assert_eq!(app.pane(), Pane::Queue);
         assert_eq!(app.hint_context(), "Queue");
-        app.on_key(key(KeyCode::Char('J')));
+        app.on_key(alt(KeyCode::Down));
         assert!(
             app.logs
                 .texts()
@@ -2769,16 +2782,18 @@ mod tests {
         app.on_key(key(KeyCode::Tab));
         assert_eq!((app.view, app.pane()), (View::NowPlaying, Pane::Lyrics));
         assert_eq!(app.hint_context(), "Now playing");
-        // Queue keys don't reach the queue now: `C` does nothing, `↓` doesn't move.
+        // Queue keys don't reach the queue now: `Del` does nothing, `↓` doesn't move.
         let logged = app.logs.texts().len();
-        app.on_key(key(KeyCode::Char('C')));
+        app.on_key(key(KeyCode::Delete));
         app.on_key(key(KeyCode::Down));
         assert_eq!(app.logs.texts().len(), logged);
         assert_eq!(app.queue_view.cursor(), Some(0));
         app.on_key(key(KeyCode::BackTab));
         assert_eq!(app.pane(), Pane::Queue);
-        app.on_key(key(KeyCode::Char('C')));
-        assert_eq!(app.logs.texts().last(), Some(&"queue: cleared"));
+        // `*` then `Del` clears the queue (D11).
+        app.on_key(key(KeyCode::Char('*')));
+        app.on_key(key(KeyCode::Delete));
+        assert_eq!(app.logs.texts().last(), Some(&"queue: remove 2 entries"));
 
         // Focus is remembered per view; the lyrics pane gone, the default (queue) takes it.
         app.on_key(key(KeyCode::Tab));

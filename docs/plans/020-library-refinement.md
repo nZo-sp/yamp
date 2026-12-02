@@ -38,10 +38,11 @@ queue `Del` on the selection, `Alt+↑/↓` move, removal of queue `d`/`C`/`J`/`
 - [x] 5. [M] Library selection: opt in, keep the selection by song id across reloads (drop
   ids missing after a finished load), `Enter`/`A`/`a` on the selection in list order then
   clear, `N selected` info. Tests.
-- [ ] 6. [M] Queue selection: opt in, clear on every queue change, `Del` → one
+- [x] 6. [M] Queue selection: opt in, clear on every queue change, `Del` → one
   `queue.remove {indices}` (or the highlighted index), drop `d` and `C`, `Alt+↑/↓` replace
   `J`/`K` (same rules). `App::describe` for the new remove. Tests.
-- [ ] 7. [S] Help `KEYMAP` + key bar entries, `docs/modules/tui.md`, real run (tag syntax,
+- [ ] 7. [S] Help `KEYMAP` + key bar entries (Queue ones, `Ins`/`A-↑`/`A-↓` tokens done in
+  task 6: the key bar tests needed them), `docs/modules/tui.md`, real run (tag syntax,
   hint, selection over filter changes, queue `*`+`Del`, `Alt+↑/↓` in the terminal).
 
 ## Review notes

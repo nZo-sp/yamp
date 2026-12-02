@@ -47,7 +47,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `Action` (what a view asks the app to do), nav pane (`draw_nav`), key bar, toast, quit dialog, `fmt_ms`,
   `fit` (longest prefix within a cell width, for table cells);
   `queue.rs`: `QueuePane` (the queue pane, any section: a `ListPane` over `title — artist`
-  lines, playing entry `▶` + green; `sync`, `cursor` = entry index, `on_key`) and `draw`;
+  lines, playing entry `▶` + green, `ListPane::selectable`; `sync`, `queue_changed` (clears
+  the marks, then `sync`), `cursor` = entry index, `on_key`) and `draw`;
   `now_playing.rs`: the player box above the queue pane. Full layout (11 rows): display window
   (pulsing icon, marquee title, artist — album, `━●─` progress), right panel (2-row
   equalizer, LED volume `VOL ■■□…` with `−`/`+` under the first/last segment), and a row
@@ -327,8 +328,12 @@ there; nothing on path rows), `Enter` next value (wrapping) or edit a path row; 
 once (TUI rows to `tui.toml`, daemon rows via `settings.set`).
 
 Queue pane (list pane keys, then): `Enter` jump (`player.jump`),
-`C` clear the queue (only here, F2; works on an empty cursor too, not on the filter row), `d`/`Del` remove, `J`/`K` move the entry down/up (the cursor moves with it at once; the
-`queue_changed` event confirms; while filtered only an info toast, L3), `i` opens the selected entry's song (modal). Lyrics pane (plain
+`Ins`/`*` mark entries (by index; `App` calls `QueuePane::queue_changed` on
+`queue_changed`/snapshot events, which clears the marks, spec 014 D13), `Del` removes every
+marked entry (hidden ones too) with one `queue.remove {indices}`, else the cursor's entry
+(`{index}`); clear the queue with `*` then `Del`. `Alt+↑`/`Alt+↓` move the cursor's entry
+up/down, marks ignored (the cursor moves with it at once; the `queue_changed` event
+confirms; while filtered only an info toast, L3), `i` opens the selected entry's song (modal). Lyrics pane (plain
 lyrics only; `App::lyrics_key`): `↑`/`↓`, `PgUp`/`PgDn`, `g`/`G`/`Home`/`End` scroll. The
 queue cursor is set
 to the current entry when the queue fills, then stays on its index (track changes don't
@@ -357,7 +362,7 @@ The bottom row (K1, `draw_key_bar`): `help::bar_entries(App::hint_context())` (t
 `KEYMAP` entries with a hint label, then `? help`; the song form → `Song form`, a focused
 prompt → `Prompts`, else the top modal's section, else `Pane::section()`), as many whole
 entries as `help::fit` lets in. Key tokens are black on cyan, labels plain. Every token
-`help::parse_key` understands (`⏎`, `Esc`, `Del`, `Tab`, `S-Tab`, `PgUp`, `PgDn`, `↑`, `↓`,
+`help::parse_key` understands (`⏎`, `Esc`, `Del`, `Ins`, `A-↑`, `A-↓`, `Tab`, `S-Tab`, `PgUp`, `PgDn`, `↑`, `↓`,
 `space`, one printable char, `C-x`) is a `Hit::Key(KeyEvent)`; the label presses the
 entry's first such key. A click → `MouseAction::Key` → `App::on_key`, so it goes through the
 same routing as the key. The bar is drawn after the popups, so its hits sit on the top layer.
