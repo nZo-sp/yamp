@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 spec: docs/specs/013-tui-daemon-settings.md
 depends_on: [docs/plans/archive/017-tui-download-settings.md]
 ---
@@ -23,7 +23,7 @@ library confirm), read-only `Address`. No daemon or proto change.
 - Docs: `docs/modules/tui.md`, AGENTS index/current state, plan 018 (`depends_on` + task 6).
 
 ## Tasks
-- [ ] 1. [M] App plumbing: daemon settings state, `settings.get` when the Settings view shows and nothing was fetched for this connect (D4), `settings.set` from a new `Action::DaemonSetting(patch)`, reply replaces values + info toast, error → error toast, values kept (D8). Tests with the fake client (fetch once per connect, reply/error handling).
+- [x] 1. [M] App plumbing: daemon settings state, `settings.get` when the Settings view shows and nothing was fetched for this connect (D4), `settings.set` from a new `Action::DaemonSetting(patch)`, reply replaces values + info toast, error → error toast, values kept (D8). Tests with the fake client (fetch once per connect, reply/error handling).
 - [ ] 2. [M] Settings view rows: `Item` gains kinds (heading, local choice, daemon toggle, daemon path, read-only); Daemon/TUI groups (D1), `Auto lyrics` on/off (D5), `Address` dimmed + note (D9), `…`/`—` when no values (D4); cursor and mouse skip headings; pane title no longer says `tui.toml`. Tests: cursor movement over headings, toggle emits the patch, no change without values.
 - [ ] 3. [M] Path editing: `Enter`/double-click opens the inline prompt with the current value (D6), `Enter` sends (unchanged → nothing), `Esc` cancels; `Library folder` asks `[y/N]` first (D7); the pane reports text input so global keys don't fire; keymap/help updated. Tests for edit/send/cancel/confirm.
 - [ ] 4. [S] Real run (daemon + TUI: toggle lyrics, change downloads folder, bad library path → toast, good one → rescan). Update `docs/modules/tui.md`, AGENTS index + current state, plan 018 (`depends_on` this plan; task 6 reuses the fetch/set plumbing).

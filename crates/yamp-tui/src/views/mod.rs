@@ -56,6 +56,10 @@ pub enum Action {
     Notice(Level, String),
     /// A TUI setting changed: save the settings file.
     SettingsChanged,
+    /// Send this `settings.set` patch to the daemon; the reply replaces the shown values.
+    // Built by the Settings view from plan 019 task 2 on.
+    #[cfg_attr(not(test), allow(dead_code))]
+    DaemonSetting(Method),
 }
 
 pub fn draw(f: &mut Frame, app: &App) {

@@ -95,6 +95,10 @@ pub enum Tag {
     PlaysReset,
     /// `spectrum.subscribe`: an `unknown_method` reply marks the daemon as too old (S9).
     Spectrum,
+    /// `settings.get` for the Settings section (spec 013 D4).
+    Settings,
+    /// `settings.set` from the Settings section (D8).
+    SettingsSet,
 }
 
 /// What the mouse does to a list row (spec 009, M1/M2).
@@ -227,6 +231,11 @@ pub struct App {
     edit_lyrics: bool,
     /// Number of successful connects; data fetched under an older count is refetched.
     connects: u64,
+    /// The daemon's settings (spec 013), from this connect's `settings.get` / `settings.set`
+    /// reply; `None` until it comes.
+    pub daemon_settings: Option<yamp_proto::Settings>,
+    /// The connect `settings.get` was sent for (D4: once per connect).
+    daemon_settings_for: Option<u64>,
     /// The current song's lyrics were requested for (song, connect count); `None` forces
     /// a fetch (`song_updated` for the current song).
     lyrics_loaded_for: Option<(SongId, u64)>,
@@ -291,6 +300,8 @@ impl App {
             help: false,
             edit_lyrics: false,
             connects: 0,
+            daemon_settings: None,
+            daemon_settings_for: None,
             lyrics_loaded_for: None,
             owned_pid,
             owns_daemon: false,
@@ -567,6 +578,15 @@ impl App {
                 true
             }
             Action::Ignored => self.global_key(key),
+            action => self.run_action(action, modal),
+        }
+    }
+
+    /// Carries out what a pane or modal asked for (not [`Action::Ignored`]); `modal` is the
+    /// topmost one when it was asked.
+    fn run_action(&mut self, action: Action, modal: Option<Modal>) -> bool {
+        match action {
+            Action::Ignored => false,
             Action::Redraw => true,
             Action::Fetch => {
                 match (modal, self.pane()) {
@@ -621,6 +641,11 @@ impl App {
             }
             Action::SettingsChanged => {
                 self.save_settings();
+                true
+            }
+            Action::DaemonSetting(m) => {
+                self.clear_info();
+                self.client.request(m, Tag::SettingsSet);
                 true
             }
         }
@@ -850,6 +875,10 @@ impl App {
                 self.lookup_remote_hits();
                 dirty = true;
             }
+        }
+        if self.view == View::Settings && self.daemon_settings_for != Some(self.connects) {
+            self.daemon_settings_for = Some(self.connects);
+            self.client.request(Method::SettingsGet {}, Tag::Settings);
         }
         match self.view {
             View::Library if self.library.loaded_for != key => self.fetch_library(),
@@ -1138,6 +1167,8 @@ impl App {
             ClientMsg::Connected => {
                 self.store.conn = Conn::Connected;
                 self.connects += 1;
+                // A reconnect may be a different daemon (D4).
+                self.daemon_settings = None;
                 self.notice = None;
                 // T2: no toast when we just started the daemon ourselves.
                 match self.connects {
@@ -1334,6 +1365,20 @@ impl App {
                 Err(e) if e.code == ErrorCode::Unavailable => {}
                 Err(e) => self.error(format!("spectrum: {}", e.message)),
                 Ok(_) => {}
+            },
+            Tag::Settings => match reply.and_then(parse) {
+                Ok(settings) => self.daemon_settings = Some(settings),
+                // Not connected: the next connect fetches again.
+                Err(e) if e.code == ErrorCode::Unavailable => {}
+                Err(e) => self.error(format!("settings: {}", e.message)),
+            },
+            // D8: the reply is the full settings; an error leaves the shown values.
+            Tag::SettingsSet => match reply.and_then(parse) {
+                Ok(settings) => {
+                    self.daemon_settings = Some(settings);
+                    self.info("saved to config.toml".into());
+                }
+                Err(e) => self.error(format!("settings: {}", e.message)),
             },
             Tag::LibraryPage(..) | Tag::SongDetail(_) | Tag::FindRemote(_) | Tag::InLibrary(..) => {
             }
@@ -2828,6 +2873,112 @@ mod tests {
         app.load_settings(Some(path));
         assert_eq!(app.settings.spectrum_fps, 10);
         assert_eq!(app.notice.as_ref().map(|n| n.level), Some(Level::Error));
+    }
+
+    fn daemon_settings(lyrics: bool) -> yamp_proto::Settings {
+        yamp_proto::Settings {
+            library_path: "/music".into(),
+            downloads_subdir: "downloads".into(),
+            volume: 80,
+            lyrics_auto_fetch: lyrics,
+            bind: "127.0.0.1".into(),
+            port: 7700,
+        }
+    }
+
+    /// The tags of the replies that come back within a short wait (the test client is
+    /// never connected, so every request gets an immediate `unavailable` reply).
+    async fn reply_tags(rx: &mut UnboundedReceiver<ClientMsg<Tag>>) -> Vec<String> {
+        let mut tags = Vec::new();
+        while let Ok(Some(msg)) = tokio::time::timeout(Duration::from_millis(50), rx.recv()).await {
+            if let ClientMsg::Reply { tag, .. } = msg {
+                tags.push(format!("{tag:?}"));
+            }
+        }
+        tags
+    }
+
+    #[tokio::test]
+    async fn daemon_settings_fetched_once_per_connect() {
+        let (mut app, mut rx) = owning_app();
+        app.sync_views();
+        assert!(!reply_tags(&mut rx).await.contains(&"Settings".into()));
+        app.on_key(alt(KeyCode::Char('5')));
+        app.sync_views();
+        app.on_key(alt(KeyCode::Char('1')));
+        app.on_key(alt(KeyCode::Char('5')));
+        app.sync_views();
+        let tags = reply_tags(&mut rx).await;
+        assert_eq!(
+            tags.iter().filter(|t| *t == "Settings").count(),
+            1,
+            "{tags:?}"
+        );
+        // The `unavailable` reply is no error toast: the next connect fetches again.
+        app.on_reply(
+            Tag::Settings,
+            Err(ApiError::new(ErrorCode::Unavailable, "down")),
+        );
+        assert!(app.notice.is_none());
+
+        app.on_reply(
+            Tag::Settings,
+            Ok(serde_json::to_value(daemon_settings(true)).unwrap()),
+        );
+        assert_eq!(app.daemon_settings, Some(daemon_settings(true)));
+        app.on_client(ClientMsg::Connected);
+        assert_eq!(
+            app.daemon_settings, None,
+            "a reconnect may be another daemon"
+        );
+        app.sync_views();
+        let tags = reply_tags(&mut rx).await;
+        assert_eq!(
+            tags.iter().filter(|t| *t == "Settings").count(),
+            1,
+            "{tags:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn daemon_setting_change_and_replies() {
+        let (mut app, mut rx) = owning_app();
+        app.daemon_settings = Some(daemon_settings(true));
+        app.on_key(alt(KeyCode::Char('5')));
+        let patch = Method::SettingsSet {
+            library_path: None,
+            downloads_subdir: None,
+            volume: None,
+            lyrics_auto_fetch: Some(false),
+        };
+        assert!(app.run_action(Action::DaemonSetting(patch), None));
+        assert!(reply_tags(&mut rx).await.contains(&"SettingsSet".into()));
+
+        app.on_reply(
+            Tag::SettingsSet,
+            Err(ApiError::new(ErrorCode::InvalidParams, "not a directory")),
+        );
+        assert_eq!(
+            app.daemon_settings,
+            Some(daemon_settings(true)),
+            "values kept"
+        );
+        let n = app.notice.as_ref().unwrap();
+        assert_eq!(
+            (n.level, n.text.as_str()),
+            (Level::Error, "settings: not a directory")
+        );
+
+        app.on_reply(
+            Tag::SettingsSet,
+            Ok(serde_json::to_value(daemon_settings(false)).unwrap()),
+        );
+        assert_eq!(app.daemon_settings, Some(daemon_settings(false)));
+        let n = app.notice.as_ref().unwrap();
+        assert_eq!(
+            (n.level, n.text.as_str()),
+            (Level::Info, "saved to config.toml")
+        );
     }
 
     #[tokio::test]
