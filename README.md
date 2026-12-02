@@ -98,13 +98,16 @@ daemon restarts. Quitting it (`q`) asks `Stop the daemon too?` (`y` stop, `n` ke
 playing, `Esc` don't quit). `Enter` takes the default: stop (`[Y/n]`) if this `yamp`
 started the daemon, else keep playing (`[y/N]`).
 
-Views (`Tab` / `Shift-Tab`): **Now playing** (song, progress, queue: `Enter` jump, `d`
-remove, `J`/`K` move; timed lyrics roll beside the queue, or above it under 80 columns;
+The nav pane at the top lists the sections (`Alt+1…4`, `Alt+←`/`Alt+→`, or click) and shows
+the connection state in its title colour. A section has one or more panes; `Tab` /
+`Shift-Tab` move the focus between them (or click one), and keys act on the focused pane.
+Sections: **Now playing** (song, progress, queue: `Enter` jump, `d`
+remove, `J`/`K` move, `C` clear; timed lyrics roll beside the queue, or above it under 80 columns;
 the small equalizer shows the live spectrum of what plays, `v` swaps lyrics and queue for
 a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (`f` text filter, `t` tag filter,
 `u` never played only, `o` sort by recently / most played, enqueue; `Plays` and `Last` columns),
 **Download** (jobs with live progress), **Logs** (what happened in this session, UTC
-times). Three popups open over any view:
+times). Three popups open over any section, dimming everything behind them:
 - **Search** (`/`): one query, searched in the library and with the download provider
   (10 hits each; `o` changes provider). `Enter` plays a hit (a remote one is downloaded
   first, then played), `a`/`A` add it at the end / next, `d` only downloads, `i` shows the
@@ -119,13 +122,14 @@ times). Three popups open over any view:
   move, `Enter` plays and closes, `Tab` adds next and `Ctrl-E` at the end (it stays open
   to queue more), `Ctrl-O` shows the song, `Esc` or `Ctrl-P` closes.
 
-The status bar shows the last message (errors fade after 5 s) and the main keys of where
-you are; `?` shows the full keymap. The most used keys work everywhere: `space`
+The key bar at the bottom shows the main keys of the focused pane or popup (click one to
+press it); `?` shows the full keymap. Messages pop up as toasts in the bottom-right corner
+(info for 3 s, errors for 5 s). The most used keys work everywhere: `space`
 play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `/` search, `Ctrl-P` find.
 
 The mouse works on the Now playing controls: click the transport keys, a volume segment or
-`−`/`+` (the wheel over the volume bar changes it too), the progress bar to seek, and the
-header tabs, and the visualizer's `◂`/`▸`. On every list (queue, Library, Download,
+`−`/`+` (the wheel over the volume bar changes it too), the progress bar to seek, the
+nav pane sections, the key bar keys, and the visualizer's `◂`/`▸`. On every list (queue, Library, Download,
 Logs, and the lists in the popups) a click selects a row, a double-click does what `Enter`
 does there, and the wheel moves 3 rows. While a popup is open, only the top popup
 reacts. Because the TUI captures the mouse, select text with `Shift`+drag. Terminals

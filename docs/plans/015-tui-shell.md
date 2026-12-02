@@ -26,6 +26,6 @@ jobs; Logs: logs); plan 016 adds the new ones. The Settings button arrives with 
 - [x] 3. [M] Key bar: bottom row from the focused pane's / top popup's `KEYMAP` hints + `? help`, key highlighted, `Hit::Key` click = key press (K1) + tests. Messages stay right-aligned on the same row until task 4.
 - [x] 4. [M] Toasts and quit dialog: remove the status bar; bottom-right toast (info 3 s, error 5 s, newest replaces), no `connected` toast on first connect when `owns_daemon`, `reconnected` after a drop; quit prompt as a dialog (T1–T3) + tests.
 - [x] 5. [S] Full backdrop under popups instead of the shadow (P1) + test. The backdrop dims nav + main; the key bar (popup hints) and the toast (drawn last) stay bright.
-- [ ] 6. [S] Help overlay, module doc, README, AGENTS index.
+- [x] 6. [S] Help overlay, module doc, README, AGENTS index.
 
 ## Review notes

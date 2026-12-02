@@ -74,7 +74,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   remote hits, in-library markers; `on_key` → `Action`);
   `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, scroll state);
   `input.rs`: `Prompt<K>`, the one-line text input;
-  `help.rs`: `KEYMAP` and the `?` overlay (two columns when they fit, else one).
+  `help.rs`: `KEYMAP` (sections: `Global`, one per pane, one per popup, `Prompts`, `Mouse`)
+  and the `?` overlay (two columns when they fit, else one).
 
 ## Data flow
 - `Client::spawn(url)` starts one task that owns the WebSocket. `Client::request(method,
@@ -184,7 +185,10 @@ modal shows the new values once the `song_updated` event triggers a refetch.
 
 ## Modals
 `App.modals` is a stack (topmost last) of `Modal`s drawn over the view (`views::popup`:
-a bordered box with a 2/1-cell margin). Each modal's state is an `App` field (`song`, `search`,
+a bordered box with a 2/1-cell margin, drawn by `floating`). Every floating box (popups,
+help, quit dialog) first dims the screen above the key bar (`backdrop`, P1: fixed grey
+fg/bg, so stacked popups look the same); the key bar and the toast are drawn after it and
+stay bright. Each modal's state is an `App` field (`song`, `search`,
 `finder`; one of each). `i` on a queue entry, library row, finished download or search hit opens
 the song modal (`Action::Open`, `App::open_song`), stacked on the search modal if that is
 open (`Esc` returns to it). `/` (global) closes all modals and opens the search modal with
@@ -294,7 +298,7 @@ The key bar takes the whole row.
 replaces the older. `draw_toast`: a rounded box in the bottom-right corner of the main
 area, just above the key bar, at most 60 cells wide, text word-wrapped (`wrap`); red bold
 for errors. It expires through a `select!` branch that sleeps until `notice.until` (info
-3 s, error 5 s); a new command also clears an info toast. Drawn over popups, under the help
+3 s, error 5 s); a new command also clears an info toast. Drawn last, over popups, the help
 and the quit dialog. Connect (T2): the first connect gives no toast when `owned_pid` is set
 (this process started the daemon; only logged), else `connected`; every later connect
 `reconnected`. A disconnect gives none (the nav pane shows it).
