@@ -65,16 +65,14 @@ pub const KEYMAP: &[Section] = &[
         "Library",
         &[
             ("↑↓  g G  PgUp PgDn", "move", None),
-            ("/", "filter the loaded songs (#tag matches tags)", None),
+            ("/", "filter: text  #tag  -#tag  #a|b", None),
             (
                 "⏎  a  A",
                 "play now / add at end / add next",
                 Some("play/end/next"),
             ),
-            ("t  x", "tag expression / clear filters", Some("tags/clear")),
             ("u", "never played only on / off", None),
             ("o", "sort: default → recent → most played", Some("sort")),
-            ("P", "play tags (replaces the queue)", Some("play tags")),
             ("i", "song details", Some("info")),
             ("R", "rescan the library", Some("rescan")),
         ],
@@ -404,9 +402,9 @@ mod tests {
     fn hints_truncate_whole_entries_from_the_right() {
         assert_eq!(
             hints("Library", 500),
-            "⏎ a A play/end/next  t x tags/clear  o sort  P play tags  i info  R rescan  ? help"
+            "⏎ a A play/end/next  o sort  i info  R rescan  ? help"
         );
-        assert_eq!(hints("Library", 35), "⏎ a A play/end/next  t x tags/clear");
+        assert_eq!(hints("Library", 27), "⏎ a A play/end/next  o sort");
         assert_eq!(hints("Library", 5), "");
         assert_eq!(hints("Queue", 22), "⏎ play  d Del remove");
     }

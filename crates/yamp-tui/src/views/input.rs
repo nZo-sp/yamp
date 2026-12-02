@@ -1,4 +1,4 @@
-//! A one-line text prompt (search, tag filter, ...). It takes every key while open.
+//! A one-line text prompt (settings paths, song tags, metadata fields). It takes every key while open.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
@@ -7,9 +7,7 @@ use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
 
 #[derive(Debug, Clone)]
-pub struct Prompt<K> {
-    /// What the prompt is for.
-    pub kind: K,
+pub struct Prompt {
     pub label: &'static str,
     pub text: String,
     /// Text cursor, in chars from the start (`0..=text.chars().count()`).
@@ -24,11 +22,10 @@ pub enum PromptKey {
     Cancel,
 }
 
-impl<K> Prompt<K> {
-    pub fn new(kind: K, label: &'static str, text: impl Into<String>) -> Self {
+impl Prompt {
+    pub fn new(label: &'static str, text: impl Into<String>) -> Self {
         let text = text.into();
         Self {
-            kind,
             label,
             cursor: text.chars().count(),
             text,
@@ -117,7 +114,7 @@ mod tests {
 
     #[test]
     fn edits_and_submits() {
-        let mut p = Prompt::new((), "search", "ab");
+        let mut p = Prompt::new("search", "ab");
         assert_eq!(p.on_key(key(KeyCode::Char('c'))), PromptKey::Editing);
         p.on_key(key(KeyCode::Backspace));
         p.on_key(key(KeyCode::Char(' ')));
@@ -133,7 +130,7 @@ mod tests {
 
     #[test]
     fn cursor_moves_and_edits_in_place() {
-        let mut p = Prompt::new((), "path", "/müsic");
+        let mut p = Prompt::new("path", "/müsic");
         assert_eq!(p.cursor(), 6, "starts at the end");
         p.on_key(key(KeyCode::Left));
         p.on_key(key(KeyCode::Left));
@@ -153,7 +150,7 @@ mod tests {
         p.on_key(key(KeyCode::Right));
         assert_eq!(p.cursor(), 6);
 
-        let mut p = Prompt::new((), "path", "a bc de");
+        let mut p = Prompt::new("path", "a bc de");
         p.on_key(key(KeyCode::Left));
         p.on_key(key(KeyCode::Left));
         p.on_key(key(KeyCode::Left));

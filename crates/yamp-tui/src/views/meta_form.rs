@@ -26,7 +26,7 @@ pub enum FormKey {
 #[derive(Debug, Clone)]
 pub struct MetaForm {
     id: SongId,
-    fields: [Prompt<()>; 5],
+    fields: [Prompt; 5],
     /// The values the form opened with, to send only what changed.
     original: [String; 5],
     pub focus: usize,
@@ -43,7 +43,7 @@ impl MetaForm {
         ];
         Self {
             id: song.id,
-            fields: std::array::from_fn(|i| Prompt::new((), LABELS[i], original[i].clone())),
+            fields: std::array::from_fn(|i| Prompt::new(LABELS[i], original[i].clone())),
             original,
             focus: 0,
         }

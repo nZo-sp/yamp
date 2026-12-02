@@ -9,7 +9,6 @@ mod mouse;
 mod notice;
 mod settings;
 mod state;
-#[allow(dead_code)] // used by the list pane from plan 020 task 3
 mod tag_filter;
 mod views;
 

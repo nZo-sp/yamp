@@ -28,7 +28,7 @@ queue `Del` on the selection, `Alt+↑/↓` move, removal of queue `d`/`C`/`J`/`
   quotes, `#`/`-#` terms, `|` alternatives, `"…"` quoting, incomplete terms dropped, tags
   normalized), `Parsed::matches(tags)`, `hint(query, known_tags)` (D4). Unit tests for
   every D2/D3 example.
-- [ ] 3. [M] `ListPane` tag filtering: owners can give per-item tags (`set_lines` variant
+- [x] 3. [M] `ListPane` tag filtering: owners can give per-item tags (`set_lines` variant
   or `set_tags`). The filter uses `tag_filter` for tag terms and `Fuzzy` for the text part
   (D5 order, marks on text only). Library: drop `tags` state, prompt, `t`/`x`/`P`, `tags:`
   info. Load by `u`/`o` only. Add the tag hint to the filter row info. Fix tests.

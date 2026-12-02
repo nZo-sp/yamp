@@ -31,7 +31,7 @@ pub struct SongView {
     pub detail: Option<SongDetail>,
     pub selected_tag: usize,
     pub scroll: u16,
-    pub prompt: Option<Prompt<()>>,
+    pub prompt: Option<Prompt>,
     pub pending: Option<PendingLyrics>,
     /// The metadata form (`E`), drawn over the tags and lyrics.
     pub form: Option<MetaForm>,
@@ -182,7 +182,7 @@ impl SongView {
             }
             KeyCode::PageDown | KeyCode::Char('J') => self.scroll = self.scroll.saturating_add(5),
             KeyCode::PageUp | KeyCode::Char('K') => self.scroll = self.scroll.saturating_sub(5),
-            KeyCode::Char('t') => self.prompt = Some(Prompt::new((), "add tag", "")),
+            KeyCode::Char('t') => self.prompt = Some(Prompt::new("add tag", "")),
             KeyCode::Char('d') | KeyCode::Delete => {
                 return tags.get(self.selected_tag).map_or(Action::Ignored, |tag| {
                     Action::Command(Method::RemoveTag {

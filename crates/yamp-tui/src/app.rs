@@ -825,7 +825,6 @@ impl App {
     fn has_focus(&self) -> bool {
         match (self.modals.last(), self.pane()) {
             (Some(Modal::Song), _) => self.song.has_focus(),
-            (None, Pane::Library) => self.library.has_focus(),
             (None, Pane::Settings) => self.settings_view.has_focus(),
             (None, _) => false,
         }
@@ -1603,16 +1602,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn hint_context_follows_view_and_prompts() {
+    async fn hint_context_follows_view_and_filter_row() {
         let (mut app, _rx) = owning_app();
         assert_eq!(app.hint_context(), "Queue");
         app.on_key(alt(KeyCode::Char('2')));
         assert_eq!(app.hint_context(), "Library");
         app.on_key(key(KeyCode::Char('/')));
         assert_eq!(app.hint_context(), "Filter");
-        app.on_key(key(KeyCode::Esc));
-        app.on_key(key(KeyCode::Char('t')));
-        assert_eq!(app.hint_context(), "Prompts");
     }
 
     fn alt(code: KeyCode) -> KeyEvent {
@@ -2288,14 +2284,8 @@ mod tests {
         assert_eq!(app.library.pane.selected_item(), Some(3));
         app.on_term(wheel(false, x, y as u16));
         assert_eq!(app.library.pane.selected_item(), Some(0));
-        app.library.pane.select(1);
-        // A prompt owns the keys: clicks do nothing.
-        app.on_key(key(KeyCode::Char('t')));
-        assert!(!app.on_term(click(x, y as u16)));
-        assert_eq!(app.library.pane.selected_item(), Some(1));
 
         // Logs: the wheel moves the cursor back, a click selects, the filter row takes `/`.
-        app.on_key(key(KeyCode::Esc));
         app.switch_view(View::Logs);
         for i in 0..60 {
             app.logs

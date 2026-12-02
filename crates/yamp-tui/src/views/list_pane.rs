@@ -1,6 +1,8 @@
 //! The list pane (spec 011, L1/L2): a filter row as row 0, then the items, with a cursor,
 //! scrolling and mouse rows. The owner keeps the items and gives one display line per item
 //! ([`ListPane::set_lines`]); the filter matches those lines with [`Fuzzy`] as you type.
+//! An owner that also gives each item's tags ([`ListPane::set_tagged_lines`]) gets the
+//! tag terms of [`crate::tag_filter`] in its filter row (spec 014 D2–D5).
 
 use std::cell::{Cell, RefCell};
 
@@ -14,12 +16,17 @@ use ratatui::widgets::Paragraph;
 use super::Action;
 use crate::fuzzy::Fuzzy;
 use crate::mouse::{Hit, Hits, ListId};
+use crate::tag_filter;
 
 #[derive(Debug, Default)]
 pub struct ListPane {
     /// One display line per item (the owner's order).
     lines: Vec<String>,
+    /// Each item's tags, when the owner gives them: the query then has tag terms.
+    tags: Option<Vec<Vec<String>>>,
     query: String,
+    /// The query's fuzzy text: the whole query, or without its tag terms.
+    text: String,
     /// Indices into `lines` matching the query: all in order when blank, else best first.
     shown: Vec<usize>,
     /// Cursor into `shown` (meaningless while `on_filter`).
@@ -73,16 +80,46 @@ impl ListPane {
     pub fn set_lines(&mut self, lines: Vec<String>, keep: Option<usize>) {
         let at_end = self.tail && self.selected + 1 >= self.shown.len();
         self.lines = lines;
+        self.tags = None;
         self.refilter(keep);
         if at_end {
             self.selected = self.shown.len().saturating_sub(1);
         }
     }
 
+    /// [`Self::set_lines`] with each item's tags (same length as `lines`), so the query
+    /// can hold tag terms.
+    pub fn set_tagged_lines(
+        &mut self,
+        lines: Vec<String>,
+        tags: Vec<Vec<String>>,
+        keep: Option<usize>,
+    ) {
+        debug_assert_eq!(lines.len(), tags.len());
+        self.lines = lines;
+        self.tags = Some(tags);
+        self.refilter(keep);
+    }
+
     fn refilter(&mut self, keep: Option<usize>) {
         self.shown = if self.search {
             (0..self.lines.len()).collect()
+        } else if let Some(tags) = &self.tags {
+            // Tag terms keep the list order; fuzzy text then ranks what is left.
+            let parsed = tag_filter::parse(&self.query);
+            let candidates: Vec<usize> = (0..self.lines.len())
+                .filter(|&i| parsed.matches(&tags[i]))
+                .collect();
+            let lines: Vec<&str> = candidates.iter().map(|&i| self.lines[i].as_str()).collect();
+            self.text = parsed.text;
+            self.fuzzy
+                .get_mut()
+                .filter(&self.text, &lines)
+                .into_iter()
+                .map(|j| candidates[j])
+                .collect()
         } else {
+            self.text = self.query.clone();
             self.fuzzy.get_mut().filter(&self.query, &self.lines)
         };
         self.selected = keep
@@ -92,6 +129,7 @@ impl ListPane {
     }
 
     /// Empties the query (all items shown again, in order).
+    #[cfg(test)]
     pub fn clear_query(&mut self) {
         self.edit_query(String::clear);
     }
@@ -118,6 +156,17 @@ impl ListPane {
         } else {
             self.shown.get(self.selected).copied()
         }
+    }
+
+    /// Known tags completing the tag term being typed (D4); empty without item tags.
+    pub fn tag_hint(&self) -> Vec<String> {
+        let Some(tags) = &self.tags else {
+            return Vec::new();
+        };
+        let mut known: Vec<&str> = tags.iter().flatten().map(String::as_str).collect();
+        known.sort_unstable();
+        known.dedup();
+        tag_filter::hint(&self.query, &known)
     }
 
     /// The shown items, in display order.
@@ -314,7 +363,7 @@ impl ListPane {
             .take(height)
             .map(|&i| {
                 let marks = if filtered {
-                    fuzzy.highlights(&self.query, &self.lines[i])
+                    fuzzy.highlights(&self.text, &self.lines[i])
                 } else {
                     Vec::new()
                 };
@@ -384,7 +433,25 @@ impl ListPane {
         }
         if !right.is_empty() {
             right.push(' ');
-            f.render_widget(Line::from(right).dim().right_aligned(), area);
+        }
+        // Tag hint (D4): as many as fit between the query and the info.
+        let used = 3 + self.query.chars().count() + 2 + right.chars().count();
+        let mut room = usize::from(area.width).saturating_sub(used);
+        let mut hint = String::new();
+        for t in self.tag_hint() {
+            let item = format!("#{t} ");
+            if item.chars().count() > room {
+                break;
+            }
+            room -= item.chars().count();
+            hint.push_str(&item);
+        }
+        if !hint.is_empty() || !right.is_empty() {
+            let line = Line::from(vec![
+                Span::raw(hint).fg(Color::Cyan),
+                Span::raw(right).dim(),
+            ]);
+            f.render_widget(line.right_aligned(), area);
         }
         if editing {
             let x = area.x + 3 + self.query.chars().count() as u16;
@@ -610,6 +677,78 @@ mod tests {
         assert!(render(&p, 20, 4)[1].contains("no match"));
         let e = ListPane::default();
         assert!(render(&e, 20, 4)[1].contains("empty"));
+    }
+
+    #[test]
+    fn tag_terms_filter_items_with_tags() {
+        let mut p = ListPane::default();
+        let tags = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        p.set_tagged_lines(
+            vec![
+                "beta".into(),
+                "alpha".into(),
+                "gamma".into(),
+                "alphabet".into(),
+            ],
+            vec![
+                tags(&["rock"]),
+                tags(&["rock", "live"]),
+                tags(&[]),
+                tags(&["jazz"]),
+            ],
+            None,
+        );
+        p.on_key(ch('/'));
+        let typed = |p: &mut ListPane, q: &str| {
+            p.clear_query();
+            for c in q.chars() {
+                p.on_key(ch(c));
+            }
+            p.shown().to_vec()
+        };
+        assert_eq!(typed(&mut p, "#rock"), [0, 1], "list order");
+        assert_eq!(typed(&mut p, "#rock -#live"), [0]);
+        assert_eq!(typed(&mut p, "-#rock"), [2, 3]);
+        assert_eq!(typed(&mut p, "#rock|jazz alph"), [1, 3]);
+        assert_eq!(typed(&mut p, "#rock alph"), [1]);
+        assert_eq!(typed(&mut p, "#nope"), Vec::<usize>::new());
+        assert_eq!(typed(&mut p, "#rock|"), [0, 1, 2, 3], "incomplete: ignored");
+        // Hint, and marks on the text part only.
+        typed(&mut p, "#ro");
+        assert_eq!(p.tag_hint(), ["rock"]);
+        typed(&mut p, "#rock bet");
+        assert!(p.tag_hint().is_empty());
+        let r = render(&p, 40, 4);
+        assert!(r[1].starts_with("beta"), "{r:?}");
+        // Without item tags, `#` is plain text.
+        let mut q = pane(&["#rock", "x"]);
+        q.on_key(ch('/'));
+        for c in "#rock".chars() {
+            q.on_key(ch(c));
+        }
+        assert_eq!(q.shown(), [0]);
+        assert!(q.tag_hint().is_empty());
+    }
+
+    #[test]
+    fn draws_the_tag_hint_while_it_fits() {
+        let mut p = ListPane::default();
+        p.set_tagged_lines(
+            vec!["a".into(), "b".into()],
+            vec![vec!["rock".into()], vec!["rockabilly".into()]],
+            None,
+        );
+        p.on_key(ch('/'));
+        for c in "#r".chars() {
+            p.on_key(ch(c));
+        }
+        let r = render(&p, 40, 3);
+        assert!(r[0].contains("#rock #rockabilly"), "{r:?}");
+        let r = render(&p, 22, 3);
+        assert!(
+            r[0].contains("#rock ") && !r[0].contains("#rockabilly"),
+            "{r:?}"
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
-//! Library pane (spec 011, S3): every song matching the daemon-side filters (tag
-//! expression, never played, sort), loaded in pages of [`PAGE`], on a [`ListPane`] whose
-//! filter row matches the loaded songs as you type.
+//! Library pane (spec 011, S3): every song matching the daemon-side filters (never
+//! played, sort), loaded in pages of [`PAGE`], on a [`ListPane`] whose filter row matches
+//! the loaded songs as you type: fuzzy text plus tag terms (`#a|b`, `-#a`, spec 014).
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
@@ -9,7 +9,6 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use yamp_proto::{EnqueuePosition, Method, Song, SongId, SongPage, SongSort};
 
-use super::input::{Prompt, PromptKey};
 use super::list_pane::{ListKey, ListPane, highlighted};
 use super::{Action, fit, fmt_ago, fmt_ms, now_secs};
 use crate::app::{App, Pane};
@@ -19,16 +18,8 @@ use crate::mouse::{Hit, Hits, ListId};
 /// Songs per `library.songs` request while loading (the daemon's maximum page).
 pub const PAGE: u32 = 1000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PromptKind {
-    Tags,
-    PlayTags,
-}
-
 #[derive(Debug)]
 pub struct Library {
-    /// Tag expression (daemon-side).
-    pub tags: String,
     pub sort: SongSort,
     /// Show only songs never played (daemon-side).
     pub never_played: bool,
@@ -37,7 +28,6 @@ pub struct Library {
     /// The matching song count, from the last page.
     pub total: u64,
     pub pane: ListPane,
-    pub prompt: Option<Prompt<PromptKind>>,
     /// Load generation; pages of older loads are dropped.
     pub generation: u64,
     pub loading: bool,
@@ -51,13 +41,11 @@ pub struct Library {
 impl Default for Library {
     fn default() -> Self {
         Self {
-            tags: String::new(),
             sort: SongSort::Default,
             never_played: false,
             songs: Vec::new(),
             total: 0,
             pane: ListPane::default(),
-            prompt: None,
             generation: 0,
             loading: false,
             loaded_for: None,
@@ -69,10 +57,9 @@ impl Default for Library {
 impl Library {
     /// The request for the page starting at `offset`.
     pub fn page_method(&self, offset: usize) -> Method {
-        let tags = Some(self.tags.trim().to_string()).filter(|s| !s.is_empty());
         Method::Songs {
             q: None,
-            tags,
+            tags: None,
             sort: self.sort,
             played: self.never_played.then_some(false),
             limit: Some(PAGE),
@@ -124,8 +111,11 @@ impl Library {
     /// Gives the pane the songs' lines, the cursor on song `keep` if still there.
     fn relist(&mut self, keep: Option<SongId>) {
         let keep = keep.and_then(|id| self.songs.iter().position(|s| s.id == id));
-        self.pane
-            .set_lines(self.songs.iter().map(song_line).collect(), keep);
+        self.pane.set_tagged_lines(
+            self.songs.iter().map(song_line).collect(),
+            self.songs.iter().map(|s| s.tags.clone()).collect(),
+            keep,
+        );
     }
 
     /// Loads `songs` as one complete page (tests).
@@ -141,12 +131,7 @@ impl Library {
         self.pane.selected_item().and_then(|i| self.songs.get(i))
     }
 
-    /// The prompt has focus and takes every key.
-    pub fn has_focus(&self) -> bool {
-        self.prompt.is_some()
-    }
-
-    /// A daemon-side filter or the sort changed: load again.
+    /// Never played or the sort changed: load again.
     fn reload(&mut self) -> Action {
         self.loaded_for = None;
         self.reset_cursor = true;
@@ -154,28 +139,6 @@ impl Library {
     }
 
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
-        if let Some(prompt) = &mut self.prompt {
-            return match prompt.on_key(key) {
-                PromptKey::Editing => Action::Redraw,
-                PromptKey::Cancel => {
-                    self.prompt = None;
-                    Action::Redraw
-                }
-                PromptKey::Submit => {
-                    let Prompt { kind, text, .. } = self.prompt.take().expect("checked above");
-                    match kind {
-                        PromptKind::Tags => {
-                            self.tags = text;
-                            self.reload()
-                        }
-                        PromptKind::PlayTags if text.trim().is_empty() => Action::Redraw,
-                        PromptKind::PlayTags => Action::Command(Method::Play {
-                            tags: Some(text.trim().to_string()),
-                        }),
-                    }
-                }
-            };
-        }
         if self.pane.on_filter() {
             return self.pane.on_key_action(key);
         }
@@ -196,20 +159,6 @@ impl Library {
             KeyCode::Char('a') => enqueue(self.song(), EnqueuePosition::End),
             KeyCode::Char('A') => enqueue(self.song(), EnqueuePosition::Next),
             KeyCode::Char('i') => self.song().map_or(Action::Ignored, |s| Action::Open(s.id)),
-            KeyCode::Char('t') => {
-                self.prompt = Some(Prompt::new(PromptKind::Tags, "tags", self.tags.clone()));
-                Action::Redraw
-            }
-            KeyCode::Char('x') if !self.tags.is_empty() || self.never_played => {
-                self.pane.clear_query();
-                self.tags.clear();
-                self.never_played = false;
-                self.reload()
-            }
-            KeyCode::Char('x') if self.pane.is_filtered() => {
-                self.pane.clear_query();
-                Action::Redraw
-            }
             KeyCode::Char('o') => {
                 self.sort = match self.sort {
                     SongSort::Default => SongSort::Recent,
@@ -222,21 +171,12 @@ impl Library {
                 self.never_played = !self.never_played;
                 self.reload()
             }
-            KeyCode::Char('P') => {
-                self.prompt = Some(Prompt::new(
-                    PromptKind::PlayTags,
-                    "play tags",
-                    self.tags.clone(),
-                ));
-                Action::Redraw
-            }
             KeyCode::Char('R') => Action::Command(Method::Rescan {}),
             _ => Action::Ignored,
         }
     }
 
-    /// What the filter row shows on the right: sort, never played, tag expression,
-    /// loading progress.
+    /// What the filter row shows on the right: sort, never played, loading progress.
     fn info(&self) -> String {
         let mut parts = Vec::new();
         match self.sort {
@@ -247,9 +187,6 @@ impl Library {
         if self.never_played {
             parts.push("never played".into());
         }
-        if !self.tags.trim().is_empty() {
-            parts.push(format!("tags: {}", self.tags.trim()));
-        }
         if self.loading {
             parts.push(format!("loading {}/{}…", self.songs.len(), self.total));
         }
@@ -258,11 +195,7 @@ impl Library {
 
     pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
         hits.push(area, Hit::Pane(Pane::Library));
-        let [list, footer] = if self.prompt.is_some() {
-            Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area)
-        } else {
-            [area, Rect::default()]
-        };
+        let list = area;
         let title = format!(" Library ({}) ", self.total);
         let block = super::pane_block(title, focused);
         let inner = block.inner(list);
@@ -313,9 +246,6 @@ impl Library {
                 row(&widths, &cells, style)
             },
         );
-        if let Some(p) = &self.prompt {
-            p.draw(f, footer);
-        }
     }
 }
 
@@ -525,27 +455,32 @@ mod tests {
         assert_eq!(shown_titles(&lib), ["Beta"]);
         lib.on_key(key(KeyCode::Enter));
         assert_eq!(lib.song().map(|s| s.id), Some(2));
-        // `x` clears the text filter (no reload when only the text is set).
-        assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Redraw);
-        assert_eq!(shown_titles(&lib), ["Alpha", "Beta", "Alphabet"]);
+        // Tag terms match the song's tags, not its title.
+        lib.pane.on_key(key(KeyCode::Char('/')));
+        lib.pane.clear_query();
+        type_str(&mut lib, "-#rock alph");
+        assert_eq!(shown_titles(&lib), ["Alpha", "Alphabet"]);
+        lib.pane.clear_query();
+        type_str(&mut lib, "#beta");
+        assert!(shown_titles(&lib).is_empty());
+        // The old tag keys are gone.
+        lib.pane.clear_query();
+        lib.on_key(key(KeyCode::Esc));
+        for c in ['t', 'x', 'P'] {
+            assert_eq!(lib.on_key(key(KeyCode::Char(c))), Action::Ignored, "{c}");
+        }
     }
 
     #[test]
     fn daemon_filters_reload_and_reset_the_cursor() {
         let mut lib = loaded(&["a", "b", "c"]);
         lib.pane.select(2);
-        lib.on_key(key(KeyCode::Char('t')));
-        assert!(lib.has_focus());
-        type_str(&mut lib, " rock|metal ");
-        assert_eq!(lib.on_key(key(KeyCode::Enter)), Action::Fetch);
-        assert!(!lib.has_focus() && lib.loaded_for.is_none());
-        let Method::Songs { tags, .. } = lib.page_method(0) else {
-            unreachable!()
-        };
-        assert_eq!(tags.as_deref(), Some("rock|metal"));
+        assert_eq!(lib.on_key(key(KeyCode::Char('u'))), Action::Fetch);
+        assert!(lib.loaded_for.is_none());
         lib.start_load((0, 1));
         lib.add_page(0, page(vec![song(3, "c"), song(4, "d")], 2));
         assert_eq!(lib.song().map(|s| s.id), Some(3), "back to the top row");
+        lib.never_played = false;
 
         let mut sorts = vec![];
         for _ in 0..3 {
@@ -564,12 +499,7 @@ mod tests {
             unreachable!()
         };
         assert_eq!((sort, played), (SongSort::Recent, Some(false)));
-        assert_eq!(lib.info(), "sort: recent · never played · tags: rock|metal");
-        // `x` clears tags and never-played, not the sort.
-        assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Fetch);
-        assert!(lib.tags.is_empty() && !lib.never_played);
-        assert_eq!(lib.sort, SongSort::Recent);
-        assert_eq!(lib.on_key(key(KeyCode::Char('x'))), Action::Ignored);
+        assert_eq!(lib.info(), "sort: recent · never played");
     }
 
     #[test]
@@ -602,21 +532,8 @@ mod tests {
     }
 
     #[test]
-    fn play_tags_prompt() {
-        let mut lib = Library {
-            tags: "chill".into(),
-            ..Library::default()
-        };
-        lib.on_key(key(KeyCode::Char('P')));
-        assert_eq!(lib.prompt.as_ref().unwrap().text, "chill");
-        type_str(&mut lib, ",live");
-        assert_eq!(
-            lib.on_key(key(KeyCode::Enter)),
-            Action::Command(Method::Play {
-                tags: Some("chill,live".into())
-            })
-        );
-        // Nothing selected: enqueue does nothing.
+    fn nothing_selected_enqueues_nothing() {
+        let mut lib = Library::default();
         assert_eq!(lib.on_key(key(KeyCode::Enter)), Action::Ignored);
     }
 

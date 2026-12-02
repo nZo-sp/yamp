@@ -168,7 +168,7 @@ impl Item {
 /// An open edit of a path row (on the cursor's row).
 #[derive(Debug)]
 enum Edit {
-    Typing(Prompt<()>),
+    Typing(Prompt),
     /// D7: the new `Library folder`, waiting for `y`.
     Confirm(String),
 }
@@ -228,7 +228,7 @@ impl Settings {
             KeyCode::Enter => match (item, daemon.settings()) {
                 (Item::LibraryPath | Item::DownloadsSubdir, Some(_)) => {
                     let text = item.text(daemon);
-                    self.edit = Some(Edit::Typing(Prompt::new((), item.label(), text)));
+                    self.edit = Some(Edit::Typing(Prompt::new(item.label(), text)));
                 }
                 _ => return item.step(tui, daemon, 1, true),
             },
@@ -434,7 +434,7 @@ impl Settings {
 
 impl Settings {
     /// The path prompt over the cursor row's value cell, scrolled so the text cursor shows.
-    fn draw_prompt(&self, f: &mut Frame, inner: Rect, prompt: &Prompt<()>) {
+    fn draw_prompt(&self, f: &mut Frame, inner: Rect, prompt: &Prompt) {
         let y = inner.y + self.cursor as u16;
         if y >= inner.bottom() {
             return;

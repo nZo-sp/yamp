@@ -14,6 +14,12 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `Volume`, `VolumeStep`, `Progress`, `Nav`, `List { list: ListId, first
   }`), `action(hits, layer, status, ev)` → `MouseAction` (pure, tested) and `Clicks`
   (double-click detection: same row of the same list within `DOUBLE_CLICK`, 400 ms).
+- `crates/yamp-tui/src/tag_filter.rs`: the filter row's tag terms (spec 014 D2–D4):
+  `parse(query) -> Parsed { text, terms }` (space tokens outside `"`, `#a|b` / `-#a|b`,
+  quotes stripped, tags trimmed + lowercased, incomplete terms dropped),
+  `Parsed::matches(tags)` (exact; terms AND), `hint(query, known)` (known tags starting
+  with the last `|` alternative of a trailing unquoted `#prefix`, unless it is already a
+  known tag).
 - `crates/yamp-tui/src/fuzzy.rs`: `song_line` (`title — artist · album  #tag …`, the library
   pane's lines) and
   `Fuzzy` (`nucleo-matcher`, smart case and normalization; `filter(query, lines)` →
@@ -68,12 +74,12 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   (`now_playing::draw_mini`: transport symbols as `Hit::Button`s, state icon, `title —
   artist` marquee, progress bar `Hit::Progress` with the time, `vol N%`), then the library
   pane (60 %) and the queue pane side by side, stacked (library on top) under 100
-  columns); `Library` (the library pane, S3: `tags`, `sort`, `never_played`, every
+  columns); `Library` (the library pane, S3: `sort`, `never_played`, every
   matching song (`songs`, loaded in pages of `PAGE` = 1000) on a `ListPane` over their
-  `song_line`s, prompt for `t`/`P`; `on_key` → `Action`; a table with a column header
+  `song_line`s and tags (`set_tagged_lines`); `on_key` → `Action`; a table with a column header
   (Title, Artist, Album, Time, Plays (blank for 0), Last (`fmt_ago`), Tags as `#a #b`),
-  filter marks split per column (`fields`); the filter row shows `sort:`, `never played`,
-  `tags:` and `loading n/total…` on its right);
+  filter marks split per column (`fields`); the filter row shows `sort:`, `never played`
+  and `loading n/total…` on its right);
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
   prompt, lyrics format choice, metadata form, play stats line `plays: N · last: 3h ago`,
   `confirm_reset`; lyrics header `(lrc|plain · yours|lrclib)`);
@@ -94,7 +100,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   (all items in order, no marks or count), `⏎` there → `ListKey::Submit` and the cursor
   leaves the row; placeholder `search, ⏎ to run`);
   filter row as row 0 (`on_filter`), `shown` = item indices matching the query (`Fuzzy`,
-  blank = all in order), `selected_item`, `select(row)` (mouse), `scroll(rows)` (wheel,
+  blank = all in order; with `set_tagged_lines(lines, tags, keep)` the query's tag terms
+  filter first, in list order, and only its text part is fuzzy-ranked and marked; the
+  filter row then shows `tag_hint()` in cyan, as many `#tag`s as fit before the info), `selected_item`, `select(row)` (mouse), `scroll(rows)` (wheel,
   never enters the filter row), `on_key` → `ListKey::{Moved, Ignored}` (ignored keys are
   the owner's item keys, then global), `draw(…, row(item, marks))` (filter row, then the
   rows from the owner's callback, cursor reversed, `Hit::List` over the item rows,
@@ -115,7 +123,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   true (every key goes to it, no row clicks). Rows are `Hit::List(ListId::Settings)` with
   row = `ITEMS` index, so a double-click = `Enter`; no filter row);
   `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, on a tail `ListPane`);
-  `input.rs`: `Prompt<K>`, the one-line text input with a text cursor (`cursor()`, in
+  `input.rs`: `Prompt`, the one-line text input with a text cursor (`cursor()`, in
   chars; `←`/`→`/`Home`/`End`/`C-a`/`C-e` move, `Backspace`/`Del` erase around it, `C-u`
   erases before it, `C-w` the word before it; starts at the end);
   `help.rs`: `KEYMAP` (sections: `Global`, one per pane, one per popup, `Prompts`, `Mouse`)
@@ -161,9 +169,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   (`player.toggle`), ⏸ only when playing (`player.pause`). Volume/seek go through the
   same optimistic `change_volume` / `seek_to` as the keys.
 - Library (S3): while the view is shown and `library.loaded_for` ≠ (library revision,
-  connect count), `sync_views` loads every song matching `t`/`u`/`o`: `library.songs`
+  connect count), `sync_views` loads every song matching `u`/`o`: `library.songs`
   pages of 1000 (`Tag::LibraryPage(generation, offset)`), each reply requesting the next
-  until `total` (or an empty page); stale generations are dropped. `t`/`u`/`o`/`x` clear
+  until `total` (or an empty page); stale generations are dropped. `u`/`o` clear
   `loaded_for` and reload at once (`Action::Fetch`), and the first page then puts the
   cursor on the top row. The old songs stay until the new load's first page; each page
   relists the pane (the cursor stays on its song). The filter row's query is kept across
@@ -289,10 +297,9 @@ quit (see *Quit prompt*).
   prompt.
 
 Library pane (list pane keys, then): `Enter` enqueue now, `a` end, `A` next, `i` song
-detail, `t` tag expression, `u` never played only (`played: false`), `o` sort default →
-recent → most played, `x` clear the filter row, tags and never-played (not the sort; a
-reload only if tags or never-played were set), `P` play tags (replaces the queue), `R`
-rescan.
+detail, `u` never played only (`played: false`), `o` sort default → recent → most played,
+`R` rescan. Tags are filtered on the filter row (`#tag`, see `tag_filter.rs`), on the
+client only: the daemon's tag expressions aren't used by the TUI.
 
 Download (jobs, newest first; list pane keys, then): on a job finished while connected:
 `Enter` enqueue now, `a` end, `A` next, `i` song modal.
