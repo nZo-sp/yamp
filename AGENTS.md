@@ -100,8 +100,8 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: `docs/plans/017-tui-download-settings.md` (spec 011 part 3).
-Plans 001–016 are `done` (archived).
+Active: none. No draft plan; parked ideas are in `docs/intent/`.
+Plans 001–017 are `done` (archived).
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -122,7 +122,7 @@ doc is deleted.
 | `docs/specs/011-tui-panes.md` | TUI redesign: nav pane, focus + panes, list pane with filter row, key bar, toasts, backdrop, Library/Download/Settings sections |
 | `docs/intent/audio-device.md` | Parked: audio device auto-recovery + TUI output picker; agreed points and open questions |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
-| `docs/plans/017-tui-download-settings.md` | Active: Download search pane, Settings view + `tui.toml` (spec 011 part 3) |
+| `docs/plans/archive/017-tui-download-settings.md` | Done: Download search pane (`ListPane` search mode), Settings section + `tui.toml`, search popup and `Ctrl-F` removed (spec 011 part 3); review notes list known limits |
 | `docs/plans/archive/016-tui-panes.md` | Done: list pane + filter row on every list, shared queue pane, Library load-all + mini player, lyrics pane, finder/visualizer/`j`/`k` removed (spec 011 part 2); review notes list known limits |
 | `docs/plans/archive/015-tui-shell.md` | Done: nav pane + `Alt+N`, pane focus + `Tab`, clickable key bar, toasts, quit dialog, popup backdrop (spec 011 part 1); review notes list known limits |
 | `docs/plans/archive/014-play-stats.md` | Done: `plays` history, play counting in the player, `library.songs` `sort`/`played`, `library.reset_plays`, TUI `Plays`/`Last` columns, `o`/`u`, song popup `X`; review notes list known limits |

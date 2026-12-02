@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/011-tui-panes.md
 depends_on: [docs/plans/archive/016-tui-panes.md]
 ---
@@ -25,3 +25,15 @@ Spec 011: S4, S6, and the search popup part of R1.
 - [x] 4. [S] Help overlay, module docs, README; review of spec 011 as a whole.
 
 ## Review notes
+- Task 2: Settings is a plain table (no filter row: one item). In it `←`/`→` change the
+  value, so they don't seek there.
+- Task 3: `Ctrl-F` (the popup's key since plan 016) is removed with the popup; the search
+  is reached with `Alt+3` (Download opens with the search field focused). `ListPane` got a
+  search mode (query never filters, `⏎` submits). `d` on a `✓` hit only shows a toast.
+- Task 4: a click on a filter row the cursor is already on used to type `/`; fixed for
+  every list pane.
+- Review: spec 011 as a whole (plans 015–017) checked decision by decision: N1–N2, F1–F3,
+  L1–L3, K1, T1–T3, P1, S1–S6, R1 all in; the limits deferred by 015/016 to this plan
+  (search popup, `Alt+5`, fixed spectrum rate, Download footer line) are closed. Known
+  limits: the search pane shows 10 hits per search (no paging); Settings has one setting;
+  a broken `tui.toml` is only overwritten when a setting changes.
