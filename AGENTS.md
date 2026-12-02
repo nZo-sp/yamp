@@ -100,7 +100,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-No active plan. Next: `docs/plans/016-tui-panes.md` then `017` (spec 011), both `draft`.
+Active: `docs/plans/016-tui-panes.md` (spec 011 part 2). Next: `017` (`draft`).
 Plans 001–015 are `done` (archived).
 
 ## Docs index: what to read and when
@@ -122,7 +122,7 @@ doc is deleted.
 | `docs/specs/011-tui-panes.md` | TUI redesign: nav pane, focus + panes, list pane with filter row, key bar, toasts, backdrop, Library/Download/Settings sections |
 | `docs/intent/audio-device.md` | Parked: audio device auto-recovery + TUI output picker; agreed points and open questions |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
-| `docs/plans/016-tui-panes.md` | Draft: list pane + filter row, shared queue pane, Library load-all + mini player, lyrics pane (spec 011 part 2) |
+| `docs/plans/016-tui-panes.md` | Active: list pane + filter row, shared queue pane, Library load-all + mini player, lyrics pane (spec 011 part 2) |
 | `docs/plans/017-tui-download-settings.md` | Draft: Download search pane, Settings view + `tui.toml` (spec 011 part 3) |
 | `docs/plans/archive/015-tui-shell.md` | Done: nav pane + `Alt+N`, pane focus + `Tab`, clickable key bar, toasts, quit dialog, popup backdrop (spec 011 part 1); review notes list known limits |
 | `docs/plans/archive/014-play-stats.md` | Done: `plays` history, play counting in the player, `library.songs` `sort`/`played`, `library.reset_plays`, TUI `Plays`/`Last` columns, `o`/`u`, song popup `X`; review notes list known limits |

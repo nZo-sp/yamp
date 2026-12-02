@@ -1,0 +1,532 @@
+//! The list pane (spec 011, L1/L2): a filter row as row 0, then the items, with a cursor,
+//! scrolling and mouse rows. The owner keeps the items and gives one display line per item
+//! ([`ListPane::set_lines`]); the filter matches those lines with [`Fuzzy`] as you type.
+
+use std::cell::{Cell, RefCell};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::Frame;
+use ratatui::layout::{Position, Rect};
+use ratatui::style::{Color, Style, Stylize};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+
+use super::Action;
+use crate::fuzzy::Fuzzy;
+use crate::mouse::{Hit, Hits, ListId};
+
+#[derive(Debug, Default)]
+pub struct ListPane {
+    /// One display line per item (the owner's order).
+    lines: Vec<String>,
+    query: String,
+    /// Indices into `lines` matching the query: all in order when blank, else best first.
+    shown: Vec<usize>,
+    /// Cursor into `shown` (meaningless while `on_filter`).
+    selected: usize,
+    /// The cursor is on the filter row.
+    on_filter: bool,
+    /// Tail mode (logs): a cursor on the last item stays on the last item as items arrive.
+    tail: bool,
+    /// The first shown item on screen, kept across frames so the list scrolls smoothly.
+    offset: Cell<usize>,
+    /// Item rows at the last draw (paging).
+    height: Cell<usize>,
+    fuzzy: RefCell<Fuzzy>,
+}
+
+/// What a key did to the pane (the owner turns it into an [`Action`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListKey {
+    /// Cursor or query changed (redraw).
+    Moved,
+    /// Not a list key: the owner's item keys, then the global map.
+    Ignored,
+}
+
+impl ListPane {
+    /// A pane that follows its last item (see `tail`).
+    pub fn tail() -> Self {
+        Self {
+            tail: true,
+            ..Self::default()
+        }
+    }
+
+    /// Replaces the lines. The cursor goes to item `keep` (an index into the new lines) if
+    /// it is shown, else stays on its row (clamped); in tail mode a cursor that was on the
+    /// last item stays on the last item.
+    pub fn set_lines(&mut self, lines: Vec<String>, keep: Option<usize>) {
+        let at_end = self.tail && self.selected + 1 >= self.shown.len();
+        self.lines = lines;
+        self.refilter(keep);
+        if at_end {
+            self.selected = self.shown.len().saturating_sub(1);
+        }
+    }
+
+    fn refilter(&mut self, keep: Option<usize>) {
+        self.shown = self.fuzzy.get_mut().filter(&self.query, &self.lines);
+        self.selected = keep
+            .and_then(|k| self.shown.iter().position(|&i| i == k))
+            .unwrap_or(self.selected)
+            .min(self.shown.len().saturating_sub(1));
+    }
+
+    #[allow(dead_code)] // the queue and library panes use it
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// A non-blank query hides or reorders items.
+    pub fn is_filtered(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
+
+    /// The cursor is on the filter row (it then takes every printable key).
+    pub fn on_filter(&self) -> bool {
+        self.on_filter
+    }
+
+    /// The item under the cursor (an index into the lines); `None` on the filter row or
+    /// when nothing is shown.
+    pub fn selected_item(&self) -> Option<usize> {
+        if self.on_filter {
+            None
+        } else {
+            self.shown.get(self.selected).copied()
+        }
+    }
+
+    /// The shown items, in display order.
+    #[allow(dead_code)] // the queue and library panes use it
+    pub fn shown(&self) -> &[usize] {
+        &self.shown
+    }
+
+    /// Whether the cursor is on the last shown item (or nothing is shown).
+    pub fn at_end(&self) -> bool {
+        !self.on_filter && self.selected + 1 >= self.shown.len()
+    }
+
+    /// Moves the cursor to shown row `row` (mouse); false if there is no such row.
+    pub fn select(&mut self, row: usize) -> bool {
+        let ok = row < self.shown.len();
+        if ok {
+            self.selected = row;
+            self.on_filter = false;
+        }
+        ok
+    }
+
+    /// Moves the cursor to item `item` if it is shown; false otherwise.
+    #[allow(dead_code)] // the queue and library panes use it
+    pub fn select_item(&mut self, item: usize) -> bool {
+        match self.shown.iter().position(|&i| i == item) {
+            Some(row) => self.select(row),
+            None => false,
+        }
+    }
+
+    /// Wheel: moves the cursor by `rows` (negative = up), clamped to the items; it never
+    /// enters the filter row.
+    pub fn scroll(&mut self, rows: i16) {
+        if self.shown.is_empty() {
+            return;
+        }
+        let last = self.shown.len() - 1;
+        let from = if self.on_filter { 0 } else { self.selected };
+        self.selected = from.saturating_add_signed(isize::from(rows)).min(last);
+        self.on_filter = false;
+    }
+
+    fn edit_query(&mut self, f: impl FnOnce(&mut String)) {
+        let before = self.query.clone();
+        f(&mut self.query);
+        if self.query != before {
+            self.selected = 0;
+            self.refilter(None);
+        }
+    }
+
+    fn enter_items(&mut self) {
+        self.on_filter = false;
+        self.selected = 0;
+    }
+
+    /// The pane's own keys (L2, F3): on the filter row every printable key edits the query
+    /// (`Backspace`, `C-u`, `C-w` too), `↓`/`⏎` go to the first item, `Esc` clears the query
+    /// or goes to the first item; on the items `↑↓`, `g`/`G`, `Home`/`End`, `PgUp`/`PgDn`
+    /// move, `↑` on the first item or `/` goes to the filter row.
+    pub fn on_key(&mut self, key: KeyEvent) -> ListKey {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if self.on_filter {
+            match key.code {
+                KeyCode::Char(c) if !ctrl && !alt => self.edit_query(|q| q.push(c)),
+                KeyCode::Char('u') if ctrl => self.edit_query(String::clear),
+                KeyCode::Char('w') if ctrl => self.edit_query(|q| {
+                    let keep = q.trim_end().rfind(' ').map_or(0, |i| i + 1);
+                    q.truncate(keep);
+                }),
+                KeyCode::Backspace => self.edit_query(|q| {
+                    q.pop();
+                }),
+                KeyCode::Esc if !self.query.is_empty() => self.edit_query(String::clear),
+                KeyCode::Down | KeyCode::Enter | KeyCode::Esc => {
+                    if !self.shown.is_empty() {
+                        self.enter_items();
+                    }
+                }
+                KeyCode::Up => {}
+                _ => return ListKey::Ignored,
+            }
+            return ListKey::Moved;
+        }
+        if ctrl || alt {
+            return ListKey::Ignored;
+        }
+        let last = self.shown.len().saturating_sub(1);
+        let page = self.height.get().max(1);
+        match key.code {
+            KeyCode::Up if self.selected == 0 => self.on_filter = true,
+            KeyCode::Up => self.selected -= 1,
+            KeyCode::Down => self.selected = (self.selected + 1).min(last),
+            KeyCode::Char('g') | KeyCode::Home => self.selected = 0,
+            KeyCode::Char('G') | KeyCode::End => self.selected = last,
+            KeyCode::PageUp => self.selected = self.selected.saturating_sub(page),
+            KeyCode::PageDown => self.selected = (self.selected + page).min(last),
+            KeyCode::Char('/') => self.on_filter = true,
+            _ => return ListKey::Ignored,
+        }
+        ListKey::Moved
+    }
+
+    /// [`Self::on_key`] as an [`Action`], for owners with no item keys of their own.
+    pub fn on_key_action(&mut self, key: KeyEvent) -> Action {
+        match self.on_key(key) {
+            ListKey::Moved => Action::Redraw,
+            ListKey::Ignored => Action::Ignored,
+        }
+    }
+
+    /// Draws the filter row on the first row of `area` and the shown items below it, each
+    /// made by `row(item, marks)` (`marks` = matched `char` indices of its line; empty when
+    /// not filtered). `empty` is shown when there are no items at all. The cursor row is
+    /// reversed; the item rows are `list`'s mouse rows; a click on the filter row presses
+    /// `/`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &self,
+        f: &mut Frame,
+        area: Rect,
+        hits: &Hits,
+        list: ListId,
+        focused: bool,
+        empty: &str,
+        mut row: impl FnMut(usize, &[usize]) -> Line<'static>,
+    ) {
+        if area.is_empty() {
+            return;
+        }
+        let filter = Rect { height: 1, ..area };
+        let items = Rect {
+            y: area.y + 1,
+            height: area.height - 1,
+            ..area
+        };
+        self.draw_filter(f, filter, focused);
+        hits.push(
+            filter,
+            Hit::Key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)),
+        );
+        let height = usize::from(items.height);
+        self.height.set(height);
+        if self.shown.is_empty() {
+            let msg = if self.lines.is_empty() {
+                empty
+            } else {
+                "no match"
+            };
+            f.render_widget(Paragraph::new(format!(" {msg}")).dim(), items);
+            return;
+        }
+        let offset = self.window(height);
+        let filtered = self.is_filtered();
+        let mut fuzzy = self.fuzzy.borrow_mut();
+        let lines: Vec<Line> = self.shown[offset..]
+            .iter()
+            .take(height)
+            .map(|&i| {
+                let marks = if filtered {
+                    fuzzy.highlights(&self.query, &self.lines[i])
+                } else {
+                    Vec::new()
+                };
+                row(i, &marks)
+            })
+            .collect();
+        f.render_widget(Paragraph::new(lines), items);
+        if !self.on_filter && self.selected >= offset && self.selected < offset + height {
+            let cursor = Rect {
+                y: items.y + (self.selected - offset) as u16,
+                height: 1,
+                ..items
+            };
+            f.buffer_mut().set_style(cursor, Style::new().reversed());
+        }
+        hits.push(
+            items,
+            Hit::List {
+                list,
+                first: offset,
+            },
+        );
+    }
+
+    /// The first shown item on screen for `height` rows: the cursor stays in view, moving
+    /// the window as little as possible.
+    fn window(&self, height: usize) -> usize {
+        let height = height.max(1);
+        let mut offset = self.offset.get();
+        if !self.on_filter {
+            offset = offset.min(self.selected);
+            if self.selected >= offset + height {
+                offset = self.selected + 1 - height;
+            }
+        }
+        offset = offset.min(self.shown.len().saturating_sub(height));
+        self.offset.set(offset);
+        offset
+    }
+
+    fn draw_filter(&self, f: &mut Frame, area: Rect, focused: bool) {
+        let editing = self.on_filter && focused;
+        let prompt = Span::raw(" / ").fg(Color::Cyan).bold();
+        let line = if self.query.is_empty() && !editing {
+            Line::from(vec![prompt, Span::raw("filter").dim()])
+        } else {
+            Line::from(vec![
+                prompt,
+                Span::raw(self.query.as_str()).fg(Color::Yellow),
+            ])
+        };
+        if self.on_filter {
+            f.buffer_mut().set_style(area, Style::new().reversed());
+        }
+        f.render_widget(line, area);
+        if self.is_filtered() {
+            let count = format!("{}/{} ", self.shown.len(), self.lines.len());
+            f.render_widget(Line::from(count).dim().right_aligned(), area);
+        }
+        if editing {
+            let x = area.x + 3 + self.query.chars().count() as u16;
+            f.set_cursor_position(Position::new(x.min(area.right().saturating_sub(1)), area.y));
+        }
+    }
+}
+
+/// `text` as spans in `base`, the chars at `marks` (sorted `char` indices) yellow bold on
+/// top of it.
+pub fn highlighted(text: &str, marks: &[usize], base: Style) -> Vec<Span<'static>> {
+    let mark = base.fg(Color::Yellow).bold();
+    let mut spans = Vec::new();
+    let mut run = String::new();
+    let mut run_marked = false;
+    let mut next = marks.iter().peekable();
+    for (i, c) in text.chars().enumerate() {
+        let marked = next.next_if_eq(&&i).is_some();
+        if marked != run_marked && !run.is_empty() {
+            let style = if run_marked { mark } else { base };
+            spans.push(Span::styled(std::mem::take(&mut run), style));
+        }
+        run_marked = marked;
+        run.push(c);
+    }
+    if !run.is_empty() {
+        spans.push(Span::styled(run, if run_marked { mark } else { base }));
+    }
+    spans
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn key(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
+
+    fn ch(c: char) -> KeyEvent {
+        key(KeyCode::Char(c))
+    }
+
+    fn pane(lines: &[&str]) -> ListPane {
+        let mut p = ListPane::default();
+        p.set_lines(lines.iter().map(|s| s.to_string()).collect(), None);
+        p
+    }
+
+    fn render(p: &ListPane, w: u16, h: u16) -> Vec<String> {
+        let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+        let hits = Hits::default();
+        t.draw(|f| {
+            p.draw(f, f.area(), &hits, ListId::Logs, true, "empty", |i, _| {
+                Line::raw(p.lines[i].clone())
+            })
+        })
+        .unwrap();
+        let buf = t.backend().buffer();
+        (0..h)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn filter_row_is_reached_with_up_or_slash_and_left_with_down_enter_esc() {
+        let mut p = pane(&["alpha", "beta", "gamma"]);
+        assert_eq!(p.selected_item(), Some(0));
+        p.on_key(key(KeyCode::Down));
+        assert_eq!(p.on_key(ch('/')), ListKey::Moved);
+        assert!(p.on_filter() && p.selected_item().is_none());
+        p.on_key(key(KeyCode::Down));
+        assert_eq!(p.selected_item(), Some(0), "↓ goes to the first item");
+        p.on_key(key(KeyCode::Up));
+        assert!(p.on_filter(), "↑ from the first item");
+        p.on_key(key(KeyCode::Up));
+        assert!(p.on_filter(), "↑ on the filter row stays");
+        p.on_key(key(KeyCode::Enter));
+        assert_eq!(p.selected_item(), Some(0));
+        p.on_key(key(KeyCode::Up));
+        p.on_key(key(KeyCode::Esc));
+        assert_eq!(p.selected_item(), Some(0), "Esc with an empty query");
+        // On the items, Esc and item keys are the owner's.
+        assert_eq!(p.on_key(key(KeyCode::Esc)), ListKey::Ignored);
+        assert_eq!(p.on_key(ch('d')), ListKey::Ignored);
+        assert_eq!(p.on_key(ch('j')), ListKey::Ignored, "no j/k (F3)");
+    }
+
+    #[test]
+    fn typing_filters_instantly_and_takes_every_printable_key() {
+        let mut p = pane(&["alpha", "beta", "gamma", "delta"]);
+        p.on_key(key(KeyCode::Up));
+        for c in "ta".chars() {
+            assert_eq!(p.on_key(ch(c)), ListKey::Moved);
+        }
+        assert_eq!(p.query(), "ta");
+        assert!(p.is_filtered());
+        let shown: Vec<_> = p.shown().to_vec();
+        assert!(shown.contains(&1) && shown.contains(&3) && !shown.contains(&0));
+        // space, n, q are text here; Tab and Alt keys are not.
+        p.on_key(ch(' '));
+        assert_eq!(p.query(), "ta ");
+        assert_eq!(p.on_key(key(KeyCode::Tab)), ListKey::Ignored);
+        assert_eq!(
+            p.on_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT)),
+            ListKey::Ignored
+        );
+        p.on_key(key(KeyCode::Backspace));
+        assert_eq!(p.query(), "ta");
+        // Esc clears a query, staying on the row; a second Esc goes to the items.
+        p.on_key(key(KeyCode::Esc));
+        assert!(p.on_filter() && !p.is_filtered());
+        assert_eq!(p.shown(), [0, 1, 2, 3], "blank = all in order");
+        p.on_key(key(KeyCode::Esc));
+        assert_eq!(p.selected_item(), Some(0));
+        // C-u / C-w.
+        p.on_key(ch('/'));
+        for c in "be ta".chars() {
+            p.on_key(ch(c));
+        }
+        p.on_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+        assert_eq!(p.query(), "be ");
+        p.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        assert_eq!(p.query(), "");
+        // No match: ↓ stays on the filter row.
+        p.on_key(ch('z'));
+        p.on_key(key(KeyCode::Down));
+        assert!(p.on_filter() && p.shown().is_empty());
+    }
+
+    #[test]
+    fn moves_pages_and_clamps() {
+        let lines: Vec<String> = (0..50).map(|i| format!("item {i}")).collect();
+        let mut p = ListPane::default();
+        p.set_lines(lines, None);
+        render(&p, 20, 11); // 10 item rows
+        p.on_key(key(KeyCode::PageDown));
+        assert_eq!(p.selected_item(), Some(10));
+        p.on_key(ch('G'));
+        assert_eq!(p.selected_item(), Some(49));
+        p.on_key(key(KeyCode::Down));
+        assert_eq!(p.selected_item(), Some(49));
+        p.on_key(key(KeyCode::PageUp));
+        assert_eq!(p.selected_item(), Some(39));
+        p.on_key(ch('g'));
+        assert_eq!(p.selected_item(), Some(0));
+        p.scroll(-3);
+        assert_eq!(
+            p.selected_item(),
+            Some(0),
+            "the wheel never enters the filter"
+        );
+        p.scroll(3);
+        assert_eq!(p.selected_item(), Some(3));
+        assert!(p.select(7) && !p.select(50));
+        assert_eq!(p.selected_item(), Some(7));
+        assert!(p.select_item(9));
+        assert_eq!(p.selected_item(), Some(9));
+    }
+
+    #[test]
+    fn set_lines_keeps_the_item_or_the_row_and_tail_follows() {
+        let mut p = pane(&["a", "b", "c"]);
+        p.select(1);
+        p.set_lines(
+            vec!["x".into(), "a".into(), "b".into(), "c".into()],
+            Some(2),
+        );
+        assert_eq!(p.selected_item(), Some(2));
+        p.set_lines(vec!["x".into()], None);
+        assert_eq!(p.selected_item(), Some(0), "clamped");
+
+        let mut t = ListPane::tail();
+        t.set_lines(vec!["a".into()], None);
+        t.set_lines(vec!["a".into(), "b".into()], None);
+        assert_eq!(t.selected_item(), Some(1), "follows the tail");
+        t.on_key(key(KeyCode::Up));
+        t.set_lines(vec!["a".into(), "b".into(), "c".into()], Some(0));
+        assert_eq!(t.selected_item(), Some(0), "not at the end: stays");
+        assert!(!t.at_end());
+    }
+
+    #[test]
+    fn draws_filter_row_count_and_highlights_the_cursor() {
+        let mut p = pane(&["alpha", "beta", "gamma"]);
+        let r = render(&p, 20, 4);
+        assert!(r[0].starts_with(" / filter"), "{r:?}");
+        assert!(r[1].starts_with("alpha"));
+        p.on_key(key(KeyCode::Up));
+        p.on_key(ch('b'));
+        let r = render(&p, 20, 4);
+        assert!(
+            r[0].starts_with(" / b") && r[0].trim_end().ends_with("1/3"),
+            "{r:?}"
+        );
+        assert!(r[1].starts_with("beta"));
+        p.on_key(ch('z'));
+        assert!(render(&p, 20, 4)[1].contains("no match"));
+        let e = ListPane::default();
+        assert!(render(&e, 20, 4)[1].contains("empty"));
+    }
+
+    #[test]
+    fn highlights_spans() {
+        let s = highlighted("abc", &[1], Style::new());
+        let texts: Vec<_> = s.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(texts, ["a", "b", "c"]);
+        assert_eq!(s[1].style.fg, Some(Color::Yellow));
+    }
+}

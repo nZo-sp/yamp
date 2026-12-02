@@ -107,8 +107,9 @@ the small equalizer shows the live spectrum of what plays, `v` swaps lyrics and 
 a big visualizer and `r` changes its rate, 10/20/30 fps), **Library** (`f` text filter, `t` tag filter,
 `u` never played only, `o` sort by recently / most played, enqueue; `Plays` and `Last` columns),
 **Download** (jobs with live progress), **Logs** (what happened in this session, UTC
-times). Three popups open over any section, dimming everything behind them:
-- **Search** (`/`): one query, searched in the library and with the download provider
+times). A list pane has a filter row on top (`/`, or `↑` from the first item): typing there
+filters the list instantly (fzf-like), `↓`/`Enter` go back to the items, `Esc` clears it. Three popups open over any section, dimming everything behind them:
+- **Search** (`Ctrl-F`): one query, searched in the library and with the download provider
   (10 hits each; `o` changes provider). `Enter` plays a hit (a remote one is downloaded
   first, then played), `a`/`A` add it at the end / next, `d` only downloads, `i` shows the
   song. A remote hit marked `✓` is already in the library.
@@ -125,7 +126,7 @@ times). Three popups open over any section, dimming everything behind them:
 The key bar at the bottom shows the main keys of the focused pane or popup (click one to
 press it); `?` shows the full keymap. Messages pop up as toasts in the bottom-right corner
 (info for 3 s, errors for 5 s). The most used keys work everywhere: `space`
-play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `/` search, `Ctrl-P` find.
+play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `Ctrl-F` search, `Ctrl-P` find.
 
 The mouse works on the Now playing controls: click the transport keys, a volume segment or
 `−`/`+` (the wheel over the volume bar changes it too), the progress bar to seek, the

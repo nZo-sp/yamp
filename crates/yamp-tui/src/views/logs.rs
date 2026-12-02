@@ -1,18 +1,17 @@
 //! Logs tab: the TUI's own activity history (in memory, last `CAP` entries), newest at
 //! the bottom. Follows the tail unless scrolled up.
 
-use std::cell::Cell;
 use std::collections::VecDeque;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Stylize};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::style::{Color, Style};
+use ratatui::text::Line;
 
 use super::Action;
+use super::list_pane::{ListPane, highlighted};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
@@ -28,13 +27,24 @@ pub struct Entry {
     pub text: String,
 }
 
-#[derive(Debug, Default)]
+/// Width of `HH:MM:SS  ` at the start of each line.
+const TIME: usize = 10;
+
+#[derive(Debug)]
 pub struct Logs {
     entries: VecDeque<Entry>,
-    /// Index of the bottom visible entry while scrolled; `None` = follow the tail.
-    bottom: Option<usize>,
-    /// Entry rows at the last draw (scrolling needs it to stop at the top).
-    height: Cell<usize>,
+    /// The list (S5): one line per entry, `HH:MM:SS  text`; follows the tail while its
+    /// cursor is on the last entry.
+    pub pane: ListPane,
+}
+
+impl Default for Logs {
+    fn default() -> Self {
+        Self {
+            entries: VecDeque::new(),
+            pane: ListPane::tail(),
+        }
+    }
 }
 
 /// UTC `HH:MM:SS` of `secs` since the epoch.
@@ -52,14 +62,19 @@ impl Logs {
     }
 
     fn push_at(&mut self, time: String, level: Level, text: String) {
+        let mut keep = self.pane.selected_item();
         if self.entries.len() == CAP {
             self.entries.pop_front();
-            // Keep the same entry at the bottom while scrolled.
-            if let Some(b) = &mut self.bottom {
-                *b = b.saturating_sub(1);
-            }
+            // Keep the cursor on the same entry.
+            keep = keep.and_then(|i| i.checked_sub(1));
         }
         self.entries.push_back(Entry { time, level, text });
+        let lines = self
+            .entries
+            .iter()
+            .map(|e| format!("{}  {}", e.time, e.text))
+            .collect();
+        self.pane.set_lines(lines, keep);
     }
 
     #[cfg(test)]
@@ -67,103 +82,62 @@ impl Logs {
         self.entries.iter().map(|e| e.text.as_str()).collect()
     }
 
-    /// The bottom visible entry: the scroll position, but never above the first full
-    /// screen.
-    fn effective_bottom(&self) -> Option<usize> {
-        let last = self.entries.len().checked_sub(1)?;
-        let min = self.height.get().max(1).min(self.entries.len()) - 1;
-        Some(self.bottom.unwrap_or(last).clamp(min, last))
-    }
-
-    fn scroll_to(&mut self, bottom: usize) {
-        let last = self.entries.len().saturating_sub(1);
-        let min = self
-            .height
-            .get()
-            .max(1)
-            .min(self.entries.len())
-            .saturating_sub(1);
-        let b = bottom.clamp(min, last);
-        self.bottom = (b < last).then_some(b);
-    }
-
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
-        let Some(cur) = self.effective_bottom() else {
-            return match key.code {
-                KeyCode::Up | KeyCode::Down | KeyCode::Char('j' | 'k' | 'g' | 'G') => {
-                    Action::Redraw
-                }
-                _ => Action::Ignored,
-            };
-        };
-        match key.code {
-            KeyCode::Up | KeyCode::Char('k') => self.scroll_to(cur.saturating_sub(1)),
-            KeyCode::Down | KeyCode::Char('j') => self.scroll_to(cur + 1),
-            KeyCode::Char('g') => self.scroll_to(0),
-            KeyCode::Char('G') => self.bottom = None,
-            _ => return Action::Ignored,
-        }
-        Action::Redraw
+        self.pane.on_key_action(key)
     }
 
     pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
         hits.push(area, Hit::Pane(Pane::Logs));
-        let title = if self.bottom.is_some() {
-            " Log (UTC) · scrolled, G follows "
-        } else {
+        let title = if self.pane.at_end() {
             " Log (UTC) "
+        } else {
+            " Log (UTC) · scrolled, G follows "
         };
         let block = super::pane_block(title, focused);
         let inner = block.inner(area);
         f.render_widget(block, area);
-        let rows = inner.height as usize;
-        self.height.set(rows);
-        let Some(bottom) = self.effective_bottom() else {
-            f.render_widget(Paragraph::new("nothing logged yet").dim(), inner);
-            return;
-        };
-        let top = (bottom + 1).saturating_sub(rows);
-        hits.push(
+        self.pane.draw(
+            f,
             inner,
-            Hit::List {
-                list: ListId::Logs,
-                first: top,
-            },
-        );
-        let lines: Vec<Line> = self
-            .entries
-            .range(top..=bottom)
-            .map(|e| {
+            hits,
+            ListId::Logs,
+            focused,
+            "nothing logged yet",
+            |i, marks| {
+                let e = &self.entries[i];
                 let style = match e.level {
                     Level::Info => Style::new(),
                     Level::Error => Style::new().fg(Color::Red),
                 };
-                Line::from(vec![
-                    Span::raw(format!("{}  ", e.time)).dim(),
-                    Span::styled(e.text.clone(), style),
-                ])
-            })
-            .collect();
-        f.render_widget(Paragraph::new(lines), inner);
+                let (time, text): (Vec<usize>, Vec<usize>) = marks.iter().partition(|&&m| m < TIME);
+                let text: Vec<usize> = text.into_iter().map(|m| m - TIME).collect();
+                let mut spans = highlighted(&format!("{}  ", e.time), &time, Style::new().dim());
+                spans.extend(highlighted(&e.text, &text, style));
+                Line::from(spans)
+            },
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
+    use crossterm::event::{KeyCode, KeyModifiers};
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
     }
 
-    fn logs(n: usize, height: usize) -> Logs {
+    fn logs(n: usize) -> Logs {
         let mut l = Logs::default();
         for i in 0..n {
             l.push_at("00:00:00".into(), Level::Info, format!("e{i}"));
         }
-        l.height.set(height);
         l
+    }
+
+    fn selected(l: &Logs) -> &str {
+        &l.entries[l.pane.selected_item().unwrap()].text
     }
 
     #[test]
@@ -174,44 +148,46 @@ mod tests {
 
     #[test]
     fn keeps_the_last_cap_entries() {
-        let l = logs(CAP + 3, 10);
+        let l = logs(CAP + 3);
         assert_eq!(l.entries.len(), CAP);
         assert_eq!(l.entries.front().unwrap().text, "e3");
         assert_eq!(l.entries.back().unwrap().text, format!("e{}", CAP + 2));
     }
 
     #[test]
-    fn follows_the_tail_unless_scrolled_up() {
-        let mut l = logs(20, 5);
-        assert_eq!(l.effective_bottom(), Some(19));
+    fn follows_the_tail_unless_moved_up() {
+        let mut l = logs(20);
+        assert_eq!(selected(&l), "e19");
         l.on_key(key(KeyCode::Up));
-        assert_eq!(l.bottom, Some(18));
+        assert_eq!(selected(&l), "e18");
         // New entries don't move a scrolled view.
         l.push_at("t".into(), Level::Info, "new".into());
-        assert_eq!(l.effective_bottom(), Some(18));
-        // `g` stops at the first full screen; `↑` can't go above it.
-        l.on_key(key(KeyCode::Char('g')));
-        assert_eq!(l.effective_bottom(), Some(4));
-        l.on_key(key(KeyCode::Char('k')));
-        assert_eq!(l.effective_bottom(), Some(4));
-        // Scrolling back down to the last entry follows again.
+        assert_eq!(selected(&l), "e18");
+        // Back on the last entry, it follows again.
         l.on_key(key(KeyCode::Char('G')));
-        assert_eq!(l.bottom, None);
-        l.on_key(key(KeyCode::Up));
+        l.push_at("t".into(), Level::Info, "newer".into());
+        assert_eq!(selected(&l), "newer");
+    }
+
+    #[test]
+    fn filters_log_lines() {
+        let mut l = logs(5);
+        l.push_at("12:00:00".into(), Level::Error, "boom".into());
+        l.on_key(key(KeyCode::Char('/')));
+        for c in "boom".chars() {
+            l.on_key(key(KeyCode::Char(c)));
+        }
+        assert_eq!(l.pane.shown(), [5]);
         l.on_key(key(KeyCode::Down));
-        assert_eq!(l.bottom, None);
-        // Everything fits: nothing to scroll.
-        let mut l = logs(3, 5);
-        l.on_key(key(KeyCode::Up));
-        assert_eq!(l.bottom, None);
+        assert_eq!(selected(&l), "boom");
     }
 
     #[test]
     fn dropping_old_entries_keeps_a_scrolled_view_in_place() {
-        let mut l = logs(CAP, 5);
+        let mut l = logs(CAP);
         l.on_key(key(KeyCode::Up));
-        let shown = l.entries[l.effective_bottom().unwrap()].text.clone();
+        let shown = selected(&l).to_string();
         l.push_at("t".into(), Level::Info, "new".into());
-        assert_eq!(l.entries[l.effective_bottom().unwrap()].text, shown);
+        assert_eq!(selected(&l), shown);
     }
 }

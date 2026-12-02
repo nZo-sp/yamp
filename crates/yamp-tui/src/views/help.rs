@@ -24,7 +24,7 @@ pub const KEYMAP: &[Section] = &[
             ("←  →", "seek ±5 s", None),
             ("L", "toggle loop", None),
             ("s", "stop", None),
-            ("/", "search the library and the provider", None),
+            ("C-f", "search the library and the provider", None),
             ("C-p", "find a song (fuzzy, as you type)", None),
             ("Tab  S-Tab", "next / previous pane", None),
             (
@@ -153,8 +153,22 @@ pub const KEYMAP: &[Section] = &[
     (
         "Logs",
         &[
-            ("↑ ↓  j k", "scroll", Some("scroll")),
+            ("↑↓  PgUp PgDn", "move", None),
             ("g G", "top / bottom (follow)", Some("top/follow")),
+            ("/", "filter the log lines", Some("filter")),
+        ],
+    ),
+    (
+        "Filter",
+        &[
+            ("type", "filter as you type (fzf syntax: ^ $ ' !)", None),
+            ("↓ ⏎", "go to the items", Some("items")),
+            (
+                "Esc",
+                "clear the query, then go to the items",
+                Some("clear"),
+            ),
+            ("C-u  C-w", "clear / delete word", None),
         ],
     ),
     (
@@ -252,6 +266,7 @@ const LEFT: &[&str] = &[
     "Queue",
     "Search",
     "Logs",
+    "Filter",
     "Prompts",
 ];
 
@@ -334,7 +349,7 @@ mod tests {
     #[test]
     fn every_pane_has_hints_that_fit() {
         use crate::app::Pane;
-        let modals = ["Song", "Song form", "Search", "Finder", "Prompts"];
+        let modals = ["Song", "Song form", "Search", "Finder", "Prompts", "Filter"];
         let panes = [
             Pane::Queue,
             Pane::Lyrics,

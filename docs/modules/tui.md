@@ -72,7 +72,16 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   cursor; `on_key` → `Action`, draws only the visible rows with highlights);
   `search.rs`: `Search` (the search modal: query field, provider choice, library and
   remote hits, in-library markers; `on_key` → `Action`);
-  `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, scroll state);
+  `list_pane.rs`: `ListPane` (spec 011 L1/L2), the list component: the owner gives one
+  display line per item (`set_lines(lines, keep)`: cursor to item `keep`, else same row,
+  clamped; `ListPane::tail()` keeps a cursor on the last item there as items arrive);
+  filter row as row 0 (`on_filter`), `shown` = item indices matching the query (`Fuzzy`,
+  blank = all in order), `selected_item`, `select(row)` (mouse), `scroll(rows)` (wheel,
+  never enters the filter row), `on_key` → `ListKey::{Moved, Ignored}` (ignored keys are
+  the owner's item keys, then global), `draw(…, row(item, marks))` (filter row, then the
+  rows from the owner's callback, cursor reversed, `Hit::List` over the item rows,
+  `Hit::Key('/')` over the filter row); `highlighted(text, marks, base)` spans;
+  `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, on a tail `ListPane`);
   `input.rs`: `Prompt<K>`, the one-line text input;
   `help.rs`: `KEYMAP` (sections: `Global`, one per pane, one per popup, `Prompts`, `Mouse`)
   and the `?` overlay (two columns when they fit, else one).
@@ -168,14 +177,25 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   text is ignored, blank text deletes the lyrics, otherwise the footer asks plain/lrc
   (preselected: lrc if a line starts with a `[mm:ss` time tag).
 
+## List pane
+Keys (L2, F3): on the filter row every printable key without Ctrl/Alt edits the query
+(so `space`, `n`, `q` don't reach the global map), `Backspace`/`C-u`/`C-w` too; `↓`/`⏎` go
+to the first item (nothing when no item matches), `Esc` clears a non-empty query, else goes
+to the first item; other keys (`Tab`, `Alt+N`, arrows `←`/`→`) fall through. On the items:
+`↑`/`↓`, `g`/`G`/`Home`/`End`, `PgUp`/`PgDn` (the height of the last draw); `↑` on the
+first item or `/` go to the filter row. Editing the query puts the cursor on the best
+match. The filter row shows ` / filter` (dim) or the query, and `shown/total` while
+filtered; the cursor row is reversed. `App::filter_row_focused` makes the key bar show the
+`Filter` section. Users: Logs.
+
 ## Logs
 `App.logs` records, in memory only: every notice (`notify` logs it), connect and the first
 disconnect of a retry series, queue edits / rescans / download requests sent by this TUI
 (`App::describe` on each command), and the events download queued (a `download_progress`
-for a job not yet in `Store`), download finished and `library_changed`. The view follows
-the tail; `↑`/`k`/`g` scroll (stopping at the first full screen, which needs the height
-of the last draw, kept in a `Cell`), and scrolling back to the last entry follows again.
-While scrolled, dropping the oldest entry keeps the view on the same entries.
+for a job not yet in `Store`), download finished and `library_changed`. The pane's lines are `HH:MM:SS  text` (the filter
+matches the time too). Its cursor starts on the last entry and follows the tail while it
+is there (title ` Log (UTC) `); moved up, it stays on its entry (title `· scrolled, G
+follows`), also when the oldest entry is dropped.
 
 ## Metadata edit
 `Action::EditSong` sends `library.update_song` with `Tag::SongEdit`. The reply goes to the
@@ -191,10 +211,10 @@ fg/bg, so stacked popups look the same); the key bar and the toast are drawn aft
 stay bright. Each modal's state is an `App` field (`song`, `search`,
 `finder`; one of each). `i` on a queue entry, library row, finished download or search hit opens
 the song modal (`Action::Open`, `App::open_song`), stacked on the search modal if that is
-open (`Esc` returns to it). `/` (global) closes all modals and opens the search modal with
+open (`Esc` returns to it). `Ctrl-F` (global) closes all modals and opens the search modal with
 its query field focused; `Esc` in that field closes the modal if nothing was searched
 yet (`Search::on_key` returns `Ignored` so the app pops it). Keys go to the top modal instead of the view; an `Esc` the modal
-ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav click, `/`)
+ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav click, `Ctrl-F`)
 closes all modals. The key bar uses the top modal's `KEYMAP` section.
 
 ## Focus
@@ -215,7 +235,8 @@ the global map, unless a prompt is open (then the prompt takes every key: `Enter
 `Ctrl-U`/`Ctrl-W` delete).
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
-±5 s, `L` loop, `s` stop, `/` search modal (from any view),
+±5 s, `L` loop, `s` stop, `Ctrl-F` search modal (from anywhere, also over popups and
+prompts, like `Ctrl-P`; `/` belongs to the list panes),
 `Ctrl-P` finder (also over popups and prompts), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…4` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
 before modals and prompts, like `Ctrl-P`; closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
@@ -251,7 +272,7 @@ now, `a` end, `A` next, `i` song modal. Other remote hit: `Enter`/`a`/`A` `downl
 with `enqueue` now/end/next, `d` download only. `Esc` closes. The cursor stays on a moved-to
 remote hit when library hits arrive later; on the top row it stays on the top row.
 
-Logs: `↑↓`/`jk` scroll, `g` top, `G` bottom (follow).
+Logs: list pane keys (`G` = last entry, follows again).
 
 Finder: typing edits the query (`Backspace`, `Ctrl-U`, `Ctrl-W`), `↑↓`/`Ctrl-K`/`Ctrl-J`
 move, `Enter` play now and close, `Tab` add next, `Ctrl-E` add at the end, `Ctrl-O` song

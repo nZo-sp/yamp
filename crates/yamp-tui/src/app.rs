@@ -454,6 +454,10 @@ impl App {
                 self.song.scroll_lyrics(rows);
                 true
             }
+            ListOp::Scroll(rows) if list == ListId::Logs => {
+                self.logs.pane.scroll(rows);
+                true
+            }
             ListOp::Activate(i) => {
                 self.select_row(list, i) && {
                     self.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
@@ -481,7 +485,8 @@ impl App {
             ListId::SearchRemote => self.search.select(true, i),
             ListId::SongTags => self.song.select_tag(i),
             ListId::Finder => self.finder.select(i),
-            ListId::Logs | ListId::SongLyrics => false,
+            ListId::Logs => self.logs.pane.select(i),
+            ListId::SongLyrics => false,
         }
     }
 
@@ -511,6 +516,11 @@ impl App {
         // `Ctrl-P` opens or closes the finder from anywhere, even over a prompt (F1, F3).
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('p') {
             self.toggle_finder();
+            return true;
+        }
+        // `Ctrl-F` opens the search popup from anywhere (`/` is the list panes' filter, L2).
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('f') {
+            self.open_search();
             return true;
         }
         let modal = self.modals.last().copied();
@@ -756,6 +766,8 @@ impl App {
             "Song form"
         } else if self.has_focus() {
             "Prompts"
+        } else if self.modals.is_empty() && self.filter_row_focused() {
+            "Filter"
         } else {
             match self.modals.last() {
                 Some(Modal::Song) => "Song",
@@ -763,6 +775,14 @@ impl App {
                 Some(Modal::Finder) => "Finder",
                 None => self.pane().section(),
             }
+        }
+    }
+
+    /// The focused pane's cursor is on its filter row (L2).
+    fn filter_row_focused(&self) -> bool {
+        match self.pane() {
+            Pane::Logs => self.logs.pane.on_filter(),
+            Pane::Queue | Pane::Lyrics | Pane::Library | Pane::Jobs => false,
         }
     }
 
@@ -969,7 +989,6 @@ impl App {
             KeyCode::Char('-') => self.change_volume(-(VOLUME_STEP as i16)),
             KeyCode::Right => self.seek_by(SEEK_STEP_MS as i64),
             KeyCode::Left => self.seek_by(-(SEEK_STEP_MS as i64)),
-            KeyCode::Char('/') => self.open_search(),
             // Popups hold the focus while open (F1).
             KeyCode::Tab | KeyCode::BackTab if !self.modals.is_empty() => return false,
             KeyCode::Tab => self.cycle_focus(1),
@@ -2221,7 +2240,7 @@ mod tests {
         assert!(!app.on_term(click(x, y as u16)));
         assert_eq!(app.library.selected, 1);
 
-        // Logs: the wheel scrolls back.
+        // Logs: the wheel moves the cursor back, a click selects, the filter row takes `/`.
         app.on_key(key(KeyCode::Esc));
         app.switch_view(View::Logs);
         for i in 0..60 {
@@ -2234,7 +2253,21 @@ mod tests {
         app.on_term(wheel(false, col(ll, "entry 59"), ly as u16));
         let r = rows(&render(&app, 80, 20));
         assert!(row_with(&r, "scrolled").is_some());
-        assert!(row_with(&r, "entry 59").is_none() && row_with(&r, "entry 56").is_some());
+        let selected = |app: &App| app.logs.pane.selected_item();
+        let n = app.logs.texts().len();
+        assert_eq!(selected(&app), Some(n - 4), "entry 56");
+        let (y58, l58) = row_with(&r, "entry 58").unwrap();
+        app.on_term(click(col(l58, "entry 58"), y58 as u16));
+        assert_eq!(selected(&app), Some(n - 2));
+        let (fy, fl) = row_with(&r, "/ filter").unwrap();
+        app.on_term(click(col(fl, "filter"), fy as u16));
+        assert!(app.logs.pane.on_filter());
+        assert_eq!(app.hint_context(), "Filter");
+        // Typed keys go to the query, not the global map (`n` = next, `q` = quit).
+        app.on_key(key(KeyCode::Char('q')));
+        app.on_key(key(KeyCode::Char('n')));
+        assert_eq!(app.logs.pane.query(), "qn");
+        assert!(!app.quit && app.quit_prompt == QuitPrompt::Hidden);
     }
 
     fn remote(id: &str) -> yamp_proto::RemoteTrack {
@@ -2319,7 +2352,7 @@ mod tests {
         let (mut app, _rx) = owning_app();
         app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
         // Over the search popup with its query focused: C-p still opens the finder.
-        app.on_key(key(KeyCode::Char('/')));
+        app.on_key(ctrl('f'));
         app.on_key(ctrl('p'));
         assert_eq!(app.modals, [Modal::Search, Modal::Finder]);
         assert_eq!(app.hint_context(), "Finder");
@@ -2421,7 +2454,7 @@ mod tests {
     async fn search_modal_from_any_view_drops_stale_replies() {
         let (mut app, _rx) = owning_app();
         app.view = View::Logs;
-        app.on_key(key(KeyCode::Char('/')));
+        app.on_key(ctrl('f'));
         assert_eq!(app.modals, [Modal::Search]);
         assert_eq!(app.hint_context(), "Prompts");
         app.sync_views();

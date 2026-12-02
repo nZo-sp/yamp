@@ -6,6 +6,7 @@ pub mod finder;
 mod help;
 mod input;
 pub mod library;
+pub mod list_pane;
 pub mod logs;
 pub mod meta_form;
 pub mod now_playing;
