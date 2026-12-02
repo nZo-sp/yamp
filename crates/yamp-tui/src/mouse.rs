@@ -41,8 +41,8 @@ pub enum ListId {
     Library,
     Downloads,
     Logs,
-    SearchLibrary,
-    SearchRemote,
+    /// The Download section's search hits.
+    Search,
     SongTags,
     SongLyrics,
     /// Now playing's lyrics pane (plain lyrics: wheel only).

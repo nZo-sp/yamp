@@ -24,7 +24,6 @@ pub const KEYMAP: &[Section] = &[
             ("←  →", "seek ±5 s", None),
             ("L", "toggle loop", None),
             ("s", "stop", None),
-            ("C-f", "search the library and the provider", None),
             ("Tab  S-Tab", "next / previous pane", None),
             (
                 "A-1…5  A-← A-→",
@@ -116,15 +115,28 @@ pub const KEYMAP: &[Section] = &[
         &[
             ("/", "edit the query (⏎ searches)", Some("query")),
             ("o", "next provider (searches again)", Some("provider")),
-            ("↑↓  g G", "move", None),
+            ("↑↓  g G  PgUp PgDn", "move", None),
             (
                 "⏎  a  A",
-                "play now / end / next (remote: after download)",
+                "download + play now / end / next",
                 Some("play/end/next"),
             ),
-            ("d", "remote: download only", Some("download")),
-            ("i", "library or ✓ hit: song details", Some("info")),
-            ("Esc", "close", Some("close")),
+            ("d", "download only", Some("download")),
+            ("i", "✓ hit (in the library): song details", Some("info")),
+        ],
+    ),
+    (
+        "Search field",
+        &[
+            ("type", "the query for the provider", None),
+            ("⏎", "search", Some("search")),
+            ("↓", "go to the results", Some("results")),
+            (
+                "Esc",
+                "clear the query, then go to the results",
+                Some("clear"),
+            ),
+            ("C-u  C-w", "clear / delete word", None),
         ],
     ),
     (
@@ -152,11 +164,7 @@ pub const KEYMAP: &[Section] = &[
         "Settings",
         &[
             ("↑↓  g G", "select a setting", None),
-            (
-                "←  →",
-                "previous / next value (saved at once; no seek here)",
-                Some("change"),
-            ),
+            ("←  →", "previous / next value (saved)", Some("change")),
             ("⏎", "next value, wrapping", Some("next")),
         ],
     ),
@@ -268,7 +276,6 @@ const LEFT: &[&str] = &[
     "Global",
     "Now playing",
     "Queue",
-    "Search",
     "Logs",
     "Settings",
     "Filter",
@@ -354,11 +361,12 @@ mod tests {
     #[test]
     fn every_pane_has_hints_that_fit() {
         use crate::app::Pane;
-        let modals = ["Song", "Song form", "Search", "Prompts", "Filter"];
+        let modals = ["Song", "Song form", "Search field", "Prompts", "Filter"];
         let panes = [
             Pane::Queue,
             Pane::Lyrics,
             Pane::Library,
+            Pane::Search,
             Pane::Jobs,
             Pane::Logs,
             Pane::Settings,

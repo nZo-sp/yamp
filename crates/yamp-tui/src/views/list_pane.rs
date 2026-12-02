@@ -28,6 +28,8 @@ pub struct ListPane {
     on_filter: bool,
     /// Tail mode (logs): a cursor on the last item stays on the last item as items arrive.
     tail: bool,
+    /// Search mode (Download, S4): the query doesn't filter the items, `⏎` submits it.
+    search: bool,
     /// The first shown item on screen, kept across frames so the list scrolls smoothly.
     offset: Cell<usize>,
     /// Item rows at the last draw (paging).
@@ -42,6 +44,9 @@ pub enum ListKey {
     Moved,
     /// Not a list key: the owner's item keys, then the global map.
     Ignored,
+    /// Search mode: `⏎` on the filter row; the owner runs [`ListPane::query`]. The cursor
+    /// has left the filter row.
+    Submit,
 }
 
 impl ListPane {
@@ -49,6 +54,15 @@ impl ListPane {
     pub fn tail() -> Self {
         Self {
             tail: true,
+            ..Self::default()
+        }
+    }
+
+    /// A pane whose filter row is a search field (see `search`), starting on that row.
+    pub fn search() -> Self {
+        Self {
+            search: true,
+            on_filter: true,
             ..Self::default()
         }
     }
@@ -66,7 +80,11 @@ impl ListPane {
     }
 
     fn refilter(&mut self, keep: Option<usize>) {
-        self.shown = self.fuzzy.get_mut().filter(&self.query, &self.lines);
+        self.shown = if self.search {
+            (0..self.lines.len()).collect()
+        } else {
+            self.fuzzy.get_mut().filter(&self.query, &self.lines)
+        };
         self.selected = keep
             .and_then(|k| self.shown.iter().position(|&i| i == k))
             .unwrap_or(self.selected)
@@ -78,14 +96,13 @@ impl ListPane {
         self.edit_query(String::clear);
     }
 
-    #[cfg(test)]
     pub fn query(&self) -> &str {
         &self.query
     }
 
-    /// A non-blank query hides or reorders items.
+    /// A non-blank query hides or reorders items (never in search mode).
     pub fn is_filtered(&self) -> bool {
-        !self.query.trim().is_empty()
+        !self.search && !self.query.trim().is_empty()
     }
 
     /// The cursor is on the filter row (it then takes every printable key).
@@ -179,6 +196,10 @@ impl ListPane {
                 KeyCode::Esc if !self.query.is_empty() => self.edit_query(String::clear),
                 // An empty query and no items: Esc still leaves, so the owner's keys work.
                 KeyCode::Esc => self.enter_items(),
+                KeyCode::Enter if self.search => {
+                    self.enter_items();
+                    return ListKey::Submit;
+                }
                 KeyCode::Down | KeyCode::Enter => {
                     if !self.shown.is_empty() {
                         self.enter_items();
@@ -211,7 +232,7 @@ impl ListPane {
     /// [`Self::on_key`] as an [`Action`], for owners with no item keys of their own.
     pub fn on_key_action(&mut self, key: KeyEvent) -> Action {
         match self.on_key(key) {
-            ListKey::Moved => Action::Redraw,
+            ListKey::Moved | ListKey::Submit => Action::Redraw,
             ListKey::Ignored => Action::Ignored,
         }
     }
@@ -334,8 +355,13 @@ impl ListPane {
     fn draw_filter(&self, f: &mut Frame, area: Rect, focused: bool, info: &str) {
         let editing = self.on_filter && focused;
         let prompt = Span::raw(" / ").fg(Color::Cyan).bold();
+        let placeholder = if self.search {
+            "search, ⏎ to run"
+        } else {
+            "filter"
+        };
         let line = if self.query.is_empty() && !editing {
-            Line::from(vec![prompt, Span::raw("filter").dim()])
+            Line::from(vec![prompt, Span::raw(placeholder).dim()])
         } else {
             Line::from(vec![
                 prompt,
@@ -593,5 +619,24 @@ mod tests {
         let texts: Vec<_> = s.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(texts, ["a", "b", "c", "d"]);
         assert_eq!(s[3].style.fg, Some(Color::Yellow));
+    }
+
+    #[test]
+    fn search_mode_submits_the_query_without_filtering() {
+        let mut p = ListPane::search();
+        assert!(p.on_filter(), "starts on the search field");
+        for c in "zzz".chars() {
+            assert_eq!(p.on_key(ch(c)), ListKey::Moved);
+        }
+        assert_eq!(p.on_key(key(KeyCode::Enter)), ListKey::Submit);
+        assert!(!p.on_filter());
+        assert_eq!(p.query(), "zzz");
+        // Results that don't match the query are all shown, in order, unmarked.
+        p.set_lines(vec!["a".into(), "b".into()], None);
+        assert_eq!(p.shown(), [0, 1]);
+        assert!(!p.is_filtered());
+        assert_eq!(p.selected_item(), Some(0));
+        let r = render(&p, 20, 4);
+        assert!(r[0].contains("zzz") && !r[0].contains("2/2"), "{r:?}");
     }
 }

@@ -80,14 +80,19 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `meta_form.rs`: `MetaForm` (title/artist/album/year/genre fields; submit → the
   `library.update_song` with only the changed, trimmed fields, `""`/year `0` clears;
   empty title and years outside 1-9999 are rejected locally);
-  `download.rs`: `Downloads` (the jobs pane: a `ListPane` over `provider state title`
+  `download.rs`: `draw_view` (the Download section, S4: search pane on top, jobs pane
+  below, 50/50); `RemoteSearch` (the search pane: a search-mode `ListPane` whose filter
+  row is the query, provider choice (`info` right of the field: `o provider: NAME`),
+  remote hits (`✓`, title, uploader, time), in-library markers; `on_key` → `Action`);
+  `Downloads` (the jobs pane: a `ListPane` over `provider state title`
   lines, newest first, columns provider, state, title, progress or path; `sync(&Store)`
   after every jobs change keeps the cursor on its job; `on_key(key, &Store)` → `Action`);
-  `search.rs`: `Search` (the search modal: query field, provider choice, library and
-  remote hits, in-library markers; `on_key` → `Action`);
   `list_pane.rs`: `ListPane` (spec 011 L1/L2), the list component: the owner gives one
   display line per item (`set_lines(lines, keep)`: cursor to item `keep`, else same row,
-  clamped; `ListPane::tail()` keeps a cursor on the last item there as items arrive);
+  clamped; `ListPane::tail()` keeps a cursor on the last item there as items arrive;
+  `ListPane::search()` = search mode: starts on the filter row, the query never filters
+  (all items in order, no marks or count), `⏎` there → `ListKey::Submit` and the cursor
+  leaves the row; placeholder `search, ⏎ to run`);
   filter row as row 0 (`on_filter`), `shown` = item indices matching the query (`Fuzzy`,
   blank = all in order), `selected_item`, `select(row)` (mouse), `scroll(rows)` (wheel,
   never enters the filter row), `on_key` → `ListKey::{Moved, Ignored}` (ignored keys are
@@ -155,17 +160,17 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `song_updated` for that id (tag/lyrics edits come back as events, not from replies).
   `song_updated` (incl. counted plays and resets) also patches the loaded library songs
   and their lines, without re-sorting them (spec 010, P8).
-- Search modal: a submitted query (`Action::Fetch`, `App::find`) sends `library.songs {q,
-  limit: 10}` (`Tag::FindLibrary(lib_generation)`) and `providers.search {limit: 10}` on
-  the chosen provider (`Tag::FindRemote(remote_generation)`); each section fills in when
-  its reply arrives, stale generations are dropped. For each remote hit a
-  `library.songs {q: "[<id>]", limit: 1}` lookup (`Tag::InLibrary(lib_generation, id)`)
-  sets or clears its `✓` marker. While the modal is open, a library change or reconnect
-  reruns the library part and the lookups (new `lib_generation`), not the remote search;
-  `providers.list` is fetched once per connect.
+- Download search (S4, remote only): a submitted query (`Action::Fetch`, `App::find`)
+  sends `providers.search {limit: 10}` on the chosen provider (`Tag::FindRemote(generation)`;
+  stale generations dropped; an unusable provider → the pane's empty text `⚠ …`). The
+  hits replace the list, cursor on the first. Then, for each hit, a `library.songs {q:
+  "[<id>]", limit: 1}` lookup (`Tag::InLibrary(lookup_generation, id)`) sets or clears
+  its `✓` marker. While Download is shown, a library change or reconnect reruns the
+  lookups (new `lookup_generation`, `looked_up_for`), not the search; `providers.list` is
+  fetched once per connect.
 - Download view: `downloads.list` is fetched when the view is shown after each connect
   (the snapshot carries no jobs); `Store::set_downloads` replaces the jobs, events keep
-  them live. `downloads.add` (from the search modal) is a plain command (the queued job
+  them live. `downloads.add` (from the search pane) is a plain command (the queued job
   arrives as a `download_progress` event). `Store` keeps the
   library song id of each `download_finished` (`downloaded_songs`), so only jobs finished
   while connected can be enqueued. A snapshot clears both (job ids restart with the
@@ -220,18 +225,16 @@ modal shows the new values once the `song_updated` event triggers a refetch.
 a bordered box with a 2/1-cell margin, drawn by `floating`). Every floating box (popups,
 help, quit dialog) first dims the screen above the key bar (`backdrop`, P1: fixed grey
 fg/bg, so stacked popups look the same); the key bar and the toast are drawn after it and
-stay bright. Each modal's state is an `App` field (`song`, `search`; one of each). `i` on a queue entry, library row, finished download or search hit opens
-the song modal (`Action::Open`, `App::open_song`), stacked on the search modal if that is
-open (`Esc` returns to it). `Ctrl-F` (global) closes all modals and opens the search modal with
-its query field focused; `Esc` in that field closes the modal if nothing was searched
-yet (`Search::on_key` returns `Ignored` so the app pops it). Keys go to the top modal instead of the view; an `Esc` the modal
-ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav click, `Ctrl-F`)
+stay bright. The only modal is `Song` (state in `App.song`). `i` on a queue entry,
+library row, finished download or `✓` search hit opens it (`Action::Open`,
+`App::open_song`). Keys go to the top modal instead of the view; an `Esc` the modal
+ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav click)
 closes all modals. The key bar uses the top modal's `KEYMAP` section.
 
 ## Focus
-`Pane` (spec 011 F1): `Queue`, `Lyrics`, `Library`, `Jobs`, `Logs`, `Settings`. `App::panes()` lists the
+`Pane` (spec 011 F1): `Queue`, `Lyrics`, `Library`, `Search`, `Jobs`, `Logs`, `Settings`. `App::panes()` lists the
 current view's panes in `Tab` order (Now playing: `Lyrics`, `Queue` while `lyrics_shown()`,
-else `Queue`; Library: `Library`, `Queue`). `App.focus` remembers the last focused pane per view; `App::pane()` returns
+else `Queue`; Library: `Library`, `Queue`; Download: `Search`, `Jobs`). `App.focus` remembers the last focused pane per view; `App::pane()` returns
 it, or the view's default (`View::default_pane`) while it isn't shown. `Tab`/`S-Tab`
 cycle the panes (wrapping; nothing while a popup is open). A left click inside a pane
 focuses it (`Hit::Pane`, pushed over the whole pane before its rows; `Hits::pane_at`;
@@ -246,8 +249,7 @@ the global map, unless a prompt is open (then the prompt takes every key: `Enter
 `Ctrl-U`/`Ctrl-W` delete).
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
-±5 s, `L` loop, `s` stop, `Ctrl-F` search modal (from anywhere, also over popups and
-prompts; `/` belongs to the list panes), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…5` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
+±5 s, `L` loop, `s` stop (`/` belongs to the list panes; no global search key, R1), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…5` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
 before modals and prompts; closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
 
@@ -276,11 +278,12 @@ rescan.
 Download (jobs, newest first; list pane keys, then): on a job finished while connected:
 `Enter` enqueue now, `a` end, `A` next, `i` song modal.
 
-Search modal: `/` edit the query, `o` next provider (searches again), `↑↓`/`g`/`G`
-over the library hits then the remote hits. Library hit or `✓` remote hit: `Enter` play
-now, `a` end, `A` next, `i` song modal. Other remote hit: `Enter`/`a`/`A` `downloads.add`
-with `enqueue` now/end/next, `d` download only. `Esc` closes. The cursor stays on a moved-to
-remote hit when library hits arrive later; on the top row it stays on the top row.
+Download search pane (default focus of Download): the field (filter row, where it starts)
+takes every printable key, `Enter` searches, `↓` results, `Esc` clears then leaves (key
+bar section `Search field`). On the hits (list pane keys, then): `o` next provider
+(searches again), `Enter`/`a`/`A` `downloads.add` with `enqueue` now/end/next, `d`
+download only; a `✓` hit: `Enter`/`a`/`A` enqueue the library song at once, `i` song
+modal, `d` an info toast (already in the library).
 
 Logs: list pane keys (`G` = last entry, follows again).
 
@@ -336,7 +339,7 @@ and the quit dialog. Connect (T2): the first connect gives no toast when `owned_
 
 ## Invariants / gotchas
 - The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` (which also
-  feeds the key bar) and this doc. Change them together. Every `Pane::section()` (and `Song`, `Song form`, `Search`, `Prompts`, `Filter`)
+  feeds the key bar) and this doc. Change them together. Every `Pane::section()` (and `Song`, `Song form`, `Search field`, `Prompts`, `Filter`)
   must name a `KEYMAP` section (tested).
 - Volume and seek update `Store` optimistically before the request, so repeated keys add
   up; the daemon's event then confirms or corrects the value.

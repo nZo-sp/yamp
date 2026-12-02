@@ -11,7 +11,6 @@ pub mod meta_form;
 pub mod now_playing;
 pub mod queue;
 pub mod quit;
-pub mod search;
 pub mod settings;
 pub mod song;
 mod spectrum;
@@ -75,10 +74,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         match app.view {
             View::NowPlaying => now_playing::draw(f, main, app),
             View::Library => library::draw_view(f, main, app),
-            View::Download => {
-                let focused = app.focused(Pane::Jobs);
-                app.downloads.draw(f, main, &app.store, &app.hits, focused);
-            }
+            View::Download => download::draw_view(f, main, app),
             View::Logs => app.logs.draw(f, main, &app.hits, app.focused(Pane::Logs)),
             View::Settings => app.settings_view.draw(
                 f,
@@ -94,10 +90,6 @@ pub fn draw(f: &mut Frame, app: &App) {
                 Modal::Song => {
                     let inner = popup(f, main, " Song (Esc closes) ");
                     app.song.draw(f, inner, &app.hits);
-                }
-                Modal::Search => {
-                    let inner = popup(f, main, " Search (Esc closes) ");
-                    app.search.draw(f, inner, &app.hits);
                 }
             }
         }

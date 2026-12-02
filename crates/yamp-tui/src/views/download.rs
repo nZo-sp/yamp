@@ -1,12 +1,17 @@
-//! Download view: the download jobs with live progress (from the store, fed by download
-//! events). Searching and starting downloads happen in the search modal.
+//! Download section (spec 011 S4): the provider search pane (query in its filter row,
+//! remote hits marked `✓` when already in the library) above the download jobs with live
+//! progress (from the store, fed by download events).
+
+use std::collections::HashMap;
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use yamp_proto::{DownloadJob, DownloadState, EnqueuePosition, Method, SongId};
+use yamp_proto::{
+    DownloadJob, DownloadState, EnqueuePosition, Method, ProviderInfo, RemoteTrack, SongId,
+};
 
 use super::list_pane::{ListKey, ListPane, highlighted};
 use super::{Action, fit, fmt_ms};
@@ -94,14 +99,7 @@ impl Downloads {
 
     pub fn draw(&self, f: &mut Frame, area: Rect, store: &Store, hits: &Hits, focused: bool) {
         hits.push(area, Hit::Pane(Pane::Jobs));
-        let [list, footer] =
-            Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
-        self.draw_jobs(f, list, store, hits, focused);
-        f.render_widget(
-            Line::from(" ⏎ play now · a add · A add next · i details · Ctrl-F search to download")
-                .dim(),
-            footer,
-        );
+        self.draw_jobs(f, area, store, hits, focused);
     }
 
     fn draw_jobs(&self, f: &mut Frame, area: Rect, store: &Store, hits: &Hits, focused: bool) {
@@ -134,7 +132,7 @@ impl Downloads {
             hits,
             ListId::Downloads,
             focused,
-            "no downloads (Ctrl-F to search)",
+            "no downloads (search above)",
             "",
             Some(header),
             |i, marks| {
@@ -194,6 +192,297 @@ impl Downloads {
             },
         );
     }
+}
+
+/// Hits per provider search.
+pub const LIMIT: u32 = 10;
+
+/// The search pane: one query, run against the chosen provider.
+#[derive(Debug)]
+pub struct RemoteSearch {
+    pub providers: Vec<ProviderInfo>,
+    /// Index into `providers`.
+    pub provider: usize,
+    /// The connect count `providers` was fetched for; `None` forces a fetch.
+    pub providers_for: Option<u64>,
+    /// The list (search mode): the query in its filter row, one line per hit.
+    pub pane: ListPane,
+    /// The last submitted query.
+    pub query: String,
+    pub remote: Vec<RemoteTrack>,
+    /// The provider `remote` came from.
+    pub remote_provider: String,
+    /// Hits already in the library: remote id → song.
+    pub in_library: HashMap<String, SongId>,
+    /// Generation of the provider search; older replies are dropped.
+    pub generation: u64,
+    /// Generation of the in-library lookups.
+    pub lookup_generation: u64,
+    pub loading: bool,
+    /// Why there are no results (provider missing, search failed).
+    pub error: Option<String>,
+    /// What the lookups were made for (library revision, connect count).
+    pub looked_up_for: Option<(u64, u64)>,
+}
+
+impl Default for RemoteSearch {
+    fn default() -> Self {
+        Self {
+            providers: Vec::new(),
+            provider: 0,
+            providers_for: None,
+            pane: ListPane::search(),
+            query: String::new(),
+            remote: Vec::new(),
+            remote_provider: String::new(),
+            in_library: HashMap::new(),
+            generation: 0,
+            lookup_generation: 0,
+            loading: false,
+            error: None,
+            looked_up_for: None,
+        }
+    }
+}
+
+/// What the cursor's hit stands for.
+#[derive(Debug, PartialEq)]
+enum Target<'a> {
+    /// Already in the library (`✓`).
+    Song(SongId),
+    Remote(&'a RemoteTrack),
+}
+
+impl RemoteSearch {
+    pub fn set_providers(&mut self, providers: Vec<ProviderInfo>) {
+        let current = self.providers.get(self.provider).map(|p| p.name.clone());
+        // Keep the chosen provider if it still exists, else pick the first available one.
+        self.provider = current
+            .and_then(|name| providers.iter().position(|p| p.name == name))
+            .or_else(|| providers.iter().position(|p| p.available))
+            .unwrap_or(0);
+        self.providers = providers;
+    }
+
+    fn current_provider(&self) -> Option<&ProviderInfo> {
+        self.providers.get(self.provider)
+    }
+
+    /// Looks up a remote hit in the library: its id appears in the file name as `[id]`.
+    pub fn lookup_method(id: &str) -> Method {
+        Method::Songs {
+            q: Some(format!("[{id}]")),
+            tags: None,
+            sort: yamp_proto::SongSort::Default,
+            played: None,
+            limit: Some(1),
+            offset: None,
+        }
+    }
+
+    /// The provider search for the current provider (remembered for the hit actions), or
+    /// why there is none.
+    pub fn remote_method(&mut self) -> Result<Method, &'static str> {
+        let p = self.current_provider().ok_or("no download provider")?;
+        if !p.available {
+            return Err("provider not available (is yt-dlp installed?)");
+        }
+        let name = p.name.clone();
+        self.remote_provider = name.clone();
+        Ok(Method::ProviderSearch {
+            name,
+            q: self.query.clone(),
+            limit: Some(LIMIT),
+        })
+    }
+
+    /// New hits: the cursor goes to the first one.
+    pub fn set_remote(&mut self, tracks: Vec<RemoteTrack>) {
+        self.remote = tracks;
+        self.in_library
+            .retain(|id, _| self.remote.iter().any(|t| &t.id == id));
+        let lines = self.remote.iter().map(hit_line).collect();
+        self.pane.set_lines(lines, Some(0));
+    }
+
+    /// The result of a lookup for hit `id`.
+    pub fn mark(&mut self, id: String, song: Option<SongId>) {
+        match song {
+            Some(s) => self.in_library.insert(id, s),
+            None => self.in_library.remove(&id),
+        };
+    }
+
+    fn target(&self) -> Option<Target<'_>> {
+        let t = self.remote.get(self.pane.selected_item()?)?;
+        Some(match self.in_library.get(&t.id) {
+            Some(id) => Target::Song(*id),
+            None => Target::Remote(t),
+        })
+    }
+
+    /// `⏎` on the filter row submits the query (→ [`Action::Fetch`]); `o` picks the next
+    /// provider (and searches again); on a hit `⏎`/`a`/`A` download and enqueue (a `✓`
+    /// hit is enqueued at once), `d` downloads only, `i` opens a `✓` hit's song.
+    pub fn on_key(&mut self, key: KeyEvent) -> Action {
+        match self.pane.on_key(key) {
+            ListKey::Moved => return Action::Redraw,
+            ListKey::Submit => {
+                let q = self.pane.query().trim().to_string();
+                if q.is_empty() {
+                    return Action::Redraw;
+                }
+                self.query = q;
+                self.set_remote(Vec::new());
+                self.in_library.clear();
+                return Action::Fetch;
+            }
+            ListKey::Ignored if self.pane.on_filter() => return Action::Ignored,
+            ListKey::Ignored => {}
+        }
+        if key.code == KeyCode::Char('o') && !self.providers.is_empty() {
+            self.provider = (self.provider + 1) % self.providers.len();
+            return if self.query.is_empty() {
+                Action::Redraw
+            } else {
+                self.set_remote(Vec::new());
+                Action::Fetch
+            };
+        }
+        let Some(target) = self.target() else {
+            return Action::Ignored;
+        };
+        let position = match key.code {
+            KeyCode::Enter => Some(EnqueuePosition::Now),
+            KeyCode::Char('a') => Some(EnqueuePosition::End),
+            KeyCode::Char('A') => Some(EnqueuePosition::Next),
+            KeyCode::Char('d') => None,
+            KeyCode::Char('i') => {
+                return match target {
+                    Target::Song(id) => Action::Open(id),
+                    Target::Remote(_) => Action::Ignored,
+                };
+            }
+            _ => return Action::Ignored,
+        };
+        match (target, position) {
+            (Target::Song(id), Some(position)) => Action::Command(Method::QueueAdd {
+                songs: Some(vec![id]),
+                tags: None,
+                position,
+            }),
+            (Target::Song(_), None) => {
+                Action::Notice(crate::notice::Level::Info, "already in the library".into())
+            }
+            (Target::Remote(t), enqueue) => Action::Command(Method::DownloadAdd {
+                provider: self.remote_provider.clone(),
+                id: t.id.clone(),
+                enqueue,
+            }),
+        }
+    }
+
+    /// The provider, dim right of the filter row.
+    fn info(&self) -> String {
+        match self.current_provider() {
+            None => "no provider".into(),
+            Some(p) if p.available => format!("o provider: {}", p.name),
+            Some(p) => format!("o provider: {} (unavailable)", p.name),
+        }
+    }
+
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
+        hits.push(area, Hit::Pane(Pane::Search));
+        let title = match self.remote_provider.as_str() {
+            "" => " Search ".to_string(),
+            p => format!(" Search ({p}) "),
+        };
+        let block = super::pane_block(title, focused);
+        let inner = block.inner(area);
+        f.render_widget(block, area);
+        let empty = if let Some(e) = &self.error {
+            format!("⚠ {e}")
+        } else if self.loading {
+            "searching…".into()
+        } else if self.query.is_empty() {
+            "type a query and press ⏎".into()
+        } else {
+            "no results".into()
+        };
+        let [mark_w, title_w, uploader_w, time_w] = search_columns(inner.width);
+        let header = Line::from(vec![
+            Span::raw(" ".repeat(usize::from(mark_w) + 1)),
+            Span::raw(format!("{:w$} ", "Title", w = usize::from(title_w))),
+            Span::raw(format!("{:w$} ", "Uploader", w = usize::from(uploader_w))),
+            Span::raw(format!("{:>w$}", "Time", w = usize::from(time_w))),
+        ])
+        .bold();
+        let header = (!self.remote.is_empty()).then_some(header);
+        self.pane.draw_with(
+            f,
+            inner,
+            hits,
+            ListId::Search,
+            focused,
+            &empty,
+            &self.info(),
+            header,
+            |i, _| {
+                let Some(t) = self.remote.get(i) else {
+                    return Line::default();
+                };
+                let mark = if self.in_library.contains_key(&t.id) {
+                    Span::styled("✓", Style::new().fg(Color::Green))
+                } else {
+                    Span::raw(" ")
+                };
+                let pad = |text: &str, w: u16| {
+                    let cut = fit(text, usize::from(w));
+                    let n = usize::from(w).saturating_sub(Line::raw(cut.as_str()).width());
+                    format!("{cut}{} ", " ".repeat(n))
+                };
+                let time = t.duration_ms.map(fmt_ms).unwrap_or_default();
+                Line::from(vec![
+                    mark,
+                    Span::raw(" "),
+                    Span::raw(pad(&t.title, title_w)),
+                    Span::styled(
+                        pad(t.uploader.as_deref().unwrap_or(""), uploader_w),
+                        Style::new().dim(),
+                    ),
+                    Span::raw(format!("{time:>w$}", w = usize::from(time_w))),
+                ])
+            },
+        );
+    }
+}
+
+/// The line of a hit (what the pane holds; search mode doesn't match on it).
+fn hit_line(t: &RemoteTrack) -> String {
+    format!("{} — {}", t.title, t.uploader.as_deref().unwrap_or(""))
+}
+
+/// Column widths of the search pane (one-cell gaps): mark, title, uploader, time.
+fn search_columns(width: u16) -> [u16; 4] {
+    let areas: [Rect; 4] = Layout::horizontal([
+        Constraint::Length(1),
+        Constraint::Fill(3),
+        Constraint::Fill(2),
+        Constraint::Length(7),
+    ])
+    .spacing(1)
+    .areas(Rect::new(0, 0, width, 1));
+    areas.map(|r| r.width)
+}
+
+/// Draws the Download section: the search pane on top, the jobs below.
+pub fn draw_view(f: &mut Frame, area: Rect, app: &crate::app::App) {
+    let [top, bottom] =
+        Layout::vertical([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
+    app.search
+        .draw(f, top, &app.hits, app.focused(Pane::Search));
+    app.downloads
+        .draw(f, bottom, &app.store, &app.hits, app.focused(Pane::Jobs));
 }
 
 /// Column widths for `width` cells (one-cell gaps): provider, state, title, detail.
@@ -360,5 +649,133 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(progress_text(&j), "[#####-----]  50%  1.2 MB/s  eta 0:30");
+    }
+
+    fn submitted(q: &str) -> RemoteSearch {
+        let mut s = RemoteSearch::default();
+        s.set_providers(vec![
+            ProviderInfo {
+                name: "ytdlp".into(),
+                available: true,
+            },
+            ProviderInfo {
+                name: "other".into(),
+                available: false,
+            },
+        ]);
+        for c in q.chars() {
+            s.on_key(key(KeyCode::Char(c)));
+        }
+        assert_eq!(s.on_key(key(KeyCode::Enter)), Action::Fetch);
+        s.remote_method().unwrap();
+        s
+    }
+
+    #[test]
+    fn submit_builds_the_provider_search() {
+        let mut s = submitted(" lofi ");
+        assert_eq!(
+            s.remote_method(),
+            Ok(Method::ProviderSearch {
+                name: "ytdlp".into(),
+                q: "lofi".into(),
+                limit: Some(LIMIT)
+            })
+        );
+        assert_eq!(
+            RemoteSearch::lookup_method("abc"),
+            Method::Songs {
+                q: Some("[abc]".into()),
+                tags: None,
+                sort: yamp_proto::SongSort::Default,
+                played: None,
+                limit: Some(1),
+                offset: None
+            }
+        );
+        // A blank query searches nothing.
+        let mut blank = RemoteSearch::default();
+        blank.on_key(key(KeyCode::Char(' ')));
+        assert_eq!(blank.on_key(key(KeyCode::Enter)), Action::Redraw);
+        // `o` on the results: next provider, searched again.
+        assert_eq!(s.on_key(key(KeyCode::Char('o'))), Action::Fetch);
+        assert_eq!(
+            s.remote_method(),
+            Err("provider not available (is yt-dlp installed?)")
+        );
+    }
+
+    #[test]
+    fn actions_for_remote_and_marked_hits() {
+        let mut s = submitted("x");
+        s.set_remote(vec![track("r1"), track("r2")]);
+        let download = |id: &str, enqueue| {
+            Action::Command(Method::DownloadAdd {
+                provider: "ytdlp".into(),
+                id: id.into(),
+                enqueue,
+            })
+        };
+        assert_eq!(
+            s.on_key(key(KeyCode::Enter)),
+            download("r1", Some(EnqueuePosition::Now))
+        );
+        assert_eq!(
+            s.on_key(key(KeyCode::Char('a'))),
+            download("r1", Some(EnqueuePosition::End))
+        );
+        assert_eq!(
+            s.on_key(key(KeyCode::Char('A'))),
+            download("r1", Some(EnqueuePosition::Next))
+        );
+        assert_eq!(s.on_key(key(KeyCode::Char('d'))), download("r1", None));
+        assert_eq!(s.on_key(key(KeyCode::Char('i'))), Action::Ignored);
+
+        // A marked hit acts like the library song.
+        s.mark("r1".into(), Some(9));
+        assert_eq!(
+            s.on_key(key(KeyCode::Char('A'))),
+            Action::Command(Method::QueueAdd {
+                songs: Some(vec![9]),
+                tags: None,
+                position: EnqueuePosition::Next,
+            })
+        );
+        assert_eq!(s.on_key(key(KeyCode::Char('i'))), Action::Open(9));
+        assert!(matches!(
+            s.on_key(key(KeyCode::Char('d'))),
+            Action::Notice(..)
+        ));
+        s.mark("r1".into(), None);
+        assert_eq!(s.on_key(key(KeyCode::Char('i'))), Action::Ignored);
+
+        // New results drop markers of hits no longer shown; `/` back to the field.
+        s.mark("r2".into(), Some(3));
+        s.set_remote(vec![track("r3")]);
+        assert!(s.in_library.is_empty());
+        s.on_key(key(KeyCode::Char('/')));
+        assert!(s.pane.on_filter());
+        assert_eq!(s.on_key(key(KeyCode::Char('d'))), Action::Redraw, "typed");
+    }
+
+    #[test]
+    fn marker_is_drawn_for_hits_in_the_library() {
+        let mut s = submitted("x");
+        s.set_remote(vec![track("r1"), track("r2")]);
+        s.mark("r2".into(), Some(3));
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(50, 8)).unwrap();
+        t.draw(|f| s.draw(f, f.area(), &Hits::default(), true))
+            .unwrap();
+        let buf = t.backend().buffer();
+        let rows: Vec<String> = (0..8)
+            .map(|y| (0..50).map(|x| buf[(x, y)].symbol()).collect())
+            .collect();
+        let r1 = rows.iter().find(|r| r.contains("title r1")).unwrap();
+        let r2 = rows.iter().find(|r| r.contains("title r2")).unwrap();
+        assert!(!r1.contains('✓') && r2.contains('✓'), "{rows:#?}");
+        assert!(
+            rows.iter().any(|r| r.contains("provider: ytdlp")),
+            "{rows:#?}"
+        );
     }
 }

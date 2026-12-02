@@ -110,23 +110,23 @@ filter row: title, artist, album and `#tags`, fzf syntax `^` `$` `'` `!`; `t` ta
 play now / add at the end / add next; `Plays` and `Last` columns; a one-line player on
 top with clickable transport symbols, and the queue pane beside the library, or under it
 below 100 columns),
-**Download** (jobs with live progress, filterable by provider, state or title), **Logs** (what happened in this session, UTC
+**Download** (a search pane: type a query in its top row and press `Enter` to search
+the download provider, `o` changes provider; `Enter` downloads a hit and plays it, `a`/`A`
+add it at the end / next once downloaded, `d` only downloads; a hit marked `✓` is
+already in the library and is enqueued at once, `i` shows it; below it the jobs with
+live progress, filterable by provider, state or title), **Logs** (what happened in this session, UTC
 times), **Settings** (TUI preferences, saved in `~/.config/yamp/tui.toml`: the spectrum
 rate, 10/20/30 fps; `←`/`→` or `Enter` change the selected one). A list pane has a filter row on top (`/`, or `↑` from the first item): typing there
-filters the list instantly (fzf-like), `↓`/`Enter` go back to the items, `Esc` clears it. Two popups open over any section, dimming everything behind them:
-- **Search** (`Ctrl-F`): one query, searched in the library and with the download provider
-  (10 hits each; `o` changes provider). `Enter` plays a hit (a remote one is downloaded
-  first, then played), `a`/`A` add it at the end / next, `d` only downloads, `i` shows the
-  song. A remote hit marked `✓` is already in the library.
-- **Song** (`i` on a queue entry, library row, finished download or search hit): tags,
-  lyrics (`e` opens them in `$VISUAL` / `$EDITOR`, `F` fetches them from lrclib.net, `S` marks them synced) and
-  `E` to edit title, artist, album, year and genre (written to the file's tags when
-  possible), play count and last played (`X` resets them, after asking).
+filters the list instantly (fzf-like), `↓`/`Enter` go back to the items, `Esc` clears it. The **Song** popup (`i` on a queue entry, library row, finished download
+or `✓` search hit) opens over any section, dimming everything behind it: tags,
+lyrics (`e` opens them in `$VISUAL` / `$EDITOR`, `F` fetches them from lrclib.net, `S` marks them synced) and
+`E` to edit title, artist, album, year and genre (written to the file's tags when
+possible), play count and last played (`X` resets them, after asking).
 
 The key bar at the bottom shows the main keys of the focused pane or popup (click one to
 press it); `?` shows the full keymap. Messages pop up as toasts in the bottom-right corner
 (info for 3 s, errors for 5 s). The most used keys work everywhere: `space`
-play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop, `Ctrl-F` search.
+play/pause, `n`/`p` next/prev, `+`/`-` volume, `←`/`→` seek, `L` loop.
 
 The mouse works on the Now playing controls: click the transport keys, a volume segment or
 `−`/`+` (the wheel over the volume bar changes it too), the progress bar to seek, the

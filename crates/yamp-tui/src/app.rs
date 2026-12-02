@@ -17,12 +17,12 @@ use crate::notice::{Level, Notice};
 use crate::settings::TuiSettings;
 use crate::state::{Conn, CurrentLyrics, LyricsBody, Store};
 use crate::views::download::Downloads;
+use crate::views::download::RemoteSearch;
 use crate::views::library::Library;
 use crate::views::logs::Logs;
 use crate::views::now_playing::Button;
 use crate::views::queue::QueuePane;
 use crate::views::quit::{self, Answer, QuitPrompt};
-use crate::views::search::Search;
 use crate::views::settings::Settings as SettingsView;
 use crate::views::song::SongView;
 use crate::views::{self, Action};
@@ -81,11 +81,9 @@ pub enum Tag {
     Shutdown,
     /// `library.update_song` from the song modal's form.
     SongEdit,
-    /// The search modal's library hits for this library generation.
-    FindLibrary(u64),
-    /// The search modal's remote hits for this remote generation.
+    /// The Download search pane's hits for this search generation.
     FindRemote(u64),
-    /// Is this remote hit (id) in the library? For this library generation.
+    /// Is this remote hit (id) in the library? For this lookup generation.
     InLibrary(u64, String),
     /// `library.song` for the current song's timed lyrics.
     CurrentLyrics(SongId),
@@ -126,11 +124,10 @@ pub enum View {
 }
 
 /// A popup drawn over the view; it gets keys before the view. Each modal's state lives
-/// in an `App` field (`song`, `search`): there is only ever one of each.
+/// in an `App` field (`song`): there is only ever one of each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modal {
     Song,
-    Search,
 }
 
 /// A focusable part of a view (F1). Keys go to the focused pane before the global map.
@@ -139,6 +136,8 @@ pub enum Pane {
     Queue,
     Lyrics,
     Library,
+    /// The Download section's provider search.
+    Search,
     /// The download jobs.
     Jobs,
     Logs,
@@ -153,6 +152,7 @@ impl Pane {
             Pane::Queue => "Queue",
             Pane::Lyrics => "Now playing",
             Pane::Library => "Library",
+            Pane::Search => "Search",
             Pane::Jobs => "Download",
             Pane::Logs => "Logs",
             Pane::Settings => "Settings",
@@ -184,7 +184,7 @@ impl View {
         match self {
             View::NowPlaying => Pane::Queue,
             View::Library => Pane::Library,
-            View::Download => Pane::Jobs,
+            View::Download => Pane::Search,
             View::Logs => Pane::Logs,
             View::Settings => Pane::Settings,
         }
@@ -213,7 +213,7 @@ pub struct App {
     focus: [Pane; 5],
     pub library: Library,
     pub song: SongView,
-    pub search: Search,
+    pub search: RemoteSearch,
     pub downloads: Downloads,
     /// The Settings section's pane.
     pub settings_view: SettingsView,
@@ -276,13 +276,13 @@ impl App {
             focus: [
                 Pane::Queue,
                 Pane::Library,
-                Pane::Jobs,
+                Pane::Search,
                 Pane::Logs,
                 Pane::Settings,
             ],
             library: Library::default(),
             song: SongView::default(),
-            search: Search::default(),
+            search: RemoteSearch::default(),
             downloads: Downloads::default(),
             settings_view: SettingsView::default(),
             logs: Logs::default(),
@@ -483,6 +483,10 @@ impl App {
                 true
             }
             ListOp::Scroll(rows) if list == ListId::Lyrics => self.scroll_lyrics(isize::from(rows)),
+            ListOp::Scroll(rows) if list == ListId::Search => {
+                self.search.pane.scroll(rows);
+                true
+            }
             ListOp::Scroll(rows) if list == ListId::Downloads => {
                 self.downloads.pane.scroll(rows);
                 true
@@ -514,8 +518,7 @@ impl App {
             ListId::Queue => self.queue_view.pane.select(i),
             ListId::Library => self.library.pane.select(i),
             ListId::Downloads => self.downloads.pane.select(i),
-            ListId::SearchLibrary => self.search.select(false, i),
-            ListId::SearchRemote => self.search.select(true, i),
+            ListId::Search => self.search.pane.select(i),
             ListId::SongTags => self.song.select_tag(i),
             ListId::Logs => self.logs.pane.select(i),
             ListId::Settings => self.settings_view.select(i),
@@ -546,18 +549,13 @@ impl App {
             self.switch_view(view);
             return true;
         }
-        // `Ctrl-F` opens the search popup from anywhere (`/` is the list panes' filter, L2).
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('f') {
-            self.open_search();
-            return true;
-        }
         let modal = self.modals.last().copied();
         let action = match (modal, self.pane()) {
             (Some(Modal::Song), _) => self.song.on_key(key),
-            (Some(Modal::Search), _) => self.search.on_key(key),
             (None, Pane::Queue) => self.queue_view.on_key(key, &self.store.queue),
             (None, Pane::Lyrics) => self.lyrics_key(key),
             (None, Pane::Library) => self.library.on_key(key),
+            (None, Pane::Search) => self.search.on_key(key),
             (None, Pane::Jobs) => self.downloads.on_key(key, &self.store),
             (None, Pane::Logs) => self.logs.on_key(key),
             (None, Pane::Settings) => self.settings_view.on_key(key, &mut self.settings),
@@ -573,7 +571,7 @@ impl App {
             Action::Fetch => {
                 match (modal, self.pane()) {
                     (Some(Modal::Song), _) => self.fetch_song(),
-                    (Some(Modal::Search), _) => self.find(),
+                    (None, Pane::Search) => self.find(),
                     (None, Pane::Library) => self.fetch_library(),
                     (
                         None,
@@ -651,20 +649,13 @@ impl App {
         }
     }
 
-    /// `/`: the search modal, alone, with its query field focused.
-    fn open_search(&mut self) {
-        self.modals.clear();
-        self.modals.push(Modal::Search);
-        self.search.open();
-    }
-
     /// The panes of the current view, in `Tab` order (the lyrics pane only while shown).
     pub fn panes(&self) -> &'static [Pane] {
         match self.view {
             View::NowPlaying if self.lyrics_shown() => &[Pane::Lyrics, Pane::Queue],
             View::NowPlaying => &[Pane::Queue],
             View::Library => &[Pane::Library, Pane::Queue],
-            View::Download => &[Pane::Jobs],
+            View::Download => &[Pane::Search, Pane::Jobs],
             View::Logs => &[Pane::Logs],
             View::Settings => &[Pane::Settings],
         }
@@ -776,12 +767,14 @@ impl App {
             "Song form"
         } else if self.has_focus() {
             "Prompts"
+        } else if self.modals.is_empty() && self.pane() == Pane::Search && self.filter_row_focused()
+        {
+            "Search field"
         } else if self.modals.is_empty() && self.filter_row_focused() {
             "Filter"
         } else {
             match self.modals.last() {
                 Some(Modal::Song) => "Song",
-                Some(Modal::Search) => "Search",
                 None => self.pane().section(),
             }
         }
@@ -794,6 +787,7 @@ impl App {
             Pane::Queue => self.queue_view.pane.on_filter(),
             Pane::Library => self.library.pane.on_filter(),
             Pane::Jobs => self.downloads.pane.on_filter(),
+            Pane::Search => self.search.pane.on_filter(),
             Pane::Lyrics | Pane::Settings => false,
         }
     }
@@ -803,7 +797,6 @@ impl App {
     fn has_focus(&self) -> bool {
         match (self.modals.last(), self.pane()) {
             (Some(Modal::Song), _) => self.song.has_focus(),
-            (Some(Modal::Search), _) => self.search.has_focus(),
             (None, Pane::Library) => self.library.has_focus(),
             (None, _) => false,
         }
@@ -847,14 +840,14 @@ impl App {
             self.fetch_song();
             dirty = true;
         }
-        if self.modals.contains(&Modal::Search) {
+        if self.view == View::Download {
             if self.search.providers_for != Some(self.connects) {
                 self.search.providers_for = Some(self.connects);
                 self.client.request(Method::Providers {}, Tag::Providers);
             }
-            // New songs (a finished download) can change the hits and markers.
-            if !self.search.query.is_empty() && self.search.loaded_for != key {
-                self.find_in_library();
+            // New songs (a finished download) can change the markers.
+            if !self.search.remote.is_empty() && self.search.looked_up_for != key {
+                self.lookup_remote_hits();
                 dirty = true;
             }
         }
@@ -915,45 +908,33 @@ impl App {
             .request(Method::Song { id }, Tag::SongDetail(song.generation));
     }
 
-    /// Runs the search modal's query against the library and the current provider.
+    /// Runs the search pane's query on the current provider.
     fn find(&mut self) {
         self.clear_info();
-        self.find_in_library();
         let s = &mut self.search;
-        s.remote_generation += 1;
+        s.generation += 1;
         match s.remote_method() {
             Ok(method) => {
-                s.remote_loading = true;
-                s.remote_error = None;
-                self.client
-                    .request(method, Tag::FindRemote(s.remote_generation));
+                s.loading = true;
+                s.error = None;
+                self.client.request(method, Tag::FindRemote(s.generation));
             }
             Err(e) => {
-                s.remote_loading = false;
-                s.remote.clear();
-                s.remote_error = Some(e.to_string());
+                s.loading = false;
+                s.error = Some(e.to_string());
             }
         }
     }
 
-    /// The library part of the search modal, and the in-library lookups of the remote
-    /// hits (both under a new library generation).
-    fn find_in_library(&mut self) {
-        let s = &mut self.search;
-        s.lib_generation += 1;
-        s.lib_loading = true;
-        s.loaded_for = Some((self.store.library_rev, self.connects));
-        self.client
-            .request(s.library_method(), Tag::FindLibrary(s.lib_generation));
-        self.lookup_remote_hits();
-    }
-
+    /// Looks up every hit in the library (`✓` markers), under a new lookup generation.
     fn lookup_remote_hits(&mut self) {
-        let s = &self.search;
+        let s = &mut self.search;
+        s.lookup_generation += 1;
+        s.looked_up_for = Some((self.store.library_rev, self.connects));
         for t in &s.remote {
             self.client.request(
-                Search::lookup_method(&t.id),
-                Tag::InLibrary(s.lib_generation, t.id.clone()),
+                RemoteSearch::lookup_method(&t.id),
+                Tag::InLibrary(s.lookup_generation, t.id.clone()),
             );
         }
     }
@@ -1201,7 +1182,6 @@ impl App {
                 self.log_event(&ev);
                 if let Event::SongUpdated(s) = &ev {
                     self.library.patch(s);
-                    self.search.patch(s);
                     if self.song.id == Some(s.id) {
                         // Tags or lyrics changed: refetch the detail.
                         self.song.loaded_for = None;
@@ -1301,25 +1281,18 @@ impl App {
                 )),
                 Err(e) => self.error(format!("edit: {}", e.message)),
             },
-            Tag::FindLibrary(generation) if generation == self.search.lib_generation => {
-                self.search.lib_loading = false;
-                match reply.and_then(parse::<yamp_proto::SongPage>) {
-                    Ok(page) => self.search.set_library(page.songs),
-                    Err(e) => self.error(format!("search: {}", e.message)),
-                }
-            }
-            Tag::FindRemote(generation) if generation == self.search.remote_generation => {
+            Tag::FindRemote(generation) if generation == self.search.generation => {
                 let s = &mut self.search;
-                s.remote_loading = false;
+                s.loading = false;
                 match reply.and_then(parse) {
                     Ok(tracks) => {
                         s.set_remote(tracks);
                         self.lookup_remote_hits();
                     }
-                    Err(e) => s.remote_error = Some(e.message),
+                    Err(e) => s.error = Some(e.message),
                 }
             }
-            Tag::InLibrary(generation, id) if generation == self.search.lib_generation => {
+            Tag::InLibrary(generation, id) if generation == self.search.lookup_generation => {
                 // A failed lookup just leaves the hit unmarked.
                 if let Ok(page) = reply.and_then(parse::<yamp_proto::SongPage>) {
                     self.search.mark(id, page.songs.first().map(|s| s.id));
@@ -1362,11 +1335,8 @@ impl App {
                 Err(e) => self.error(format!("spectrum: {}", e.message)),
                 Ok(_) => {}
             },
-            Tag::LibraryPage(..)
-            | Tag::SongDetail(_)
-            | Tag::FindLibrary(_)
-            | Tag::FindRemote(_)
-            | Tag::InLibrary(..) => {}
+            Tag::LibraryPage(..) | Tag::SongDetail(_) | Tag::FindRemote(_) | Tag::InLibrary(..) => {
+            }
         }
     }
 }
@@ -1829,6 +1799,7 @@ mod tests {
             song: Some(song(9)),
         });
         app.downloads.sync(&app.store);
+        app.on_key(key(KeyCode::Tab));
         app.on_key(key(KeyCode::Char('i')));
         assert_eq!((app.modals.len(), app.song.id), (1, Some(9)));
         assert_eq!(app.hint_context(), "Song");
@@ -2296,21 +2267,25 @@ mod tests {
     async fn mouse_in_popups() {
         let (mut app, _rx) = owning_app();
         app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
-        app.modals.push(Modal::Search);
-        app.search.prompt = None;
+        app.view = View::Download;
         app.search.query = "x".into();
-        app.search.library = vec![song(1), song(2)];
-        app.search.remote = vec![remote("r-one"), remote("r-two")];
+        app.search.remote_provider = "ytdlp".into();
+        app.search
+            .set_remote(vec![remote("r-one"), remote("r-two")]);
         let r = rows(&render(&app, 100, 30));
-        let (y, l) = row_with(&r, "r-two").unwrap();
-        app.on_term(click(col(l, "r-two"), y as u16));
-        assert_eq!(app.search.selected, 3);
-        let (y, l) = row_with(&r, "song 2").unwrap();
-        app.on_term(click(col(l, "song 2"), y as u16));
-        assert_eq!(app.search.selected, 1);
-        app.on_term(click(col(l, "song 2"), y as u16));
+        let (y2, l) = row_with(&r, "r-two").unwrap();
+        app.on_term(click(col(l, "r-two"), y2 as u16));
+        assert_eq!(app.search.pane.selected_item(), Some(1));
+        assert_eq!(app.pane(), Pane::Search);
+        let (y, l) = row_with(&r, "r-one").unwrap();
+        app.on_term(click(col(l, "r-one"), y as u16));
+        assert_eq!(app.search.pane.selected_item(), Some(0));
+        app.on_term(click(col(l, "r-one"), y as u16));
         assert!(
-            app.logs.texts().iter().any(|t| t.starts_with("queue: add")),
+            app.logs
+                .texts()
+                .iter()
+                .any(|t| t.starts_with("download: request ytdlp:r-one")),
             "double-click = Enter"
         );
 
@@ -2340,8 +2315,8 @@ mod tests {
         app.on_term(wheel(true, col(ll, "line 1 "), ly as u16));
         assert_eq!(app.song.scroll, 3);
         // The search hits under it don't react.
-        app.on_term(click(0, (r.len() - 3) as u16));
-        assert_eq!(app.search.selected, 1);
+        app.on_term(click(0, y2 as u16));
+        assert_eq!(app.search.pane.selected_item(), Some(0));
     }
 
     fn ctrl(c: char) -> KeyEvent {
@@ -2421,73 +2396,78 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn search_modal_from_any_view_drops_stale_replies() {
+    async fn download_search_pane_drops_stale_replies() {
         let (mut app, _rx) = owning_app();
-        app.view = View::Logs;
-        app.on_key(ctrl('f'));
-        assert_eq!(app.modals, [Modal::Search]);
-        assert_eq!(app.hint_context(), "Prompts");
+        app.on_key(alt(KeyCode::Char('3')));
+        assert_eq!((app.view, app.pane()), (View::Download, Pane::Search));
+        assert_eq!(app.hint_context(), "Search field");
         app.sync_views();
         assert_eq!(app.search.providers_for, Some(app.connects));
         app.on_reply(
             Tag::Providers,
             Ok(serde_json::json!([{"name": "ytdlp", "available": true}])),
         );
-        for c in "lofi".chars() {
+        // The field takes every printable key (no `n` next track, no `q` quit).
+        for c in "nq lofi".chars() {
             app.on_key(key(KeyCode::Char(c)));
         }
+        assert!(!app.quit_prompt.shown());
         app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.search.query, "nq lofi");
         assert_eq!(app.hint_context(), "Search");
-        let (lib, rem) = (app.search.lib_generation, app.search.remote_generation);
-        assert!(app.search.lib_loading && app.search.remote_loading);
+        let rem = app.search.generation;
+        assert!(app.search.loading);
 
         // Replies from an older search are dropped.
-        app.on_reply(Tag::FindLibrary(lib - 1), page(vec![song(1)]));
         app.on_reply(
             Tag::FindRemote(rem - 1),
             Ok(serde_json::to_value(vec![remote("old")]).unwrap()),
         );
-        assert!(app.search.library.is_empty() && app.search.remote.is_empty());
-
+        assert!(app.search.remote.is_empty());
         app.on_reply(
             Tag::FindRemote(rem),
             Ok(serde_json::to_value(vec![remote("a"), remote("b")]).unwrap()),
         );
-        app.on_reply(Tag::FindLibrary(lib), page(vec![song(1)]));
-        assert_eq!(app.search.library.len(), 1);
         assert_eq!(app.search.remote.len(), 2);
+        assert_eq!(app.search.pane.selected_item(), Some(0));
         // In-library lookups: only the current generation marks.
-        app.on_reply(Tag::InLibrary(lib - 1, "a".into()), page(vec![song(5)]));
-        app.on_reply(Tag::InLibrary(lib, "b".into()), page(vec![song(6)]));
-        app.on_reply(Tag::InLibrary(lib, "a".into()), page(vec![]));
+        let lk = app.search.lookup_generation;
+        app.on_reply(Tag::InLibrary(lk - 1, "a".into()), page(vec![song(5)]));
+        app.on_reply(Tag::InLibrary(lk, "b".into()), page(vec![song(6)]));
+        app.on_reply(Tag::InLibrary(lk, "a".into()), page(vec![]));
         assert_eq!(
             app.search.in_library,
             std::collections::HashMap::from([("b".to_string(), 6)])
         );
+        app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
+        let r = rows(&render(&app, 100, 30));
+        let b_row = r.iter().find(|l| l.contains(" b ")).unwrap();
+        assert!(b_row.contains('✓'), "{b_row}");
 
-        // A library change reruns the library part (new generation).
+        // A library change reruns the lookups, not the search.
         app.on_client(ClientMsg::Event(Event::LibraryChanged {}));
         assert!(app.sync_views());
-        assert_eq!(app.search.lib_generation, lib + 1);
-        assert_eq!(app.search.remote_generation, rem);
+        assert_eq!(app.search.lookup_generation, lk + 1);
+        assert_eq!(app.search.generation, rem);
 
-        // `i` on a marked hit stacks the song modal; Esc goes back to the search.
+        // `i` on a marked hit opens the song modal.
         app.on_key(key(KeyCode::Char('G')));
         app.on_key(key(KeyCode::Char('i')));
-        assert_eq!(app.modals, [Modal::Search, Modal::Song]);
+        assert_eq!(app.modals, [Modal::Song]);
         assert_eq!(app.song.id, Some(6));
         app.on_key(key(KeyCode::Esc));
-        assert_eq!(app.modals, [Modal::Search]);
-        // A remote download request from the modal is logged.
+        // A download request is logged; Tab goes to the jobs.
         app.on_key(key(KeyCode::Up));
         app.on_key(key(KeyCode::Char('a')));
         assert_eq!(
             app.logs.texts().last(),
             Some(&"download: request ytdlp:a, then add it at the end")
         );
-        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.pane(), Pane::Jobs);
+        // `Ctrl-F` no longer opens a popup.
+        app.on_key(ctrl('f'));
         assert!(app.modals.is_empty());
-        assert_eq!(app.view, View::Logs);
     }
 
     #[tokio::test]
