@@ -459,6 +459,10 @@ impl App {
                 true
             }
             ListOp::Scroll(rows) if list == ListId::Lyrics => self.scroll_lyrics(isize::from(rows)),
+            ListOp::Scroll(rows) if list == ListId::Downloads => {
+                self.downloads.pane.scroll(rows);
+                true
+            }
             ListOp::Scroll(rows) if list == ListId::Library => {
                 self.library.pane.scroll(rows);
                 true
@@ -485,7 +489,7 @@ impl App {
         match list {
             ListId::Queue => self.queue_view.pane.select(i),
             ListId::Library => self.library.pane.select(i),
-            ListId::Downloads => self.downloads.select(i, &self.store),
+            ListId::Downloads => self.downloads.pane.select(i),
             ListId::SearchLibrary => self.search.select(false, i),
             ListId::SearchRemote => self.search.select(true, i),
             ListId::SongTags => self.song.select_tag(i),
@@ -755,7 +759,8 @@ impl App {
             Pane::Logs => self.logs.pane.on_filter(),
             Pane::Queue => self.queue_view.pane.on_filter(),
             Pane::Library => self.library.pane.on_filter(),
-            Pane::Lyrics | Pane::Jobs => false,
+            Pane::Jobs => self.downloads.pane.on_filter(),
+            Pane::Lyrics => false,
         }
     }
 
@@ -1150,6 +1155,7 @@ impl App {
                 }
                 self.store.apply(ev);
                 self.queue_view.sync(&self.store.queue);
+                self.downloads.sync(&self.store);
             }
             ClientMsg::Reply { tag, reply } => self.on_reply(tag, reply),
         }
@@ -1215,7 +1221,10 @@ impl App {
                 Err(e) => self.error(format!("providers: {}", e.message)),
             },
             Tag::Jobs => match reply.and_then(parse) {
-                Ok(jobs) => self.store.set_downloads(jobs),
+                Ok(jobs) => {
+                    self.store.set_downloads(jobs);
+                    self.downloads.sync(&self.store);
+                }
                 Err(e) => self.error(format!("downloads: {}", e.message)),
             },
             Tag::DaemonInfo => {
@@ -1760,6 +1769,7 @@ mod tests {
             job: Box::new(job),
             song: Some(song(9)),
         });
+        app.downloads.sync(&app.store);
         app.on_key(key(KeyCode::Char('i')));
         assert_eq!((app.modals.len(), app.song.id), (1, Some(9)));
         assert_eq!(app.hint_context(), "Song");

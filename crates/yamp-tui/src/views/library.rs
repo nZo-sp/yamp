@@ -11,7 +11,7 @@ use yamp_proto::{EnqueuePosition, Method, Song, SongId, SongPage, SongSort};
 
 use super::input::{Prompt, PromptKey};
 use super::list_pane::{ListKey, ListPane, highlighted};
-use super::{Action, fmt_ago, fmt_ms, now_secs};
+use super::{Action, fit, fmt_ago, fmt_ms, now_secs};
 use crate::app::{App, Pane};
 use crate::fuzzy::song_line;
 use crate::mouse::{Hit, Hits, ListId};
@@ -404,21 +404,6 @@ fn row(widths: &[u16; 7], cells: &[(String, Vec<usize>); 7], style: Style) -> Li
         }
     }
     Line::from(spans)
-}
-
-/// The longest prefix of `text` at most `width` cells wide.
-fn fit(text: &str, width: usize) -> String {
-    let mut out = String::new();
-    let mut used = 0;
-    for c in text.chars() {
-        let w = Span::raw(c.to_string()).width();
-        if used + w > width {
-            break;
-        }
-        used += w;
-        out.push(c);
-    }
-    out
 }
 
 /// The `Plays` column: blank for 0.

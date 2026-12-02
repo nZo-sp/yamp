@@ -103,14 +103,19 @@ pub fn draw(f: &mut Frame, app: &App) {
     }
 }
 
-/// The body rows of a bordered table with a one-line header drawn in `area`.
-pub fn table_rows(area: Rect) -> Rect {
-    let inner = block().inner(area);
-    Rect {
-        y: inner.y + 1,
-        height: inner.height.saturating_sub(1),
-        ..inner
+/// The longest prefix of `text` at most `width` cells wide.
+pub fn fit(text: &str, width: usize) -> String {
+    let mut out = String::new();
+    let mut used = 0;
+    for c in text.chars() {
+        let w = Span::raw(c.to_string()).width();
+        if used + w > width {
+            break;
+        }
+        used += w;
+        out.push(c);
     }
+    out
 }
 
 /// A bordered block with rounded corners: the one border style of the TUI.

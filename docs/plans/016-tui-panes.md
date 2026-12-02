@@ -25,7 +25,7 @@ of R1.
 - [x] 3. [L] Library on `ListPane`: load every song matching `t`/`u`/`o` in pages of 1000 (reload on change/reconnect/filter change), instant filter, blank = sort order; remove the finder popup and `Ctrl-P` (S3) + tests.
 - [x] 4. [M] Library view layout: one-line mini player (clickable transport) on top, library + queue panes side by side, stacked under 100 columns (S2) + tests.
 - [x] 5. [M] Now playing: lyrics pane always shown in the full layout (timed roll, plain static + scroll when focused, `no lyrics`), hidden in compact; remove the big visualizer `v`/`r` (S1) + tests.
-- [ ] 6. [S] Download jobs on `ListPane` (filter row) + test.
+- [x] 6. [S] Download jobs on `ListPane` (filter row) + test.
 - [ ] 7. [S] Help overlay, module doc, README.
 
 ## Review notes
