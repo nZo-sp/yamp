@@ -2,17 +2,19 @@
 //! via `settings.get`/`settings.set`) and **TUI** (`tui.toml`). Choice rows: `←`/`→` pick
 //! the previous / next value, `Enter` the next one (wrapping); TUI values are saved by the
 //! app at once, daemon values are sent as a `settings.set` patch. Group headings can't be
-//! selected; `Address` is read-only (D9).
+//! selected; `Address` is read-only (D9). `Enter` on a path row edits it in place (D6);
+//! a changed `Library folder` asks `[y/N]` first (D7).
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Rect};
+use ratatui::layout::{Constraint, Position, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table};
 use yamp_proto::Method;
 
 use super::Action;
+use super::input::{Prompt, PromptKey};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::settings::{FPS_CHOICES, TuiSettings};
@@ -163,19 +165,35 @@ impl Item {
     }
 }
 
+/// An open edit of a path row (on the cursor's row).
+#[derive(Debug)]
+enum Edit {
+    Typing(Prompt<()>),
+    /// D7: the new `Library folder`, waiting for `y`.
+    Confirm(String),
+}
+
 #[derive(Debug)]
 pub struct Settings {
     /// Index into [`ITEMS`]; never a heading.
     cursor: usize,
+    edit: Option<Edit>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             cursor: first_selectable(),
+            edit: None,
         }
     }
 }
+
+const COLUMNS: [Constraint; 3] = [
+    Constraint::Length(18),
+    Constraint::Fill(1),
+    Constraint::Length(38),
+];
 
 fn first_selectable() -> usize {
     ITEMS.iter().position(|i| i.selectable()).unwrap_or(0)
@@ -190,6 +208,9 @@ impl Settings {
     /// `tui` (→ [`Action::SettingsChanged`]), a daemon one asks for a `settings.set`
     /// (→ [`Action::DaemonSetting`]; nothing while `daemon` has no values).
     pub fn on_key(&mut self, key: KeyEvent, tui: &mut TuiSettings, daemon: Daemon) -> Action {
+        if self.edit.is_some() {
+            return self.edit_key(key, daemon);
+        }
         if key
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
@@ -204,10 +225,68 @@ impl Settings {
             KeyCode::Char('G') | KeyCode::End => self.cursor = last_selectable(),
             KeyCode::Left => return item.step(tui, daemon, -1, false),
             KeyCode::Right => return item.step(tui, daemon, 1, false),
-            KeyCode::Enter => return item.step(tui, daemon, 1, true),
+            KeyCode::Enter => match (item, daemon.settings()) {
+                (Item::LibraryPath | Item::DownloadsSubdir, Some(_)) => {
+                    let text = item.text(daemon);
+                    self.edit = Some(Edit::Typing(Prompt::new((), item.label(), text)));
+                }
+                _ => return item.step(tui, daemon, 1, true),
+            },
             _ => return Action::Ignored,
         }
         Action::Redraw
+    }
+
+    /// A path edit or the library confirm is open: it takes every key.
+    pub fn has_focus(&self) -> bool {
+        self.edit.is_some()
+    }
+
+    fn edit_key(&mut self, key: KeyEvent, daemon: Daemon) -> Action {
+        let item = ITEMS[self.cursor];
+        let patch = |path: String| {
+            let (library_path, downloads_subdir) = match item {
+                Item::LibraryPath => (Some(path), None),
+                _ => (None, Some(path)),
+            };
+            Action::DaemonSetting(Method::SettingsSet {
+                library_path,
+                downloads_subdir,
+                volume: None,
+                lyrics_auto_fetch: None,
+            })
+        };
+        match self.edit.as_mut() {
+            Some(Edit::Typing(prompt)) => match prompt.on_key(key) {
+                PromptKey::Editing => Action::Redraw,
+                PromptKey::Cancel => {
+                    self.edit = None;
+                    Action::Redraw
+                }
+                PromptKey::Submit => {
+                    let text = prompt.text.trim().to_string();
+                    self.edit = None;
+                    if text == item.text(daemon) {
+                        Action::Redraw
+                    } else if item == Item::LibraryPath {
+                        self.edit = Some(Edit::Confirm(text));
+                        Action::Redraw
+                    } else {
+                        patch(text)
+                    }
+                }
+            },
+            Some(Edit::Confirm(_)) => {
+                let Some(Edit::Confirm(path)) = self.edit.take() else {
+                    unreachable!("matched above");
+                };
+                match key.code {
+                    KeyCode::Char('y' | 'Y') => patch(path),
+                    _ => Action::Redraw,
+                }
+            }
+            None => Action::Ignored,
+        }
     }
 
     /// Moves the cursor to the next selectable row in direction `dir` (stays at the ends).
@@ -224,7 +303,7 @@ impl Settings {
 
     /// Mouse: puts the cursor on row `i`; false for a heading or past the end.
     pub fn select(&mut self, i: usize) -> bool {
-        if ITEMS.get(i).is_some_and(|item| item.selectable()) {
+        if self.edit.is_none() && ITEMS.get(i).is_some_and(|item| item.selectable()) {
             self.cursor = i;
             true
         } else {
@@ -283,6 +362,15 @@ impl Settings {
                     }
                 }
             };
+            let value = match (&self.edit, i == self.cursor) {
+                // The prompt is drawn over the cell below.
+                (Some(Edit::Typing(_)), true) => Line::default(),
+                (Some(Edit::Confirm(path)), true) => Line::from(Span::styled(
+                    format!("rescan library at {path}? [y/N]"),
+                    Style::new().fg(Color::Yellow).bold(),
+                )),
+                _ => value,
+            };
             let label = if *item == Item::Address {
                 Span::styled(format!("  {}", item.label()), Style::new().dim())
             } else {
@@ -293,21 +381,17 @@ impl Settings {
                 Cell::from(value),
                 Cell::from(Span::styled(item.about(), Style::new().dim())),
             ]);
-            if i == self.cursor && focused {
+            if i == self.cursor && focused && self.edit.is_none() {
                 row.reversed()
             } else {
                 row
             }
         });
-        let table = Table::new(
-            rows,
-            [
-                Constraint::Length(18),
-                Constraint::Fill(1),
-                Constraint::Length(38),
-            ],
-        );
+        let table = Table::new(rows, COLUMNS);
         f.render_widget(table, inner);
+        if let Some(Edit::Typing(prompt)) = &self.edit {
+            self.draw_prompt(f, inner, prompt);
+        }
         let n = ITEMS.len() as u16;
         let list = Rect {
             height: inner.height.min(n),
@@ -327,16 +411,52 @@ impl Settings {
                 ..inner
             };
             let item = ITEMS[self.cursor];
-            let text = match item {
-                Item::Address => "read-only: edit config.toml and restart the daemon",
-                Item::LibraryPath | Item::DownloadsSubdir => "the daemon checks paths on save",
-                _ if item.is_daemon() && daemon.settings().is_none() => {
-                    "waiting for the daemon's settings"
+            let text = match (&self.edit, item) {
+                (Some(Edit::Typing(_)), _) => "⏎ save · Esc cancel · ←/→ move the cursor",
+                (Some(Edit::Confirm(_)), _) => {
+                    "y rescans the library at the new folder · any key cancels"
                 }
-                _ => "←/→ change · ⏎ next value · saved at once",
+                (None, item) => match item {
+                    Item::Address => "read-only: edit config.toml and restart the daemon",
+                    _ if item.is_daemon() && daemon.settings().is_none() => {
+                        "waiting for the daemon's settings"
+                    }
+                    Item::LibraryPath | Item::DownloadsSubdir => {
+                        "⏎ edit the path (checked by the daemon)"
+                    }
+                    _ => "←/→ change · ⏎ next value · saved at once",
+                },
             };
             f.render_widget(Paragraph::new(text).dim(), help);
         }
+    }
+}
+
+impl Settings {
+    /// The path prompt over the cursor row's value cell, scrolled so the text cursor shows.
+    fn draw_prompt(&self, f: &mut Frame, inner: Rect, prompt: &Prompt<()>) {
+        let y = inner.y + self.cursor as u16;
+        if y >= inner.bottom() {
+            return;
+        }
+        let [_, cell, _] = ratatui::layout::Layout::horizontal(COLUMNS)
+            .spacing(1)
+            .areas(Rect {
+                y,
+                height: 1,
+                ..inner
+            });
+        let width = usize::from(cell.width);
+        if width == 0 {
+            return;
+        }
+        let skip = (prompt.cursor() + 1).saturating_sub(width);
+        let text: String = prompt.text.chars().skip(skip).take(width).collect();
+        f.render_widget(
+            Paragraph::new(text).style(Style::new().fg(Color::Yellow).underlined()),
+            cell,
+        );
+        f.set_cursor_position(Position::new(cell.x + (prompt.cursor() - skip) as u16, y));
     }
 }
 
@@ -362,6 +482,7 @@ mod tests {
     fn at(item: Item) -> Settings {
         Settings {
             cursor: ITEMS.iter().position(|i| *i == item).unwrap(),
+            edit: None,
         }
     }
 
@@ -465,13 +586,114 @@ mod tests {
                 }
             }
         }
-        // Read-only and path rows don't change with values either (paths: task 3).
+        // The read-only row doesn't change with values either.
         let on = daemon_settings(true);
         let mut v = at(Item::Address);
         assert_eq!(
             v.on_key(key(KeyCode::Enter), &mut s, Daemon::Loaded(&on)),
             Action::Redraw
         );
+    }
+
+    fn type_str(v: &mut Settings, s: &mut TuiSettings, d: Daemon, text: &str) {
+        for c in text.chars() {
+            assert_eq!(v.on_key(key(KeyCode::Char(c)), s, d), Action::Redraw);
+        }
+    }
+
+    fn path_patch(library: Option<&str>, downloads: Option<&str>) -> Action {
+        Action::DaemonSetting(Method::SettingsSet {
+            library_path: library.map(Into::into),
+            downloads_subdir: downloads.map(Into::into),
+            volume: None,
+            lyrics_auto_fetch: None,
+        })
+    }
+
+    #[test]
+    fn path_edit_sends_and_cancels() {
+        let mut v = at(Item::DownloadsSubdir);
+        let mut s = TuiSettings::default();
+        let set = daemon_settings(true);
+        let d = Daemon::Loaded(&set);
+        // ←/→ do nothing on a path row.
+        assert_eq!(v.on_key(key(KeyCode::Left), &mut s, d), Action::Redraw);
+        assert!(!v.has_focus());
+
+        assert_eq!(v.on_key(key(KeyCode::Enter), &mut s, d), Action::Redraw);
+        assert!(v.has_focus());
+        // Global keys are text now, ←/→ move the text cursor.
+        assert!(!v.select(3), "no mouse row change while editing");
+        type_str(&mut v, &mut s, d, "/new");
+        v.on_key(key(KeyCode::Left), &mut s, d);
+        type_str(&mut v, &mut s, d, "s");
+        assert_eq!(
+            v.on_key(key(KeyCode::Enter), &mut s, d),
+            path_patch(None, Some("downloads/nesw"))
+        );
+        assert!(!v.has_focus());
+
+        // Unchanged → nothing; Esc cancels.
+        v.on_key(key(KeyCode::Enter), &mut s, d);
+        assert_eq!(v.on_key(key(KeyCode::Enter), &mut s, d), Action::Redraw);
+        assert!(!v.has_focus());
+        v.on_key(key(KeyCode::Enter), &mut s, d);
+        type_str(&mut v, &mut s, d, "x");
+        assert_eq!(v.on_key(key(KeyCode::Esc), &mut s, d), Action::Redraw);
+        assert!(!v.has_focus());
+
+        // No values: no edit.
+        assert_eq!(
+            v.on_key(key(KeyCode::Enter), &mut s, Daemon::Waiting),
+            Action::Redraw
+        );
+        assert!(!v.has_focus());
+    }
+
+    #[test]
+    fn library_path_asks_first() {
+        let mut v = at(Item::LibraryPath);
+        let mut s = TuiSettings::default();
+        let set = daemon_settings(true);
+        let d = Daemon::Loaded(&set);
+        v.on_key(key(KeyCode::Enter), &mut s, d);
+        v.on_key(
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &mut s,
+            d,
+        );
+        type_str(&mut v, &mut s, d, "/other");
+        assert_eq!(v.on_key(key(KeyCode::Enter), &mut s, d), Action::Redraw);
+        assert!(v.has_focus(), "asking");
+        assert_eq!(v.on_key(key(KeyCode::Char('n')), &mut s, d), Action::Redraw);
+        assert!(!v.has_focus());
+
+        v.on_key(key(KeyCode::Enter), &mut s, d);
+        v.on_key(
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &mut s,
+            d,
+        );
+        type_str(&mut v, &mut s, d, "/other");
+        v.on_key(key(KeyCode::Enter), &mut s, d);
+        assert_eq!(
+            v.on_key(key(KeyCode::Enter), &mut s, d),
+            Action::Redraw,
+            "default no"
+        );
+        v.on_key(key(KeyCode::Enter), &mut s, d);
+        v.on_key(
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &mut s,
+            d,
+        );
+        type_str(&mut v, &mut s, d, "/other");
+        v.on_key(key(KeyCode::Enter), &mut s, d);
+        assert_eq!(
+            v.on_key(key(KeyCode::Char('y')), &mut s, d),
+            path_patch(Some("/other"), None)
+        );
+        assert!(!v.has_focus());
     }
 
     #[test]

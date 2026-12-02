@@ -116,7 +116,7 @@ impl MetaForm {
         });
         f.render_widget(Paragraph::new(lines.collect::<Vec<_>>()).block(block), area);
         let p = &self.fields[self.focus];
-        let x = inner.x + (1 + LABEL_WIDTH + p.text.chars().count()) as u16;
+        let x = inner.x + (1 + LABEL_WIDTH + p.cursor()) as u16;
         let y = inner.y + self.focus as u16;
         if y < inner.bottom() {
             f.set_cursor_position(Position::new(x.min(inner.right().saturating_sub(1)), y));

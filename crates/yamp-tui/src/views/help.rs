@@ -107,7 +107,8 @@ pub const KEYMAP: &[Section] = &[
                 "save / cancel (empty clears a field)",
                 Some("save/cancel"),
             ),
-            ("C-u  C-w", "clear / delete word", None),
+            ("← → Home End", "move the text cursor", None),
+            ("C-u  C-w", "clear before the cursor / delete word", None),
         ],
     ),
     (
@@ -136,7 +137,8 @@ pub const KEYMAP: &[Section] = &[
                 "clear the query, then go to the results",
                 Some("clear"),
             ),
-            ("C-u  C-w", "clear / delete word", None),
+            ("← → Home End", "move the text cursor", None),
+            ("C-u  C-w", "clear before the cursor / delete word", None),
         ],
     ),
     (
@@ -165,7 +167,11 @@ pub const KEYMAP: &[Section] = &[
         &[
             ("↑↓  g G", "select a setting", None),
             ("←  →", "previous / next value (saved)", Some("change")),
-            ("⏎", "next value, wrapping", Some("next")),
+            (
+                "⏎",
+                "next value, wrapping; edit a folder path",
+                Some("next/edit"),
+            ),
         ],
     ),
     (
@@ -178,14 +184,16 @@ pub const KEYMAP: &[Section] = &[
                 "clear the query, then go to the items",
                 Some("clear"),
             ),
-            ("C-u  C-w", "clear / delete word", None),
+            ("← → Home End", "move the text cursor", None),
+            ("C-u  C-w", "clear before the cursor / delete word", None),
         ],
     ),
     (
         "Prompts",
         &[
             ("⏎  Esc", "submit / cancel", Some("submit/cancel")),
-            ("C-u  C-w", "clear / delete word", None),
+            ("← → Home End", "move the text cursor", None),
+            ("C-u  C-w", "clear before the cursor / delete word", None),
         ],
     ),
     (

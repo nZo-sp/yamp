@@ -826,6 +826,7 @@ impl App {
         match (self.modals.last(), self.pane()) {
             (Some(Modal::Song), _) => self.song.has_focus(),
             (None, Pane::Library) => self.library.has_focus(),
+            (None, Pane::Settings) => self.settings_view.has_focus(),
             (None, _) => false,
         }
     }
@@ -3039,6 +3040,32 @@ mod tests {
         assert!(row("Downloads folder").contains("downloads"));
         assert!(row("Auto lyrics").contains("[on]"));
         assert!(row("Address").contains("127.0.0.1:7700"));
+
+        // A double-click on a path row edits it; typed keys are text, not global keys.
+        assert!(app.on_list(ListId::Settings, ListOp::Activate(1)));
+        assert_eq!(app.hint_context(), "Prompts");
+        for c in "/x y".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        assert_eq!(app.pane(), Pane::Settings);
+        assert!(!app.help);
+        let r = rows(&render(&app, 100, 14));
+        assert!(
+            row_with(&r, "Library folder")
+                .unwrap()
+                .1
+                .contains("/music/x y")
+        );
+        app.on_key(key(KeyCode::Enter));
+        let r = rows(&render(&app, 100, 14));
+        assert!(
+            row_with(&r, "Library folder")
+                .unwrap()
+                .1
+                .contains("rescan library at /music/x y? [y/N]")
+        );
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.hint_context(), "Settings", "Esc = no");
     }
 
     #[tokio::test]
