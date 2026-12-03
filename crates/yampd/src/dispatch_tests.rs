@@ -90,6 +90,34 @@ fn library_event(p: Push) -> Option<proto::Event> {
 }
 
 #[tokio::test]
+async fn delete_song_removes_file_row_and_queue_entry() {
+    let mut f = fixture(&["a.wav", "b.wav"]).await;
+    let a = f.id("a.wav").await;
+    let result: proto::SongDeleteResult =
+        f.ok("library.delete_songs", json!({"ids": [a]})).await;
+    assert_eq!(result.deleted, vec![a]);
+    assert!(result.failed.is_empty());
+    assert!(!f.music().join("a.wav").exists());
+    let page: SongPage = f.ok("library.songs", Value::Null).await;
+    assert!(page.songs.iter().all(|song| song.id != a));
+    assert_eq!(f.next_event().await, Event::LibraryChanged {});
+}
+
+#[tokio::test]
+async fn bulk_delete_is_best_effort() {
+    let mut f = fixture(&["a.wav", "b.wav"]).await;
+    let a = f.id("a.wav").await;
+    let b = f.id("b.wav").await;
+    std::fs::remove_file(f.music().join("a.wav")).unwrap();
+    let result: proto::SongDeleteResult =
+        f.ok("library.delete_songs", json!({"ids": [a, b]})).await;
+    assert_eq!(result.deleted, vec![b]);
+    assert_eq!(result.failed[0].id, a);
+    assert!(f.music().join("b.wav").exists() == false);
+    assert_eq!(f.next_event().await, Event::LibraryChanged {});
+}
+
+#[tokio::test]
 async fn player_events_are_bridged_with_songs() {
     let mut f = fixture(&["a.wav"]).await;
     let status: Status = f.ok("player.play", Value::Null).await;

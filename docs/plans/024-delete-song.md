@@ -24,7 +24,7 @@ queue coordination, API routes, and TUI confirmation.
 
 - [x] 1. [M] Add library and queue primitives for deleting song rows and all queue entries
       matching song ids; add focused unit tests.
-- [ ] 2. [L] Add protocol methods/results, dispatcher deletion flow with path containment,
+- [x] 2. [L] Add protocol methods/results, dispatcher deletion flow with path containment,
       rescan serialization, queue coordination, events, HTTP routes, and daemon tests.
 - [ ] 3. [M] Add Library and Song modal confirmation flows for single and bulk deletion,
       including reload/close/error handling and TUI tests.

@@ -140,6 +140,12 @@ pub enum Method {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         genre: Option<String>,
     },
+    /// `DELETE /library/songs/{id}`: removes the file and library row.
+    #[serde(rename = "library.delete_song")]
+    DeleteSong { id: SongId },
+    /// `POST /library/songs/delete`: best-effort removal of all listed songs.
+    #[serde(rename = "library.delete_songs")]
+    DeleteSongs { ids: Vec<SongId> },
     /// `POST /library/songs/{id}/plays/reset`: deletes the song's play history.
     #[serde(rename = "library.reset_plays")]
     ResetPlays { id: SongId },
@@ -249,6 +255,8 @@ pub const METHOD_NAMES: &[&str] = &[
     "library.fetch_lyrics",
     "library.mark_lyrics_synced",
     "library.update_song",
+    "library.delete_song",
+    "library.delete_songs",
     "library.reset_plays",
     "library.tags",
     "library.rescan",

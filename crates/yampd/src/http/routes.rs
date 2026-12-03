@@ -440,6 +440,22 @@ pub static ROUTES: &[Route] = &[
         example: None,
     },
     Route {
+        verb: Verb::Delete,
+        path: "/library/songs/{id}",
+        method: "library.delete_song",
+        summary: "Hard-delete a song's file and library row.",
+        params: &[ID],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/library/songs/delete",
+        method: "library.delete_songs",
+        summary: "Best-effort hard-delete of songs; returns deleted ids and per-id failures.",
+        params: &[p("ids", In::Body, Ty::IntList, true, "Song ids.")],
+        example: Some(r#"{"ids": [1, 2]}"#),
+    },
+    Route {
         verb: Verb::Post,
         path: "/library/songs/{id}/lyrics/synced",
         method: "library.mark_lyrics_synced",

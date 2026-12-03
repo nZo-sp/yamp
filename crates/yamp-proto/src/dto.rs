@@ -56,6 +56,19 @@ pub struct SongEdit {
     pub warning: Option<String>,
 }
 
+/// Result of a best-effort bulk song deletion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SongDeleteResult {
+    pub deleted: Vec<SongId>,
+    pub failed: Vec<SongDeleteFailure>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SongDeleteFailure {
+    pub id: SongId,
+    pub error: String,
+}
+
 /// A song with its lyrics (`library.song`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SongDetail {

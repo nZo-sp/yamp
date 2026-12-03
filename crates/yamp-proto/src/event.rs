@@ -29,7 +29,7 @@ pub enum Event {
     LoopChanged {
         enabled: bool,
     },
-    /// Songs were added, moved or flagged missing (refetch lists).
+    /// Songs were added, moved, deleted or flagged missing (refetch lists).
     LibraryChanged {},
     /// A song's tags or lyrics changed.
     SongUpdated(Song),

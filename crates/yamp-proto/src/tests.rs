@@ -117,6 +117,8 @@ fn all_methods() -> Vec<Method> {
             year: Some(1997),
             genre: None,
         },
+        Method::DeleteSong { id: 3 },
+        Method::DeleteSongs { ids: vec![3, 4] },
         Method::ResetPlays { id: 3 },
         Method::Tags {},
         Method::Rescan {},

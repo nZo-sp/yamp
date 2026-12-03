@@ -2,6 +2,7 @@
 //! the settings, and converts results to `yamp-proto` DTOs. REST and WebSocket are thin
 //! adapters over [`Dispatcher::dispatch`].
 
+use std::path::Path;
 use std::sync::{Arc, Weak};
 
 use serde::Serialize;
@@ -317,6 +318,19 @@ impl Dispatcher {
                 }
                 json(self.update_song(SongId(id), edit).await?)
             }
+            Method::DeleteSong { id } => {
+                let result = self.delete_songs(vec![SongId(id)]).await?;
+                if let Some(failure) = result.failed.first() {
+                    let code = (failure.error == "song not found")
+                        .then_some(ErrorCode::NotFound)
+                        .unwrap_or(ErrorCode::Internal);
+                    return Err(ApiError::new(code, failure.error.clone()));
+                }
+                json(serde_json::json!({}))
+            }
+            Method::DeleteSongs { ids } => {
+                json(self.delete_songs(ids.into_iter().map(SongId).collect()).await?)
+            }
             Method::Tags {} => {
                 let tags = self.lib(|lib| lib.all_tags()).await?;
                 let tags: Vec<_> = tags
@@ -625,6 +639,83 @@ impl Dispatcher {
         })
     }
 
+    async fn delete_songs(&self, ids: Vec<SongId>) -> ApiResult<proto::SongDeleteResult> {
+        let mut ids = ids;
+        ids.sort_unstable_by_key(|id| id.0);
+        ids.dedup();
+        if ids.is_empty() {
+            return Err(ApiError::invalid_params("`ids` is empty"));
+        }
+
+        let _one_at_a_time = self.0.scan_lock.lock().await;
+        let targets = self
+            .lib({
+                let ids = ids.clone();
+                move |lib| {
+                    Ok(ids
+                        .into_iter()
+                        .map(|id| match lib.song(id) {
+                            Ok(song) => Ok((id, song.missing, song.rel_path)),
+                            Err(yamp_library::Error::SongNotFound(_)) => {
+                                Err((id, "song not found".to_string()))
+                            }
+                            Err(e) => Err((id, e.to_string())),
+                        })
+                        .collect::<Vec<_>>())
+                }
+            })
+            .await?;
+
+        let present = targets
+            .iter()
+            .filter_map(|target| target.as_ref().ok().map(|(id, _, _)| *id))
+            .collect::<Vec<_>>();
+        if !present.is_empty() {
+            self.send(Command::RemoveSongs(present)).await?;
+        }
+
+        let root = self.0.settings.config().library_path;
+        let file_results = tokio::task::spawn_blocking(move || {
+            targets
+                .into_iter()
+                .map(|target| match target {
+                    Err(failure) => Err(failure),
+                    Ok((id, true, _)) => Ok(id),
+                    Ok((id, false, rel_path)) => {
+                        delete_song_file(&root, &rel_path).map(|()| id).map_err(|e| (id, e))
+                    }
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|e| ApiError::internal(format!("delete task failed: {e}")))?;
+
+        let mut result = proto::SongDeleteResult {
+            deleted: Vec::new(),
+            failed: Vec::new(),
+        };
+        for file_result in file_results {
+            let id = match file_result {
+                Ok(id) => id,
+                Err((id, error)) => {
+                    result.failed.push(proto::SongDeleteFailure { id: id.0, error });
+                    continue;
+                }
+            };
+            match self.lib(move |lib| lib.delete_songs(&[id])).await {
+                Ok(()) => result.deleted.push(id.0),
+                Err(e) => result.failed.push(proto::SongDeleteFailure {
+                    id: id.0,
+                    error: e.to_string(),
+                }),
+            }
+        }
+        if !result.deleted.is_empty() {
+            self.emit(proto::Event::LibraryChanged {});
+        }
+        Ok(result)
+    }
+
     /// Rescans the library folder on a separate DB connection (so the library thread
     /// stays responsive) and emits `library_changed` if anything changed.
     pub async fn rescan(&self) -> ApiResult<proto::ScanReport> {
@@ -678,6 +769,16 @@ impl Dispatcher {
         }
         Ok(applied.settings)
     }
+}
+
+fn delete_song_file(root: &Path, rel_path: &str) -> Result<(), String> {
+    let root = std::fs::canonicalize(root).map_err(|e| format!("library root: {e}"))?;
+    let path = root.join(rel_path);
+    let target = std::fs::canonicalize(&path).map_err(|e| format!("song file: {e}"))?;
+    if !target.starts_with(&root) {
+        return Err("song path is outside the library".into());
+    }
+    std::fs::remove_file(target).map_err(|e| format!("remove file: {e}"))
 }
 
 /// Forwards player events as proto events, resolving song ids through the library, hands
