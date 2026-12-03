@@ -23,7 +23,20 @@ pub fn markdown(base: &str) -> String {
          Codes: `invalid_request`, `invalid_params`, `unknown_method`, `not_found`, `no_match`, \
          `empty_library`, `forbidden`, `unavailable`, `provider_failed` (502), `internal`.\n\
          - Tag expressions: `,` = AND, `|` = OR, and OR binds tighter: `rock|metal,live` = \
-         (rock OR metal) AND live. Tags are trimmed and lowercased.\n\
+          (rock OR metal) AND live. Tags are trimmed and lowercased.\n\
+         ## Agent download rules\n\n\
+         When a user asks for music by a category, vibe, year, genre, mood or language, \
+         first use `GET /library/songs` to retrieve every matching song (page with `limit` \
+         and `offset` as needed) and sum their `duration_ms`. Missing durations count as zero. \
+         If the total is less than 3,600,000 ms (one hour), search a provider and download \
+         enough new songs to bring that category to at least one hour.\n\n\
+         Always tag every downloaded song with all applicable facets using \
+         `POST /library/songs/{{id}}/tags/{{tag}}` after `download_finished` supplies its library \
+         id. Use these normalized tag forms: `year:<value>` (for example `year:90s`), \
+         `genre:<value>` (for example `genre:alt-rock`), `language:<ISO-639-code>` \
+         (for example `language:it`), `vibe:<value>` (for example `vibe:party`), and \
+         `category:<value>` for the user's requested category. Keep the same tags on every \
+         song downloaded for that request.\n\n\
          - Player commands return the new status; queue commands return the queue.\n\
          - OpenAPI 3 document: {base}/openapi.json\n"
     );
@@ -288,6 +301,10 @@ mod tests {
         ] {
             assert_eq!(md.matches(&format!("\n## {t}\n")).count(), 1, "## {t}");
         }
+        assert!(md.contains("## Agent download rules"));
+        assert!(md.contains("3,600,000 ms"));
+        assert!(md.contains("language:<ISO-639-code>"));
+        assert!(md.contains("category:<value>"));
         for r in ROUTES {
             let head = format!("### `{} {}`", r.verb.as_str(), r.path);
             assert!(md.contains(&head), "markdown lacks {head}");
