@@ -1,7 +1,7 @@
 # Intent: audio device recovery + output picker
 
-Status: **specced** (2026-12-03). See [spec 020](../specs/020-audio-device.md) and
-[plan 026](../plans/026-audio-device.md).
+Status: **implemented** (2026-12-03). See the [audio module](../modules/audio.md) and
+[TUI module](../modules/tui.md).
 
 ## Idea
 Keep playing through device changes, and let the user choose the output device.

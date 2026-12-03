@@ -110,57 +110,12 @@ doc is deleted.
 
 | Doc | Read when |
 |---|---|
-| `docs/specs/001-yamp-v1.md` | Any work on v1: architecture, decisions, API, queue behavior |
-| `docs/specs/002-single-binary.md` | Single `yamp` binary: auto/daemon/TUI modes, detection, quit prompt |
-| `docs/specs/003-metadata-and-tui.md` | Download metadata, song edit API, queue ops; TUI status bar, logs, queue selection, song modal, search modal |
-| `docs/specs/004-tui-polish.md` | TUI polish: transport buttons, LED volume, animation, popup shadow, mouse |
-| `docs/specs/005-lyrics-fetch.md` | Lyrics fetching (LRCLIB), check marker, manual fetch, rolling synced lyrics |
-| `docs/specs/006-live-spectrum.md` | Live spectrum: sink tap, FFT bands, `spectrum.subscribe`, TUI equalizer + big visualizer |
-| `docs/specs/007-stop-daemon.md` | `yamp --stop`, attached-TUI quit prompt (default no) |
-| `docs/specs/008-lyrics-sync.md` | Lyrics with mismatched duration: fallback hits, needs-sync flag, `[+T]`/`[-T]` gap tags |
-| `docs/specs/009-mouse-lists-finder.md` | Mouse on lists (click/double-click/wheel, popups), `Ctrl-P` fuzzy finder (nucleo) |
-| `docs/specs/010-play-stats.md` | Play stats: what counts as a play, `plays` history, sort/filter by plays, reset, TUI columns |
-| `docs/specs/011-tui-panes.md` | TUI redesign: nav pane, focus + panes, list pane with filter row, key bar, toasts, backdrop, Library/Download/Settings sections |
 | `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
-| `docs/plans/archive/025-agent-download-instructions.md` | Done: Markdown agent rules for tagging downloads and maintaining one hour per requested category |
-| `docs/specs/013-tui-daemon-settings.md` | Daemon settings in the TUI Settings section: Daemon/TUI groups, lyrics toggle, path edit, read-only address |
-| `docs/specs/014-library-refinement.md` | Library filter row tag syntax (`#tag`, `-#tag`, `\|`), `t`/`x`/`P` removed, `Ins`/`*` selection in Library + Queue, `queue.remove {indices}`, queue `Alt+↑/↓` |
-| `docs/specs/015-library-mini-spectrum.md` | Optional one-line audio-reactive spectrum bar in the Library mini-player |
-| `docs/specs/016-queue-shuffle.md` | Shuffle the current queue while keeping the current song fixed |
-| `docs/specs/017-library-tags-marquee.md` | Selected Library Tags cell marquee for reading long tag lists |
-| `docs/specs/018-delete-song.md` | Hard-delete songs and files, best-effort bulk deletion, queue coordination, API and TUI confirmation |
-| `docs/specs/019-agent-download-instructions.md` | Markdown agent instructions for tagging downloads and maintaining one hour of listening per requested category |
-| `docs/specs/020-audio-device.md` | Audio device recovery, persisted output selection, API/events, and TUI picker |
-| `docs/plans/archive/026-audio-device.md` | Done: audio device recovery, persistence, API/events, and TUI output picker (spec 020) |
-| `docs/intent/audio-device.md` | Specced: audio device auto-recovery + TUI output picker; links to spec 020 and plan 026 |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Parked: Windows single-exe support; Unix-only spots found, open questions |
 | `docs/intent/managed-ytdlp.md` | Parked: auto-download + self-update yt-dlp; proposed approach, open questions |
 | `docs/intent/delete-song.md` | Parked: delete a song from library + disk (API, queue, TUI confirm); proposed approach, open questions |
-| `docs/plans/archive/020-library-refinement.md` | Done: filter row tag syntax + hint, `t`/`x`/`P` removed, `ListPane` selection (`Ins`/`*`) in Library + Queue, `queue.remove {indices}`, queue `Del`/`Alt+↑/↓`; review notes list known limits |
-| `docs/plans/archive/021-library-mini-spectrum.md` | Done: optional one-line spectrum bar in the Library mini-player |
-| `docs/plans/archive/022-queue-shuffle.md` | Done: current queue shuffle in player, API, REST/WebSocket, and TUI |
-| `docs/plans/archive/023-library-tags-marquee.md` | Done: selected Library Tags cell marquee |
-| `docs/plans/archive/024-delete-song.md` | Done: hard-delete songs and files, best-effort bulk deletion, queue coordination, API and TUI confirmation |
-| `docs/plans/archive/019-tui-daemon-settings.md` | Done: daemon settings in the TUI Settings section (fetch/set plumbing, Daemon/TUI groups, lyrics toggle, path edit + library confirm, `Prompt` text cursor); review notes list known limits |
-| `docs/plans/archive/017-tui-download-settings.md` | Done: Download search pane (`ListPane` search mode), Settings section + `tui.toml`, search popup and `Ctrl-F` removed (spec 011 part 3); review notes list known limits |
-| `docs/plans/archive/016-tui-panes.md` | Done: list pane + filter row on every list, shared queue pane, Library load-all + mini player, lyrics pane, finder/visualizer/`j`/`k` removed (spec 011 part 2); review notes list known limits |
-| `docs/plans/archive/015-tui-shell.md` | Done: nav pane + `Alt+N`, pane focus + `Tab`, clickable key bar, toasts, quit dialog, popup backdrop (spec 011 part 1); review notes list known limits |
-| `docs/plans/archive/014-play-stats.md` | Done: `plays` history, play counting in the player, `library.songs` `sort`/`played`, `library.reset_plays`, TUI `Plays`/`Last` columns, `o`/`u`, song popup `X`; review notes list known limits |
-| `docs/plans/archive/013-mouse-lists-finder.md` | Done: mouse on lists (row hits, popup layers, double-click, wheel), `nucleo` fuzzy finder (`Ctrl-P`); review notes list known limits |
-| `docs/plans/archive/012-lyrics-sync.md` | Done: lyrics sync (fallback hits, needs-sync flag, `library.mark_lyrics_synced`, LRC gap tags, TUI `S`); review notes list known limits |
-| `docs/plans/archive/011-stop-daemon.md` | Done: `yamp --stop`, attached-TUI quit prompt `[y/N]`; review notes list known limits |
-| `docs/plans/archive/010-live-spectrum.md` | Done: spectrum analyzer + sink tap, `spectrum.subscribe` per WS connection, TUI live equalizer, big visualizer (`v`, `r`, `◂`/`▸`); review notes list known limits |
-| `docs/plans/archive/009-lyrics-fetch.md` | Done: LRCLIB client, lyrics source/checks, `library.fetch_lyrics`, auto-fetch on play, TUI LRC parser + rolling lyrics panel, song modal `F`; review notes list known limits |
-| `docs/plans/archive/008-tui-polish.md` | Done: frame tick, smooth progress, animation, popup shadow, boombox player box, tape-deck keys, mouse; review notes list known limits |
-| `docs/plans/archive/007-tui-workflow.md` | Done: TUI status bar + key hints, Logs tab, queue selection, song modal + metadata form, search modal, jobs-only Download tab; review notes list known limits |
-| `docs/plans/archive/001-daemon-core.md` | Done: workspace, config, library/DB/scanner, audio engine, queue, player actor; review notes list known limits |
-| `docs/plans/archive/002-daemon-api.md` | Done: proto types, dispatcher, HTTP/WS server, agent index, settings; review notes list known limits |
-| `docs/plans/archive/003-provider-ytdlp.md` | Done: provider trait/manager, yt-dlp search/download, REST/WS wiring; review notes list known limits |
-| `docs/plans/archive/004-tui.md` | Done: TUI client (views, WS client, keymap); review notes list known limits |
-| `docs/plans/archive/006-metadata-daemon.md` | Done: download metadata (resolve/rename/tag), song edit API, year/genre, identity, queue editing, dedup, auto-enqueue; review notes list known limits |
-| `docs/plans/archive/005-single-binary.md` | Done: single `yamp` binary, daemon.info/shutdown, quit prompt; review notes list known limits |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |
 | `docs/modules/library.md` | Library DB schema, tags/lyrics queries, scanner, tag expressions |

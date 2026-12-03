@@ -1,7 +1,7 @@
 ---
 status: draft
 spec: docs/specs/012-ytmusic-cookies.md
-depends_on: [docs/plans/archive/003-provider-ytdlp.md, docs/plans/archive/017-tui-download-settings.md, docs/plans/archive/019-tui-daemon-settings.md]
+depends_on: []
 ---
 # Plan 018: YouTube Music provider + browser cookies
 
@@ -31,7 +31,7 @@ changes for both.
 - [ ] 3. [M] yt-dlp core takes a `CookieHandle`: search and download add `--cookies-from-browser`; in `auto` a cookie-looking failure retries once without cookies with a `warn` (Y7). Download URL becomes a parameter (youtube vs music). Existing tests pass + retry test (fake yt-dlp script).
 - [ ] 4. [M] `ytmusic` provider: InnerTube search (Y1) with parser tests on a recorded trimmed fixture (title, artists, album, duration, skipped items), fallback to yt-dlp `#songs` flat search on parse failure (Y2), download via the shared core with the music URL (Y3). Ignored real-network test like `real_search`.
 - [ ] 5. [M] yampd: config field + validation, `settings.get/set` for the three fields (set re-runs detection, updates the handle live, saves), register `ytmusic` then `ytdlp` with one shared handle (Y4), startup detection log. Config + dispatch tests.
-- [ ] 6. [M] TUI: Settings `YouTube cookies` row (Y9: a daemon choice row on plan 019's fetch/set plumbing, cycle, toast on error); Download search `Album` column (Y10). Tests for cycling and the column layout.
+- [ ] 6. [M] TUI: Settings `YouTube cookies` row (Y9: use the existing daemon fetch/set plumbing, cycle, toast on error); Download search `Album` column (Y10). Tests for cycling and the column layout.
 - [ ] 7. [S] Real run: daemon + TUI, YTM search, download with `auto` cookies, switch to `ytdlp` with `o`, set cookies `off` from TUI. Update module docs, README, AGENTS index.
 
 ## Review notes
