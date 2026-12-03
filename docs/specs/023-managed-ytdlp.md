@@ -32,17 +32,19 @@ existing installations.
 | M2 | Store the managed binary at `<data_dir>/bin/yt-dlp.exe` on Windows and `<data_dir>/bin/yt-dlp` on Unix. | It is per-user, outside the library, and follows existing data-directory ownership. |
 | M3 | Verify downloads against the release checksum manifest before replacing the current binary. | A failed or partial download must never replace a working executable. |
 | M4 | Update in the background at daemon startup; the current executable remains usable while an update is checked. | Startup should not wait on the network. |
-| M5 | Add a setting choosing `managed`, `path`, or `auto`; `auto` prefers managed and falls back to PATH. | Users can retain a system-managed yt-dlp while the default remains self-contained. |
+| M5 | Add a setting choosing `managed`, `path`, or `auto`. In `auto`, Unix prefers a usable PATH installation and does not download a managed copy; Windows prefers the managed copy and falls back to PATH. | Linux users with package-managed dependencies should not receive duplicate downloads, while Windows keeps the self-contained default. |
 | M6 | On initial managed-download or update failure, warn and use PATH if a usable executable exists; otherwise expose the provider as unavailable. | Network failures should not break existing installations. |
 | M7 | Detect Deno, Node or another yt-dlp-supported JavaScript runtime from PATH, but do not download one. | Avoid another bundled runtime and its update/security burden. |
-| M8 | Detect ffmpeg from PATH. If missing, the provider reports that conversion is unavailable and the TUI offers an explicit opt-in download. | ffmpeg is large; users must consent before downloading it. |
+| M8 | Detect ffmpeg from PATH. If present, never download a managed copy. If missing, the provider reports that conversion is unavailable and the TUI offers an explicit opt-in download. | ffmpeg is large; users must consent before downloading it, and existing Linux packages should be respected. |
 | M9 | Use stable yt-dlp releases only; no nightly setting. | Stable is the predictable default for downloads. |
 
 ## Behaviour
 
 At daemon startup, the provider manager resolves the configured executable.
-`managed` requires the managed copy, `path` requires PATH, and `auto` prefers
-managed then PATH. A missing managed copy may be downloaded in the background.
+`managed` requires the managed copy, `path` requires PATH, and `auto` uses
+PATH first on Unix and managed first on Windows. On Unix, a usable PATH
+executable suppresses managed yt-dlp download/update. On Windows, a missing
+managed copy may be downloaded in the background and PATH remains the fallback.
 A new binary is downloaded to a temporary file, checksum-verified, made
 executable where applicable, and atomically renamed into place.
 
@@ -66,7 +68,8 @@ one, in which case it must be an explicit provider command and report progress.
 ## Testing and acceptance
 
 - Unit tests cover setting validation, platform binary names, checksum
-  verification, atomic replacement, source precedence, and PATH fallback.
+  verification, atomic replacement, platform-specific source precedence,
+  Unix suppression of managed downloads, and PATH fallback.
 - Fake executable tests cover update failure without losing the previous copy.
 - Provider status reports JS runtime and ffmpeg availability.
 - The TUI can explicitly request an ffmpeg download and shows progress/errors.

@@ -15,8 +15,11 @@ yamp downloads yt-dlp itself and keeps it up to date, so users don't install it 
   `<data_dir>/bin/yt-dlp` on Unix.
 - Download and checksum-verify stable releases before atomic replacement.
 - Update in the background; preserve the last known-good copy.
-- Select managed or PATH through a setting, with managed-first fallback by default.
+- Select managed or PATH through a setting; `auto` is PATH-first on Unix and
+  managed-first on Windows.
 - Detect a system JavaScript runtime and ffmpeg; do not silently download either.
+- On Linux/Unix, an installed `yt-dlp` or `ffmpeg` on PATH is used as-is and
+  does not trigger a managed download.
 
 ## Decisions made in spec 023
 - Detect a system JavaScript runtime; do not download one.
