@@ -3,7 +3,9 @@
 //! the loaded songs as you type: fuzzy text plus tag terms (`#a|b`, `-#a`, spec 014).
 //! `Ins`/`*` mark songs; the marks are kept by song id across reloads (spec 014 D8/D9).
 
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
@@ -13,6 +15,7 @@ use ratatui::text::{Line, Span};
 use yamp_proto::{EnqueuePosition, Method, Song, SongId, SongPage, SongSort};
 
 use super::list_pane::{ListKey, ListPane, highlighted};
+use super::anim;
 use super::{Action, fit, fmt_ago, fmt_ms, now_secs};
 use crate::app::{App, Pane};
 use crate::fuzzy::song_line;
@@ -42,6 +45,7 @@ pub struct Library {
     /// The marked song ids (D9). The pane's marks are the truth for the loaded songs
     /// ([`Self::sync_marked`]); ids not loaded yet wait here until a load finishes.
     marked: HashSet<SongId>,
+    marquee: Cell<Option<(SongId, Instant)>>,
 }
 
 impl Default for Library {
@@ -57,6 +61,7 @@ impl Default for Library {
             loaded_for: None,
             reset_cursor: false,
             marked: HashSet::new(),
+            marquee: Cell::new(None),
         }
     }
 }
@@ -273,6 +278,17 @@ impl Library {
             Style::new().bold(),
         );
         let now = now_secs();
+        let selected = self.pane.selected_item().and_then(|i| self.songs.get(i));
+        let marquee_start = selected.and_then(|s| {
+            let entry = self.marquee.get();
+            if entry.is_none_or(|(id, _)| id != s.id) {
+                self.marquee.set(Some((s.id, Instant::now())));
+            }
+            self.marquee.get().map(|(_, start)| start)
+        });
+        if selected.is_none() {
+            self.marquee.set(None);
+        }
         let empty = if self.loading { "" } else { "no songs match" };
         self.pane.draw_with(
             f,
@@ -307,11 +323,40 @@ impl Library {
                     plain(s.duration_ms.map(fmt_ms).unwrap_or_default()),
                     plain(plays(s.play_count)),
                     plain(s.last_played.map(|t| fmt_ago(t, now)).unwrap_or_default()),
-                    tags,
+                    if Some(s.id) == selected.map(|s| s.id) {
+                        let width = usize::from(widths[6]);
+                        let time = marquee_start
+                            .map(|start| start.elapsed())
+                            .unwrap_or(Duration::ZERO);
+                        let text = anim::marquee(&tags.0, width, true, time);
+                        let marks = (text == tags.0).then_some(tags.1).unwrap_or_default();
+                        (text, marks)
+                    } else {
+                        tags
+                    },
                 ];
                 row(&widths, &cells, style)
             },
         );
+    }
+
+    /// Whether the selected Library Tags cell needs animation at this width.
+    pub fn tags_marquee_active(&self, area: Rect) -> bool {
+        let Some(i) = self.pane.selected_item() else {
+            return false;
+        };
+        let Some(song) = self.songs.get(i) else {
+            return false;
+        };
+        let inner = if area.width >= SIDE_MIN_WIDTH {
+            area.width.saturating_mul(60) / 100
+        } else {
+            area.width
+        }
+        .saturating_sub(2);
+        let width = usize::from(columns(inner)[6]);
+        let tags = song.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" ");
+        ratatui::text::Line::raw(tags).width() > width
     }
 }
 
@@ -700,6 +745,22 @@ mod tests {
         );
         assert_eq!(plays(0), "");
         assert_eq!(fit("héllo", 3), "hél");
+    }
+
+    #[test]
+    fn selected_tags_need_a_marquee_only_when_the_cell_overflows() {
+        let mut lib = loaded(&["song"]);
+        let mut short = song(1, "song");
+        short.tags = vec!["rock".into()];
+        lib.patch(&short);
+        assert!(!lib.tags_marquee_active(Rect::new(0, 0, 80, 20)));
+
+        let mut long = short;
+        long.tags = (0..20).map(|i| format!("tag{i}")).collect();
+        lib.patch(&long);
+        assert!(lib.tags_marquee_active(Rect::new(0, 0, 80, 20)));
+        lib.pane.select(0);
+        assert!(lib.tags_marquee_active(Rect::new(0, 0, 30, 20)));
     }
 
     #[test]
