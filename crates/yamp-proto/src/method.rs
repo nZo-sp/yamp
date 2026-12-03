@@ -271,6 +271,8 @@ pub const METHOD_NAMES: &[&str] = &[
     "library.rescan",
     "settings.get",
     "settings.set",
+    "audio.devices",
+    "audio.set_device",
     "providers.list",
     "providers.search",
     "downloads.list",

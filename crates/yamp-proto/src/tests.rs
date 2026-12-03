@@ -130,6 +130,8 @@ fn all_methods() -> Vec<Method> {
             lyrics_auto_fetch: Some(false),
             output_device: None,
         },
+        Method::AudioDevices {},
+        Method::AudioSetDevice { name: Some("USB DAC".into()) },
         Method::Providers {},
         Method::ProviderSearch {
             name: "ytdlp".into(),
