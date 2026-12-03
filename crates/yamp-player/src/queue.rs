@@ -360,6 +360,28 @@ impl Queue {
         Ok(Effect::None)
     }
 
+    /// Shuffles the queue while keeping the current song at its current index.
+    pub fn shuffle(&mut self, rng: &mut dyn Rng) -> Effect {
+        let Some(current) = self.current else {
+            shuffle(&mut self.songs, rng);
+            return Effect::None;
+        };
+        let mut rest: Vec<_> = self
+            .songs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &song)| (i != current).then_some(song))
+            .collect();
+        shuffle(&mut rest, rng);
+        let mut rest = rest.into_iter();
+        for (i, song) in self.songs.iter_mut().enumerate() {
+            if i != current {
+                *song = rest.next().expect("rest has one entry per non-current slot");
+            }
+        }
+        Effect::None
+    }
+
     /// Plays the entry at `index`.
     pub fn jump(&mut self, index: usize) -> Result<Effect, QueueError> {
         self.check(index)?;
@@ -979,6 +1001,27 @@ mod tests {
         assert!(q.move_entry(0, 2).is_err());
         assert!(q.move_entry(2, 0).is_err());
         assert_eq!(raw(&q), vec![1, 2]);
+    }
+
+    #[test]
+    fn shuffle_keeps_current_song_and_index() {
+        let mut q = playing(5, 2);
+        assert_eq!(q.shuffle(&mut ZeroRng), Effect::None);
+        assert_eq!(raw(&q), vec![2, 4, 3, 5, 1]);
+        assert_eq!(q.current(), Some(2));
+        assert_eq!(q.current_song(), Some(SongId(3)));
+        assert_eq!(q.status(), Status::Playing);
+    }
+
+    #[test]
+    fn shuffle_without_current_shuffles_everything() {
+        let mut q = Queue::new();
+        q.enqueue(ids(&[1, 2, 3]), End).unwrap();
+        q.stop();
+        q.current = None;
+        assert_eq!(q.shuffle(&mut ZeroRng), Effect::None);
+        assert_eq!(raw(&q), vec![2, 3, 1]);
+        assert_eq!(q.current(), None);
     }
 
     #[test]

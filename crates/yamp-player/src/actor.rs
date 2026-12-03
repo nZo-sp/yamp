@@ -53,6 +53,8 @@ pub enum Command {
         from: usize,
         to: usize,
     },
+    /// Shuffle the queue while keeping the current song at its index.
+    Shuffle,
     /// Play the queue entry at this index.
     Jump(usize),
     Enqueue {
@@ -342,6 +344,7 @@ impl Actor {
             Command::Remove(i) => self.queue.remove(i)?,
             Command::RemoveMany(is) => self.queue.remove_many(&is)?,
             Command::Move { from, to } => self.queue.move_entry(from, to)?,
+            Command::Shuffle => self.queue.shuffle(&mut *self.rng),
             Command::Jump(i) => self.queue.jump(i)?,
             Command::SetLibraryRoot(root) => {
                 self.root = root;
