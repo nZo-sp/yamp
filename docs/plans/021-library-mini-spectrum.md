@@ -20,9 +20,9 @@ mini-player and request spectrum frames only when that visualizer is displayed.
 
 ## Tasks
 
-- [ ] 1. [M] Add an optional one-row spectrum slot to the Library mini-player,
+- [x] 1. [M] Add an optional one-row spectrum slot to the Library mini-player,
   preserving existing controls and progress behavior; add focused rendering tests.
-- [ ] 2. [S] Include the Library mini-player's fit condition in spectrum subscription
+- [x] 2. [S] Include the Library mini-player's fit condition in spectrum subscription
   synchronization; test view/layout transitions and FPS changes.
 - [ ] 3. [S] Update module documentation and review the diff against the spec; run the
   relevant test suite.

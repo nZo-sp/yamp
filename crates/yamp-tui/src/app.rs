@@ -898,8 +898,12 @@ impl App {
     /// The spectrum rate this TUI wants now (S7): the chosen rate while Now playing is
     /// shown in the full layout, else 0. Always 0 for a daemon without spectrum.
     pub fn wanted_spectrum_fps(&self) -> u32 {
-        let shown =
-            self.view == View::NowPlaying && !views::now_playing::compact(self.main_area.get());
+        let area = self.main_area.get();
+        let shown = match self.view {
+            View::NowPlaying => !views::now_playing::compact(area),
+            View::Library => views::now_playing::mini_spectrum_width(area.width) > 0,
+            _ => false,
+        };
         if shown && !self.store.spectrum.unsupported {
             self.settings.spectrum_fps
         } else {
@@ -3107,6 +3111,10 @@ mod tests {
         assert_eq!(app.spectrum_sent, Some((0, 1)));
         app.main_area.set(full);
         app.switch_view(View::Library);
+        assert_eq!(app.wanted_spectrum_fps(), 30);
+        app.sync_spectrum();
+        assert_eq!(app.spectrum_sent, Some((30, 1)));
+        app.main_area.set(Rect::new(0, 3, 69, 19));
         assert_eq!(app.wanted_spectrum_fps(), 0);
         app.sync_spectrum();
         assert_eq!(app.spectrum_sent, Some((0, 1)));
@@ -3115,6 +3123,7 @@ mod tests {
         app.on_client(ClientMsg::Connected);
         app.sync_spectrum();
         assert_eq!(app.spectrum_sent, Some((0, 1)));
+        app.main_area.set(full);
         app.switch_view(View::NowPlaying);
         app.sync_spectrum();
         assert_eq!(app.spectrum_sent, Some((30, 2)));

@@ -86,6 +86,11 @@ const FULL_MIN_HEIGHT: u16 = 20;
 const FULL_MIN_WIDTH: u16 = 62;
 /// Width of a tape-deck key (fits `space` in the bottom border).
 const KEY_WIDTH: u16 = 9;
+/// Minimum useful width for the one-row Library mini-player spectrum.
+const MINI_SPECTRUM_MIN_WIDTH: u16 = 8;
+const MINI_TITLE_MIN_WIDTH: u16 = 18;
+const MINI_PROGRESS_MIN_WIDTH: u16 = 15;
+const MINI_BUTTONS_WIDTH: u16 = 19;
 /// Volume LED segments, 5 % each.
 const SEGMENTS: usize = 20;
 /// The right panel: `VOL ` + the segments.
@@ -97,6 +102,18 @@ const LYRICS_SIDE_MIN_WIDTH: u16 = 80;
 /// Whether the player box uses the compact layout in a main area of this size.
 pub fn compact(area: Rect) -> bool {
     area.height < FULL_MIN_HEIGHT || area.width < FULL_MIN_WIDTH
+}
+
+/// Width of the optional Library mini-player spectrum slot, or zero when the row
+/// cannot keep the title, progress/time and volume useful.
+pub fn mini_spectrum_width(area_width: u16) -> u16 {
+    let available = area_width.saturating_sub(MINI_BUTTONS_WIDTH + 10);
+    let extra = available.saturating_sub(MINI_TITLE_MIN_WIDTH + MINI_PROGRESS_MIN_WIDTH);
+    if extra < MINI_SPECTRUM_MIN_WIDTH {
+        0
+    } else {
+        extra.min(16)
+    }
 }
 
 pub fn draw(f: &mut Frame, area: Rect, app: &App) {
@@ -323,8 +340,21 @@ pub fn draw_mini(f: &mut Frame, area: Rect, app: &App) {
         app.hits.push(cell, Hit::Button(b));
     }
     f.render_widget(Line::raw(volume).dim(), vol);
-    let [title, progress] =
-        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(rest);
+    let spectrum_width = mini_spectrum_width(area.width);
+    let (title, spectrum, progress) = if spectrum_width > 0 {
+        let [title, spectrum, progress] = Layout::horizontal([
+            Constraint::Min(MINI_TITLE_MIN_WIDTH),
+            Constraint::Length(spectrum_width),
+            Constraint::Min(MINI_PROGRESS_MIN_WIDTH),
+        ])
+        .areas(rest);
+        (title, Some(spectrum), progress)
+    } else {
+        let [title, progress] =
+            Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
+                .areas(rest);
+        (title, None, progress)
+    };
     let (icon, color) = state_icon(status.state);
     let name = app.store.current_song().map_or_else(
         || "nothing playing".to_string(),
@@ -342,6 +372,17 @@ pub fn draw_mini(f: &mut Frame, area: Rect, app: &App) {
         ]),
         title,
     );
+    if let Some(spectrum) = spectrum
+        && app.store.current_song().is_some()
+    {
+        let lines = if app.store.spectrum.unsupported {
+            anim::equalizer(spectrum.width, 1, status.state, app.anim_time())
+        } else {
+            let bands = app.store.spectrum.levels(app.now);
+            super::spectrum::equalizer(&bands, spectrum.width, 1, status.state)
+        };
+        f.render_widget(Paragraph::new(lines), spectrum);
+    }
     draw_progress(f, progress, app, status);
 }
 
@@ -557,5 +598,12 @@ mod tests {
         assert!(!compact(Rect::new(0, 0, 80, 20)));
         assert!(compact(Rect::new(0, 0, 80, 19)));
         assert!(compact(Rect::new(0, 0, 61, 40)));
+    }
+
+    #[test]
+    fn mini_spectrum_only_uses_extra_room() {
+        assert_eq!(mini_spectrum_width(69), 0);
+        assert_eq!(mini_spectrum_width(70), 8);
+        assert_eq!(mini_spectrum_width(120), 16);
     }
 }
