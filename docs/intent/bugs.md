@@ -1,2 +1,0 @@
-- edit lyrics does not work, maybe we need to add a settings to choose the default editor to use?
-- if the player is started togheter with the demon, on quit dont ask if close the demon or not, just closes it, so no modal confirmation in this case, if the player is detached ask if the user want to close the demon too (default false just as now)
