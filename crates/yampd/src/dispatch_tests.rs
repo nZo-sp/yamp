@@ -207,6 +207,14 @@ async fn queue_remove_move_and_jump() {
     let s: Status = f.ok("status", Value::Null).await;
     assert_eq!((s.song.unwrap().id, s.state), (b, PlaybackState::Playing));
 
+    let q: Queue = f.ok("queue.shuffle", json!({})).await;
+    assert_eq!(q.current, Some(0));
+    assert_eq!(q.songs[0].id, b);
+    let mut shuffled = q.songs.iter().map(|s| s.id).collect::<Vec<_>>();
+    assert_eq!(shuffled.remove(0), b);
+    shuffled.sort();
+    assert_eq!(shuffled, vec![c]);
+
     for (m, p) in [
         ("player.jump", json!({"index": 2})),
         ("queue.remove", json!({"index": 5})),
