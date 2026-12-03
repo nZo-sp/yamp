@@ -1,6 +1,7 @@
 # Intent: Windows support
 
-Status: **parked** (2026-12-02). Not specced yet; start with the interview, then spec + plan.
+Status: **specced** (2026-12-03). See `docs/specs/022-windows.md` and
+`docs/plans/022-windows.md`.
 Related: `docs/intent/managed-ytdlp.md` (yt-dlp on Windows comes from there).
 
 ## Idea
@@ -31,7 +32,9 @@ bundled SQLite, library `rel_path`s are already `/`-separated. Unix-only spots t
 - Legacy conhost may render block/LED glyphs poorly; Windows Terminal is fine.
 - Renaming/tagging a playing file should work (Rust opens with `FILE_SHARE_DELETE`); verify.
 
-## Still open
-- How it's built and released (CI vs cross-compile, where artifacts go).
-- Minimum Windows version / terminal to support.
-- Whether `contrib/yamp.service` gets a Windows equivalent (autostart) or not.
+## Decisions made in spec 022
+- Windows 11+, x86_64 MSVC, with GitHub Actions releases and documented local
+  cross-compilation.
+- Windows Terminal is the supported terminal; legacy conhost is best-effort.
+- Existing auto mode launches the daemon child when needed; no Windows service
+  or installer is planned.
