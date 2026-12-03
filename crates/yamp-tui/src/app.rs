@@ -393,6 +393,8 @@ impl App {
                 .status
                 .as_ref()
                 .is_some_and(|s| matches!(s.state, PlaybackState::Playing | PlaybackState::Paused))
+            || (self.view == View::Library
+                && self.library.tags_marquee_active(self.main_area.get()))
     }
 
     /// Whether `b` is in its flash at the frame time.
