@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/020-audio-device.md
 depends_on: []
 ---
@@ -32,7 +32,15 @@ from spec 020.
   dispatch with round-trip and validation tests.
 - [x] 4. [M] Add the TUI Settings rows and Now playing output popup, including
   device-list refresh, selection, and toasts.
-- [ ] 5. [S] Run focused and full tests, update module docs and the docs index, and
+- [x] 5. [S] Run focused and full tests, update module docs and the docs index, and
   review the implementation against spec 020.
 
 ## Review notes
+
+- `cargo test -p yamp-tui` and `cargo test --workspace` pass.
+- The TUI mirrors audio status from snapshots/events, refreshes `audio.devices` on connect
+  and when opening the picker, exposes Settings rows, and provides keyboard/mouse selection
+  with output transition toasts.
+- The docs index already listed the existing module docs; `docs/modules/tui.md` was updated
+  for the new audio state and picker behavior.
+- The pre-existing uncommitted `docs/intent/bugs.md` change was left untouched.

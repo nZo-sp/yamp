@@ -100,7 +100,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: `docs/plans/026-audio-device.md` (spec 020). Draft: `docs/plans/018-ytmusic-cookies.md`
+Draft: `docs/plans/018-ytmusic-cookies.md`. No active plan.
 (spec 012). Parked ideas are in `docs/intent/`.
 Plans 001–017, 019 and 020 are `done` (archived).
 
@@ -132,7 +132,7 @@ doc is deleted.
 | `docs/specs/018-delete-song.md` | Hard-delete songs and files, best-effort bulk deletion, queue coordination, API and TUI confirmation |
 | `docs/specs/019-agent-download-instructions.md` | Markdown agent instructions for tagging downloads and maintaining one hour of listening per requested category |
 | `docs/specs/020-audio-device.md` | Audio device recovery, persisted output selection, API/events, and TUI picker |
-| `docs/plans/026-audio-device.md` | Active: tasks for spec 020 |
+| `docs/plans/archive/026-audio-device.md` | Done: audio device recovery, persistence, API/events, and TUI output picker (spec 020) |
 | `docs/intent/audio-device.md` | Specced: audio device auto-recovery + TUI output picker; links to spec 020 and plan 026 |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Parked: Windows single-exe support; Unix-only spots found, open questions |
