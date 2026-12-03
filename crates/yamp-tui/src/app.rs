@@ -1112,8 +1112,10 @@ impl App {
             }
             KeyCode::Enter => {
                 let name = choices[self.output_cursor].clone();
-                self.client
-                    .request(Method::AudioSetDevice { name: name.clone() }, Tag::AudioSetDevice);
+                self.client.request(
+                    Method::AudioSetDevice { name: name.clone() },
+                    Tag::AudioSetDevice,
+                );
                 self.modals.pop();
                 Action::Redraw
             }
@@ -1901,10 +1903,7 @@ mod tests {
     async fn quit_stops_an_owned_daemon_without_asking() {
         let (mut app, _rx) = owning_app();
         app.on_key(key(KeyCode::Char('q')));
-        assert_eq!(
-            (app.quit_prompt, app.quit),
-            (QuitPrompt::Stopping, false)
-        );
+        assert_eq!((app.quit_prompt, app.quit), (QuitPrompt::Stopping, false));
         assert!(app.stop_deadline.is_some());
     }
 

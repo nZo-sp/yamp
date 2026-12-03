@@ -226,7 +226,11 @@ pub enum AudioOutput {
 
 impl Default for AudioStatus {
     fn default() -> Self {
-        Self { devices: Vec::new(), requested: None, active: AudioOutput::Null }
+        Self {
+            devices: Vec::new(),
+            requested: None,
+            active: AudioOutput::Null,
+        }
     }
 }
 

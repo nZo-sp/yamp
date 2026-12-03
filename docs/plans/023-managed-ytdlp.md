@@ -25,7 +25,7 @@ ffmpeg opt-in flow.
 
 ## Tasks
 
-- [ ] 1. [M] Add managed binary paths, `binary` configuration validation and
+- [x] 1. [M] Add managed binary paths, `binary` configuration validation and
   platform-aware source resolution: Unix PATH-first/no managed download when
   installed, Windows managed-first, with unit tests.
 - [ ] 2. [L] Implement release download, checksum verification, atomic

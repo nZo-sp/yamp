@@ -328,9 +328,10 @@ impl Dispatcher {
                 }
                 json(serde_json::json!({}))
             }
-            Method::DeleteSongs { ids } => {
-                json(self.delete_songs(ids.into_iter().map(SongId).collect()).await?)
-            }
+            Method::DeleteSongs { ids } => json(
+                self.delete_songs(ids.into_iter().map(SongId).collect())
+                    .await?,
+            ),
             Method::Tags {} => {
                 let tags = self.lib(|lib| lib.all_tags()).await?;
                 let tags: Vec<_> = tags
@@ -361,7 +362,9 @@ impl Dispatcher {
             Method::AudioSetDevice { name } => {
                 let devices = yamp_audio::output::cpal_devices()
                     .map_err(|e| ApiError::internal(e.to_string()))?;
-                if let Some(name) = &name && !devices.iter().any(|d| d == name) {
+                if let Some(name) = &name
+                    && !devices.iter().any(|d| d == name)
+                {
                     return Err(ApiError::invalid_params("unknown output device"));
                 }
                 let settings = self
@@ -527,17 +530,23 @@ impl Dispatcher {
     }
 
     fn audio_status(&self) -> ApiResult<proto::AudioStatus> {
-        let devices = yamp_audio::output::cpal_devices()
-            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let devices =
+            yamp_audio::output::cpal_devices().map_err(|e| ApiError::internal(e.to_string()))?;
         let requested = self.0.settings.config().output_device;
         let active = requested
             .as_ref()
             .filter(|name| devices.iter().any(|d| d == *name))
             .map(|name| proto::AudioOutput::Device { name: name.clone() })
-            .unwrap_or_else(|| devices.first().map_or(proto::AudioOutput::Null, |name| {
-                proto::AudioOutput::Device { name: name.clone() }
-            }));
-        Ok(proto::AudioStatus { devices, requested, active })
+            .unwrap_or_else(|| {
+                devices.first().map_or(proto::AudioOutput::Null, |name| {
+                    proto::AudioOutput::Device { name: name.clone() }
+                })
+            });
+        Ok(proto::AudioStatus {
+            devices,
+            requested,
+            active,
+        })
     }
 
     /// Checks that every id is a known, non-missing song.
@@ -718,9 +727,9 @@ impl Dispatcher {
                 .map(|target| match target {
                     Err(failure) => Err(failure),
                     Ok((id, true, _)) => Ok(id),
-                    Ok((id, false, rel_path)) => {
-                        delete_song_file(&root, &rel_path).map(|()| id).map_err(|e| (id, e))
-                    }
+                    Ok((id, false, rel_path)) => delete_song_file(&root, &rel_path)
+                        .map(|()| id)
+                        .map_err(|e| (id, e)),
                 })
                 .collect::<Vec<_>>()
         })
@@ -735,7 +744,9 @@ impl Dispatcher {
             let id = match file_result {
                 Ok(id) => id,
                 Err((id, error)) => {
-                    result.failed.push(proto::SongDeleteFailure { id: id.0, error });
+                    result
+                        .failed
+                        .push(proto::SongDeleteFailure { id: id.0, error });
                     continue;
                 }
             };

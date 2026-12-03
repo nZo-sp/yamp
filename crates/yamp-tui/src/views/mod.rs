@@ -340,7 +340,9 @@ fn draw_delete(f: &mut Frame, area: Rect, ids: Option<&[SongId]>) {
     let inner = floating(f, area, r, " Delete ");
     let text = vec![
         Line::styled(question, Style::new().fg(Color::Yellow).bold()).centered(),
-        Line::raw("Enter/y: delete · Esc/n: cancel").dim().centered(),
+        Line::raw("Enter/y: delete · Esc/n: cancel")
+            .dim()
+            .centered(),
     ];
     f.render_widget(Paragraph::new(text), inner);
 }

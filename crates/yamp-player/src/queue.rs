@@ -390,7 +390,9 @@ impl Queue {
         let mut rest = rest.into_iter();
         for (i, song) in self.songs.iter_mut().enumerate() {
             if i != current {
-                *song = rest.next().expect("rest has one entry per non-current slot");
+                *song = rest
+                    .next()
+                    .expect("rest has one entry per non-current slot");
             }
         }
         Effect::None

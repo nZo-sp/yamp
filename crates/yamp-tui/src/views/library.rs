@@ -14,8 +14,8 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use yamp_proto::{EnqueuePosition, Method, Song, SongId, SongPage, SongSort};
 
-use super::list_pane::{ListKey, ListPane, highlighted};
 use super::anim;
+use super::list_pane::{ListKey, ListPane, highlighted};
 use super::{Action, fit, fmt_ago, fmt_ms, now_secs};
 use crate::app::{App, Pane};
 use crate::fuzzy::song_line;
@@ -393,7 +393,12 @@ impl Library {
         }
         .saturating_sub(2);
         let width = usize::from(columns(inner)[6]);
-        let tags = song.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" ");
+        let tags = song
+            .tags
+            .iter()
+            .map(|t| format!("#{t}"))
+            .collect::<Vec<_>>()
+            .join(" ");
         ratatui::text::Line::raw(tags).width() > width
     }
 }
@@ -696,10 +701,7 @@ mod tests {
         lib.pane.on_key(key(KeyCode::Insert));
         lib.pane.select(2);
         lib.pane.on_key(key(KeyCode::Insert));
-        assert_eq!(
-            lib.on_key(key(KeyCode::Delete)),
-            Action::Delete(vec![1, 3])
-        );
+        assert_eq!(lib.on_key(key(KeyCode::Delete)), Action::Delete(vec![1, 3]));
     }
 
     #[test]

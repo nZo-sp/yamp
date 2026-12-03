@@ -93,8 +93,7 @@ fn library_event(p: Push) -> Option<proto::Event> {
 async fn delete_song_removes_file_row_and_queue_entry() {
     let mut f = fixture(&["a.wav", "b.wav"]).await;
     let a = f.id("a.wav").await;
-    let result: proto::SongDeleteResult =
-        f.ok("library.delete_songs", json!({"ids": [a]})).await;
+    let result: proto::SongDeleteResult = f.ok("library.delete_songs", json!({"ids": [a]})).await;
     assert_eq!(result.deleted, vec![a]);
     assert!(result.failed.is_empty());
     assert!(!f.music().join("a.wav").exists());

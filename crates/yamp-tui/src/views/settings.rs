@@ -220,8 +220,11 @@ impl Item {
     fn is_daemon(self) -> bool {
         matches!(
             self,
-            Item::LibraryPath | Item::DownloadsSubdir | Item::AutoLyrics | Item::Address
-            | Item::OutputDevice
+            Item::LibraryPath
+                | Item::DownloadsSubdir
+                | Item::AutoLyrics
+                | Item::Address
+                | Item::OutputDevice
         )
     }
 }
@@ -432,8 +435,7 @@ impl Settings {
                 }
                 None => {
                     let text = item.text(tui, daemon, audio);
-                    if matches!(*item, Item::Address | Item::Output)
-                        || daemon.settings().is_none()
+                    if matches!(*item, Item::Address | Item::Output) || daemon.settings().is_none()
                     {
                         Line::from(text).dim()
                     } else {

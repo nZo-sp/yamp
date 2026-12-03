@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+use yamp_provider::ytdlp::BinarySetting;
 
 pub const DEFAULT_PORT: u16 = 7373;
 pub const DEFAULT_VOLUME: u8 = 70;
@@ -88,12 +89,15 @@ pub struct ProvidersConfig {
 pub struct YtDlpConfig {
     /// Download folder, relative to `library_path`.
     pub subdir: PathBuf,
+    /// Which yt-dlp executable to use: `auto`, `managed` or `path` (spec 023).
+    pub binary: BinarySetting,
 }
 
 impl Default for YtDlpConfig {
     fn default() -> Self {
         Self {
             subdir: PathBuf::from("downloads"),
+            binary: BinarySetting::default(),
         }
     }
 }
@@ -235,6 +239,21 @@ mod tests {
         assert_eq!(c.library_path, PathBuf::from("/h/Music"));
         assert_eq!(c.providers.ytdlp.subdir, PathBuf::from("downloads"));
         assert!(c.lyrics.auto_fetch);
+        assert_eq!(c.providers.ytdlp.binary, BinarySetting::Auto);
+    }
+
+    #[test]
+    fn parse_binary_setting() {
+        let p = Paths::from_vars(|k| (k == "HOME").then(|| "/h".into())).unwrap();
+        let c = Config::parse("[providers.ytdlp]\nbinary = \"path\"\n", &p).unwrap();
+        assert_eq!(c.providers.ytdlp.binary, BinarySetting::Path);
+        assert_eq!(c.providers.ytdlp.subdir, PathBuf::from("downloads"));
+        let m = Config::parse("[providers.ytdlp]\nbinary = \"managed\"\n", &p).unwrap();
+        assert_eq!(m.providers.ytdlp.binary, BinarySetting::Managed);
+        assert!(Config::parse("[providers.ytdlp]\nbinary = \"nightly\"\n", &p).is_err());
+        assert!(Config::parse("[providers.ytdlp]\nbinary = 1\n", &p).is_err());
+        let text = toml::to_string_pretty(&Config::defaults(&p)).unwrap();
+        assert!(text.contains("binary = \"auto\""), "{text}");
     }
 
     #[test]

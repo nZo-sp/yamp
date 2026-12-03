@@ -49,6 +49,13 @@ Name `ytdlp`. `YtDlp::detect()` runs `yt-dlp --version` and `ffmpeg -version` in
 (10 s timeout) at startup; a missing or broken yt-dlp gives `available() == false`, a
 missing ffmpeg gives `has_ffmpeg() == false` (both logged at `warn`), never an error.
 All yt-dlp calls pass `--ignore-config` so a user config can't change formats or output.
+- `ytdlp/binary.rs` (spec 023, M2/M5): `BinarySetting` (`auto` default | `managed` |
+  `path`, lowercase serde), `BinarySource` (`managed` | `path`), `Platform` (`current()`,
+  `ytdlp_name()`), `managed_path(data_dir, platform)` = `<data_dir>/bin/yt-dlp[.exe]`, and
+  `resolve(setting, platform, path_usable) -> Resolution { order, manage }`: `path` →
+  `[path]`, no management; `managed` and Windows `auto` → `[managed, path]`, managed;
+  Unix `auto` → `[path]` without management when PATH works, else `[managed, path]`.
+  `Resolution::select(usable)` picks the first usable source. Not yet wired into `detect`.
 - `ytdlp/mod.rs`: `YtDlp`, `run()` helper (child with `kill_on_drop`, timeout; non-zero exit
   → `Failed("yt-dlp: <last stderr line>")`).
 - `ytdlp/search.rs`: `yt-dlp --no-warnings -J --flat-playlist -- ytsearchN:<q>` (N clamped

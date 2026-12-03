@@ -124,8 +124,7 @@ impl Engine {
         volume: u8,
         on_event: impl FnMut(EngineEvent) + Send + 'static,
     ) -> Result<Self> {
-        let factory: OutputFactory =
-            Box::new(move || Ok(Box::new(CpalOutput::open(requested)?)));
+        let factory: OutputFactory = Box::new(move || Ok(Box::new(CpalOutput::open(requested)?)));
         Self::new(factory, Pipeline::new(), volume, on_event)
     }
 

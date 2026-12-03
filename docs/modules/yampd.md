@@ -9,7 +9,8 @@ hosts the services and the dispatcher that every API call goes through.
   `info`, ANSI only on a TTY; current-thread tokio runtime; `run()`; graceful shutdown on
   SIGINT/SIGTERM/`daemon.shutdown`; SIGHUP ignored), `client_addr()` (config `bind:port`,
   unspecified bind → loopback) and `daemon_log_path()` (`Paths::state_dir/daemon.log`).
-- `crates/yampd/src/config.rs`: `Paths` (XDG resolution: config, data, state dirs) and `Config` (TOML).
+- `crates/yampd/src/config.rs`: `Paths` (XDG resolution: config, data, state dirs) and `Config` (TOML;
+  `providers.ytdlp.{subdir, binary}`, `binary` = `auto` | `managed` | `path`, config file only).
 - `crates/yampd/src/settings.rs`: `SettingsStore` (live config, `settings.set`, saving).
 - `crates/yampd/src/http/`: HTTP server (see `api.md`).
 - `crates/yampd/src/dispatch.rs`: `Dispatcher` (D2) and player/library → proto conversions;

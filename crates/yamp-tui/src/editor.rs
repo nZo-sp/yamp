@@ -45,10 +45,7 @@ async fn run_editor(path: &std::path::Path, configured: &str) -> anyhow::Result<
     Ok(())
 }
 
-fn selected_command(
-    configured: &str,
-    mut env: impl FnMut(&str) -> Option<String>,
-) -> String {
+fn selected_command(configured: &str, mut env: impl FnMut(&str) -> Option<String>) -> String {
     if !configured.trim().is_empty() {
         return configured.to_string();
     }
