@@ -73,7 +73,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   bar when paused, hidden when stopped);
   `library.rs`: `draw_view` (the Library section, S2: the one-row mini player
   (`now_playing::draw_mini`: transport symbols as `Hit::Button`s, state icon, `title —
-  artist` marquee, progress bar `Hit::Progress` with the time, `vol N%`), then the library
+  artist` marquee, an optional one-row live spectrum when it fits, progress bar
+  `Hit::Progress` with the time, `vol N%`), then the library
   pane (60 %) and the queue pane side by side, stacked (library on top) under 100
   columns); `Library` (the library pane, S3: `sort`, `never_played`, every
   matching song (`songs`, loaded in pages of `PAGE` = 1000) on a `ListPane` over their
@@ -161,8 +162,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   rises at once and falls at most 425/`fps` per frame; `levels(now)` is all 0 once no
   frame came for `SPECTRUM_STALE` (300 ms), and the next frame then starts from 0.
   `App::sync_spectrum` runs after every draw: the wanted rate (`wanted_spectrum_fps`) is
-  `App.settings.spectrum_fps` (default 10) while Now playing is the view and
-  `App.main_area` (set by the last draw) gives the full layout, else 0; it sends
+  `App.settings.spectrum_fps` (default 10) while Now playing has its full layout or
+  Library's mini-player has room for its one-row spectrum, and `App.main_area` (set by
+  the last draw) determines both conditions, else 0; it sends
   `spectrum.subscribe` (`Tag::Spectrum`) when that differs from what this connection last
   got (a new connection counts as 0). An `unknown_method` reply sets
   `SpectrumBars.unsupported` (no more subscribes); `reset()` on every connect.
