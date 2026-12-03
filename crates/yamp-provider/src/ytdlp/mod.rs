@@ -2,9 +2,13 @@
 
 mod binary;
 mod download;
+mod managed;
 mod meta;
 
 pub use binary::{BinarySetting, BinarySource, Platform, Resolution, managed_path, resolve};
+pub use managed::{
+    RELEASE_BASE_URL, SUMS_FILE, UpdateOutcome, Updater, asset_name, current_asset, parse_sums,
+};
 pub use meta::{RawMeta, resolve_meta};
 mod progress;
 mod search;

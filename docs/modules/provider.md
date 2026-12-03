@@ -56,6 +56,20 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   `[path]`, no management; `managed` and Windows `auto` → `[managed, path]`, managed;
   Unix `auto` → `[path]` without management when PATH works, else `[managed, path]`.
   `Resolution::select(usable)` picks the first usable source. Not yet wired into `detect`.
+- `ytdlp/managed.rs` (M1–M4, M9): `Updater` keeps the managed copy at the latest stable
+  release (`RELEASE_BASE_URL` = GitHub `releases/latest/download`). `asset_name(os, arch,
+  musl)` / `current_asset()` map the platform to the standalone asset (`yt-dlp_linux`,
+  `_linux_aarch64`, `_musllinux[_aarch64]`, `_macos`, `yt-dlp.exe`, `_x86.exe`,
+  `_arm64.exe`; others → `None`, no managed copy). `ensure_latest()` fetches
+  `SHA2-256SUMS` (`parse_sums`), returns `UpToDate` if the local file's SHA-256 matches
+  (no binary fetch, so no version parsing), else streams the asset to
+  `bin/.<asset>.<pid>.part` while hashing, rejects a mismatch, sets mode 755 (Unix) and
+  renames it over the target → `Installed` / `Updated`. Any failure removes the temp file
+  and keeps the old copy. Windows: the old `.exe` is first renamed to `<name>.old`
+  (restored on failure, removed when possible) since a running exe can't be overwritten.
+  `spawn()` runs it on a background task and logs the outcome. HTTP: 15 s connect, 60 s
+  per-read timeout. Tests: `managed_tests.rs` (axum fake release); `cargo test -p
+  yamp-provider real_managed -- --ignored --nocapture` installs the real release.
 - `ytdlp/mod.rs`: `YtDlp`, `run()` helper (child with `kill_on_drop`, timeout; non-zero exit
   → `Failed("yt-dlp: <last stderr line>")`).
 - `ytdlp/search.rs`: `yt-dlp --no-warnings -J --flat-playlist -- ytsearchN:<q>` (N clamped

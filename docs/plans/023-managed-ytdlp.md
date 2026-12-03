@@ -28,10 +28,13 @@ ffmpeg opt-in flow.
 - [x] 1. [M] Add managed binary paths, `binary` configuration validation and
   platform-aware source resolution: Unix PATH-first/no managed download when
   installed, Windows managed-first, with unit tests.
-- [ ] 2. [L] Implement release download, checksum verification, atomic
-  install/update and background startup update with fake HTTP/filesystem tests.
-- [ ] 3. [M] Add PATH fallback and dependency detection for yt-dlp, JS runtime
-  and ffmpeg; expose provider status.
+- [x] 2. [L] Implement release download, checksum verification, atomic
+  install/update and a background update task (`Updater::spawn`) with fake
+  HTTP/filesystem tests.
+- [ ] 3. [M] Wire resolution and the startup update into the daemon (provider
+  switches to the managed copy once installed), add PATH fallback and
+  dependency detection for yt-dlp, JS runtime and ffmpeg; expose provider
+  status.
 - [ ] 4. [M] Add explicit ffmpeg opt-in download through the API and TUI,
   including progress, cancellation/error handling and tests.
 - [ ] 5. [S] Update module docs, README and AGENTS index; run Unix tests and
