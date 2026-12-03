@@ -1,0 +1,1 @@
+Capability for service to stream the audio to another client connected remotely

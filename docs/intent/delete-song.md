@@ -25,11 +25,8 @@ and cleaning one up means editing the DB by hand (done for two ghost rows on 202
 - TUI: a key on the Library list (`D`? `d` is free there) and in the song popup, always with
   a confirm dialog (`[y/N]`, default no, like the quit prompt), since it can't be undone.
 
-## Still open
-- Trash instead of hard delete? (XDG trash `~/.local/share/Trash`, or a yamp `.trash/`
-  folder; restore path?) Or hard delete, maybe with a setting.
-- Bulk delete: several selected songs, or every `missing` song at once ("purge missing")?
-- Library-only removal (keep the file) as a separate option? It would come back on the next
-  rescan unless an ignore list is added.
-- Empty folders left behind: remove them?
-- Play history: lost with the row (cascade), or kept for stats?
+## Clarification
+- Hard delete file.
+- Bulk delete of selection.
+- If after a delete a folder is empty leave it empty.
+- Play history lost with the row (cascade)
