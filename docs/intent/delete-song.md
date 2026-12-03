@@ -1,6 +1,7 @@
 # Intent: delete a song (library + disk)
 
-Status: **parked** (2026-12-02). Not specced yet; start with the interview, then spec + plan.
+Status: **implemented** (2026-12-03). See [spec 018](../specs/018-delete-song.md) and
+[plan 024](../plans/archive/024-delete-song.md).
 
 ## Idea
 Remove a song from the library and delete its file from disk, from the API and the TUI.

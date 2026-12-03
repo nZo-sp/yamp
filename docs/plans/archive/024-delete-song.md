@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/018-delete-song.md
 depends_on: []
 ---
@@ -32,3 +32,8 @@ queue coordination, API routes, and TUI confirmation.
       archive this plan, and run the relevant test suites.
 
 ## Review notes
+
+- Verified with `cargo test` (all workspace tests pass).
+- Bulk deletion is best-effort as agreed; file containment and rescan serialization are enforced
+  in the daemon.
+- Empty directories are never removed.

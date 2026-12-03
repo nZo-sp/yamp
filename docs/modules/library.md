@@ -38,7 +38,8 @@ expressions.
 - `Library::open(path)` (creates parent dir, WAL mode, 5 s busy timeout, so several
   connections, e.g. a background scan, can share the file) / `Library::open_in_memory()`.
 - Songs: `insert_song(&NewSong)`, `update_song(id, &NewSong)` (also clears `missing`),
-  `set_missing(id, bool)`, `song(id)`, `song_by_path(rel)`, `songs()`.
+  `delete_songs(&[SongId])` (cascades tags, lyrics, checks and plays), `set_missing(id, bool)`,
+  `song(id)`, `song_by_path(rel)`, `songs()`.
 - Tags: `tags(id)` (sorted), `set_tags(id, &[..])` (replace, atomic), `add_tag`, `remove_tag`,
   `all_tags()` → `(tag, count)`.
 - Edits: `apply_edit(id, &MetaEdit, written: Option<FileState>) -> Song`. With `Some`

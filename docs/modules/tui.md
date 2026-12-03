@@ -44,7 +44,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/editor.rs`: `edit(text, ext)` runs `$VISUAL`/`$EDITOR` (default
   `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
-  `Action` (what a view asks the app to do), nav pane (`draw_nav`), key bar, toast, quit dialog, `fmt_ms`,
+  `Action` (what a view asks the app to do), nav pane (`draw_nav`), key bar, toast, quit and delete dialogs, `fmt_ms`,
   `fit` (longest prefix within a cell width, for table cells);
   `queue.rs`: `QueuePane` (the queue pane, any section: a `ListPane` over `title — artist`
   lines, playing entry `▶` + green, `ListPane::selectable`; `sync`, `queue_changed` (clears
@@ -88,10 +88,12 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   song id in `marked` across reloads and patches (`sync_marked` before `songs` change,
   `relist` re-marks; ids missing from a finished load are dropped); `Enter`/`A`/`a` add
   the marked songs in list order (not-yet-loaded ids last) and clear the marks, else the
-  cursor's song);
+   cursor's song); `D` asks for confirmation, then submits a best-effort bulk deletion and
+   reloads the pane;
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
   prompt, lyrics format choice, metadata form, play stats line `plays: N · last: 3h ago`,
-  `confirm_reset`; lyrics header `(lrc|plain · yours|lrclib)`);
+   `confirm_reset`; `D` asks for confirmation before deleting the song and its file; lyrics header
+   `(lrc|plain · yours|lrclib)`);
   `meta_form.rs`: `MetaForm` (title/artist/album/year/genre fields; submit → the
   `library.update_song` with only the changed, trimmed fields, `""`/year `0` clears;
   empty title and years outside 1-9999 are rejected locally);

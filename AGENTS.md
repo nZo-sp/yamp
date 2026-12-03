@@ -137,7 +137,7 @@ doc is deleted.
 | `docs/plans/archive/021-library-mini-spectrum.md` | Done: optional one-line spectrum bar in the Library mini-player |
 | `docs/plans/archive/022-queue-shuffle.md` | Done: current queue shuffle in player, API, REST/WebSocket, and TUI |
 | `docs/plans/archive/023-library-tags-marquee.md` | Done: selected Library Tags cell marquee |
-| `docs/plans/024-delete-song.md` | Active: hard-delete songs and files, best-effort bulk deletion, queue coordination, API and TUI confirmation |
+| `docs/plans/archive/024-delete-song.md` | Done: hard-delete songs and files, best-effort bulk deletion, queue coordination, API and TUI confirmation |
 | `docs/plans/archive/019-tui-daemon-settings.md` | Done: daemon settings in the TUI Settings section (fetch/set plumbing, Daemon/TUI groups, lyrics toggle, path edit + library confirm, `Prompt` text cursor); review notes list known limits |
 | `docs/plans/archive/017-tui-download-settings.md` | Done: Download search pane (`ListPane` search mode), Settings section + `tui.toml`, search popup and `Ctrl-F` removed (spec 011 part 3); review notes list known limits |
 | `docs/plans/archive/016-tui-panes.md` | Done: list pane + filter row on every list, shared queue pane, Library load-all + mini player, lyrics pane, finder/visualizer/`j`/`k` removed (spec 011 part 2); review notes list known limits |

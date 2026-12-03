@@ -8,7 +8,8 @@ yamp crates (the TUI links it without SQLite or audio).
 ## Main files
 - `crates/yamp-proto/src/method.rs`: `Method`, `METHOD_NAMES`.
 - `crates/yamp-proto/src/dto.rs`: `Song` (incl. `year`, `genre`, `play_count`,
-  `last_played` unix seconds; `#[serde(default)]` so older daemons parse), `SongSort`
+  `last_played` unix seconds; `#[serde(default)]` so older daemons parse), `SongDeleteResult`
+  (`{deleted, failed}` for best-effort bulk deletion), `SongSort`
   (`default`|`recent`|`most_played`), `SongDetail`, `SongEdit` (`{song, file_written, warning?}`), `Lyrics` (`text`, `format`, `source`:
   `user`|`lrclib`, default `user`; `needs_sync`, default `false`), `LyricsFormat`, `LyricsSource`, `LyricsFetch`
   (`{result: FetchResult, detail}`; `found`|`not_found`|`instrumental`|`kept`), `SongPage`,
@@ -26,7 +27,7 @@ yamp crates (the TUI links it without SQLite or audio).
   `unknown_method` for names not in `METHOD_NAMES` and `invalid_params` for bad params.
   Unknown param fields are rejected.
 - Names mirror REST: `status`, `player.{play,pause,toggle,stop,next,prev,seek,volume,loop,jump}`,
-  `queue.{get,add,clear,remove,move}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,fetch_lyrics,mark_lyrics_synced,update_song,reset_plays,tags,rescan}`,
+  `queue.{get,add,clear,remove,move}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,fetch_lyrics,mark_lyrics_synced,update_song,delete_song,delete_songs,reset_plays,tags,rescan}`,
   `settings.{get,set}`, `providers.{list,search}`, `downloads.{list,add}`, `daemon.{info,shutdown}`,
   `spectrum.subscribe` (WebSocket only: `Method::ws_only`; `fps` 0..=`SPECTRUM_MAX_FPS` (30)). Defaults: `queue.add` position `end`, `library.songs` `sort` `default` (left out when serialized; `played` optional bool), `set_lyrics` format `plain`; `downloads.add`
   `enqueue` is optional (none = don't queue).

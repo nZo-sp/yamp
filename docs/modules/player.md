@@ -20,7 +20,7 @@ Every command mutates the queue and returns an `Effect` for the engine:
 Commands: `play(all_playable, rng)`, `play_tags(matches, rng)`, `pause`, `toggle`, `stop`,
 `next`, `prev(position_ms)`, `set_loop(Option<bool>)`, `clear`,
 `enqueue(ids, position)` / `enqueue_shuffled(ids, position, rng)`, `remove(index)`,
-`remove_many(indices)`, `move_entry(from, to)`, `shuffle(rng)`, `jump(index)`. `shuffle` keeps
+  `remove_many(indices)`, `remove_songs(ids)`, `move_entry(from, to)`, `shuffle(rng)`, `jump(index)`. `shuffle` keeps
 the current song at its index and randomizes all other entries; with no current song it
 randomizes the whole queue. It returns `Effect::None` and does not reload audio.
 Behavior follows the queue table in spec 001.
@@ -59,7 +59,7 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
   `subscribe()` → `broadcast::Receiver<Event>`; `spectrum()` → the engine's `Spectrum`
   (see `audio.md`; called directly, not through the actor). The actor ends when all handles drop.
 - `Command`: `Play | PlayTags(TagExpr) | Pause | Toggle | Stop | Next | Prev | Seek(ms) |
-   SetVolume(u8) | SetLoop(Option<bool>) | Clear | Remove(index) | RemoveMany(indices) | Move { from, to } | Shuffle | Jump(index) | Enqueue { source: Songs(ids) | Tags(expr), position }
+   SetVolume(u8) | SetLoop(Option<bool>) | Clear | Remove(index) | RemoveMany(indices) | RemoveSongs(ids) | Move { from, to } | Shuffle | Jump(index) | Enqueue { source: Songs(ids) | Tags(expr), position }
   | SetLibraryRoot(path)` (new folder for resolving `rel_path`; the loaded song keeps playing).
 - `Event`: `StatusChanged`, `TrackChanged { index, song, duration_ms }` (also on a reload of
   the same index), `Position { position_ms }`, `QueueChanged { songs, current }`,
