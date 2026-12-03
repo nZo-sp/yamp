@@ -2,7 +2,8 @@
 //!
 //! Jobs run as tokio tasks, at most [`MAX_CONCURRENT`] at a time (FIFO via a fair
 //! semaphore). Job state lives in memory only; finished jobs beyond [`MAX_FINISHED`] are
-//! dropped oldest first.
+//! dropped oldest first. Providers can also install a dependency on request (one install
+//! per provider at a time, see [`ProviderManager::install`]).
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -62,13 +63,28 @@ pub enum Event {
     Updated(DownloadJob),
     Finished(DownloadJob),
     Failed(DownloadJob),
+    /// A provider's install started, progressed (throttled like downloads), finished,
+    /// failed or was cancelled. Carries the provider's new state.
+    ProviderChanged(ProviderInfo),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ProviderInfo {
     pub name: String,
     pub available: bool,
     pub status: crate::ProviderStatus,
+    /// The running or last failed install; cleared when one succeeds.
+    pub install: Option<Install>,
+}
+
+/// A dependency install ([`ProviderManager::install`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Install {
+    pub component: String,
+    pub running: bool,
+    pub progress: Progress,
+    /// Why it failed (`cancelled` if cancelled); `None` while running.
+    pub error: Option<String>,
 }
 
 /// Cloneable handle; all clones share the registry and jobs.
@@ -89,6 +105,8 @@ struct State {
     next_id: JobId,
     dest_dir: PathBuf,
     tracks: VecDeque<(String, RemoteTrack)>,
+    /// Per provider name: the running or last failed install.
+    installs: Vec<(String, Install, Option<AbortHandle>)>,
     shut_down: bool,
 }
 
@@ -108,6 +126,7 @@ impl ProviderManager {
                     next_id: 1,
                     dest_dir,
                     tracks: VecDeque::new(),
+                    installs: Vec::new(),
                     shut_down: false,
                 }),
                 permits: Arc::new(Semaphore::new(MAX_CONCURRENT)),
@@ -120,12 +139,83 @@ impl ProviderManager {
         self.inner
             .providers
             .iter()
-            .map(|p| ProviderInfo {
-                name: p.name().to_owned(),
-                available: p.available(),
-                status: p.status(),
-            })
+            .map(|p| self.inner.info(p.as_ref()))
             .collect()
+    }
+
+    /// Starts installing `component` for `provider` in the background (spec 023, M8) and
+    /// returns the provider's state. A running install of the same provider is returned as
+    /// is. `component` must be in the provider's `installable` list. Must be called inside
+    /// a tokio runtime.
+    pub fn install(&self, provider: &str, component: &str) -> Result<ProviderInfo, Error> {
+        let p = self.inner.find(provider)?;
+        {
+            let mut st = self.inner.lock();
+            if st.shut_down {
+                return Err(Error::Unavailable(provider.to_owned()));
+            }
+            let running = st
+                .installs
+                .iter()
+                .any(|(n, i, _)| n == provider && i.running);
+            if !running {
+                if !p.status().installable.iter().any(|c| c == component) {
+                    return Err(Error::Invalid(format!(
+                        "{provider}: {component} can't be installed"
+                    )));
+                }
+                st.installs.retain(|(n, _, _)| n != provider);
+                let task = tokio::spawn(run_install(
+                    self.inner.clone(),
+                    p.clone(),
+                    component.to_owned(),
+                ));
+                let install = Install {
+                    component: component.to_owned(),
+                    running: true,
+                    progress: Progress::default(),
+                    error: None,
+                };
+                st.installs
+                    .push((provider.to_owned(), install, Some(task.abort_handle())));
+                drop(st);
+                tracing::info!(provider, component, "install started");
+                let info = self.inner.info(p.as_ref());
+                self.inner.emit(Event::ProviderChanged(info.clone()));
+                return Ok(info);
+            }
+        }
+        Ok(self.inner.info(p.as_ref()))
+    }
+
+    /// Cancels `provider`'s running install (its future is dropped, which removes partial
+    /// files); the install is then failed with `cancelled`. No-op if none is running.
+    pub fn cancel_install(&self, provider: &str) -> Result<ProviderInfo, Error> {
+        let p = self.inner.find(provider)?;
+        let cancelled = {
+            let mut st = self.inner.lock();
+            match st
+                .installs
+                .iter_mut()
+                .find(|(n, i, _)| n == provider && i.running)
+            {
+                Some((_, install, task)) => {
+                    if let Some(t) = task.take() {
+                        t.abort();
+                    }
+                    install.running = false;
+                    install.error = Some("cancelled".into());
+                    true
+                }
+                None => false,
+            }
+        };
+        let info = self.inner.info(p.as_ref());
+        if cancelled {
+            tracing::info!(provider, "install cancelled");
+            self.inner.emit(Event::ProviderChanged(info.clone()));
+        }
+        Ok(info)
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
@@ -233,6 +323,15 @@ impl ProviderManager {
         let mut st = self.inner.lock();
         st.shut_down = true;
         self.inner.permits.close();
+        for (_, install, task) in &mut st.installs {
+            if let Some(task) = task.take() {
+                task.abort();
+            }
+            if install.running {
+                install.running = false;
+                install.error = Some("cancelled".into());
+            }
+        }
         for j in &mut st.jobs {
             if let Some(task) = j.task.take() {
                 task.abort();
@@ -256,16 +355,52 @@ impl Inner {
         let _ = self.events.send(ev);
     }
 
-    fn usable(&self, name: &str) -> Result<Arc<dyn Provider>, Error> {
-        let p = self
-            .providers
+    fn find(&self, name: &str) -> Result<Arc<dyn Provider>, Error> {
+        self.providers
             .iter()
             .find(|p| p.name() == name)
-            .ok_or_else(|| Error::UnknownProvider(name.to_owned()))?;
+            .cloned()
+            .ok_or_else(|| Error::UnknownProvider(name.to_owned()))
+    }
+
+    fn info(&self, p: &dyn Provider) -> ProviderInfo {
+        let name = p.name().to_owned();
+        let install = self
+            .lock()
+            .installs
+            .iter()
+            .find(|(n, _, _)| *n == name)
+            .map(|(_, i, _)| i.clone());
+        ProviderInfo {
+            name,
+            available: p.available(),
+            status: p.status(),
+            install,
+        }
+    }
+
+    /// Applies `f` to `provider`'s running install; `false` if there is none (cancelled).
+    fn update_install(&self, provider: &str, f: impl FnOnce(&mut Install)) -> bool {
+        let mut st = self.lock();
+        match st
+            .installs
+            .iter_mut()
+            .find(|(n, i, _)| n == provider && i.running)
+        {
+            Some((_, install, _)) => {
+                f(install);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn usable(&self, name: &str) -> Result<Arc<dyn Provider>, Error> {
+        let p = self.find(name)?;
         if !p.available() {
             return Err(Error::Unavailable(name.to_owned()));
         }
-        Ok(p.clone())
+        Ok(p)
     }
 
     /// Applies `f` to job `id` and returns the new state (`None` if the job is gone).
@@ -363,6 +498,54 @@ async fn run_job(inner: Arc<Inner>, provider: Arc<dyn Provider>, job: DownloadJo
     let p = rx.borrow().clone();
     inner.update(id, |j| j.progress = p);
     inner.finish(id, result);
+}
+
+async fn run_install(inner: Arc<Inner>, provider: Arc<dyn Provider>, component: String) {
+    let name = provider.name().to_owned();
+    let (tx, mut rx) = watch::channel(Progress::default());
+    let install = provider.install(&component, &tx);
+    tokio::pin!(install);
+    let mut last_emit: Option<Instant> = None;
+    let result = loop {
+        tokio::select! {
+            r = &mut install => break r,
+            Ok(()) = rx.changed() => {
+                let p = rx.borrow_and_update().clone();
+                if inner.update_install(&name, |i| i.progress = p)
+                    && last_emit.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY)
+                {
+                    last_emit = Some(Instant::now());
+                    inner.emit(Event::ProviderChanged(inner.info(provider.as_ref())));
+                }
+            }
+        }
+    };
+    {
+        let mut st = inner.lock();
+        let Some(pos) = st
+            .installs
+            .iter()
+            .position(|(n, i, _)| *n == name && i.running)
+        else {
+            return; // cancelled meanwhile
+        };
+        match &result {
+            Ok(()) => {
+                st.installs.remove(pos);
+            }
+            Err(e) => {
+                let (_, install, task) = &mut st.installs[pos];
+                install.running = false;
+                install.error = Some(e.to_string());
+                *task = None;
+            }
+        }
+    }
+    match result {
+        Ok(()) => tracing::info!(provider = %name, component, "install finished"),
+        Err(e) => tracing::warn!(provider = %name, component, "install failed: {e}"),
+    }
+    inner.emit(Event::ProviderChanged(inner.info(provider.as_ref())));
 }
 
 #[cfg(test)]

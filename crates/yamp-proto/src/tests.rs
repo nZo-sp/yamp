@@ -140,6 +140,13 @@ fn all_methods() -> Vec<Method> {
             q: "song".into(),
             limit: Some(5),
         },
+        Method::ProviderInstall {
+            name: "ytdlp".into(),
+            component: "ffmpeg".into(),
+        },
+        Method::ProviderInstallCancel {
+            name: "ytdlp".into(),
+        },
         Method::Downloads {},
         Method::DownloadAdd {
             provider: "ytdlp".into(),
@@ -424,6 +431,32 @@ fn event_wire_format() {
             Event::DownloadFailed(Box::new(job(DownloadState::Failed))),
             json!({"event": "download_failed",
                    "data": serde_json::to_value(job(DownloadState::Failed)).unwrap()}),
+        ),
+        (
+            Event::ProviderChanged(Box::new(ProviderInfo {
+                name: "ytdlp".into(),
+                available: true,
+                ffmpeg: Some(false),
+                installable: vec!["ffmpeg".into()],
+                install: Some(ProviderInstall {
+                    component: "ffmpeg".into(),
+                    running: true,
+                    progress: DownloadProgress {
+                        percent: Some(50.0),
+                        ..Default::default()
+                    },
+                    error: None,
+                }),
+                ..Default::default()
+            })),
+            json!({"event": "provider_changed", "data": {
+                "name": "ytdlp", "available": true, "ffmpeg": false,
+                "installable": ["ffmpeg"],
+                "install": {"component": "ffmpeg", "running": true, "error": null,
+                            "progress": {"percent": 50.0, "downloaded_bytes": null,
+                                         "total_bytes": null, "speed_bps": null,
+                                         "eta_secs": null}}
+            }}),
         ),
     ];
     for (ev, wire) in cases {

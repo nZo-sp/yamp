@@ -145,6 +145,7 @@ pub fn fake_meta() -> yamp_provider::TrackMeta {
 /// Provider `fake`: search returns `limit` tracks `<query>0..` (query `fail` fails);
 /// download writes `<id>.wav` into the destination folder (id `fail` fails). Ids starting
 /// with `tagged` come with [`fake_meta`]; `tagged-ro` also makes the file read-only.
+/// `ffmpeg` is always installable; installing it reports 100 % and succeeds.
 pub struct FakeProvider;
 
 impl Provider for FakeProvider {
@@ -159,8 +160,22 @@ impl Provider for FakeProvider {
             source: Some("path".into()),
             ffmpeg: Some(false),
             message: Some("note".into()),
+            installable: vec!["ffmpeg".into()],
             ..Default::default()
         }
+    }
+    fn install<'a>(
+        &'a self,
+        _component: &'a str,
+        progress: &'a tokio::sync::watch::Sender<Progress>,
+    ) -> BoxFuture<'a, Result<(), yamp_provider::Error>> {
+        Box::pin(async move {
+            progress.send_replace(Progress {
+                percent: Some(100.0),
+                ..Default::default()
+            });
+            Ok(())
+        })
     }
     fn search<'a>(
         &'a self,

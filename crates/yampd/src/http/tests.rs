@@ -392,7 +392,7 @@ async fn provider_and_download_routes() {
     // Unknown status fields are omitted.
     assert_eq!(
         v,
-        json!([{"name": "fake", "available": true, "source": "path", "ffmpeg": false, "message": "note"}])
+        json!([{"name": "fake", "available": true, "source": "path", "ffmpeg": false, "message": "note", "installable": ["ffmpeg"]}])
     );
     let v = a
         .ok("GET", "/providers/fake/search?q=hit&limit=2", Value::Null)
@@ -413,6 +413,26 @@ async fn provider_and_download_routes() {
         a.err("GET", "/providers/fake/search", Value::Null).await,
         e(400, "invalid_params")
     );
+
+    assert_eq!(
+        a.err(
+            "POST",
+            "/providers/fake/install",
+            json!({"component": "nope"})
+        )
+        .await,
+        e(400, "invalid_params")
+    );
+    let v = a
+        .ok(
+            "POST",
+            "/providers/fake/install",
+            json!({"component": "ffmpeg"}),
+        )
+        .await;
+    assert_eq!(v["install"]["component"], "ffmpeg");
+    let v = a.ok("DELETE", "/providers/fake/install", Value::Null).await;
+    assert_eq!(v["name"], "fake");
 
     let job = a
         .ok(

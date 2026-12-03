@@ -8,8 +8,9 @@ use std::sync::{Arc, Weak};
 use tokio::task::JoinHandle;
 
 use super::binary::{BinarySetting, BinarySource, Platform, managed_path, resolve};
+use super::ffmpeg::FfmpegInstaller;
 use super::managed::{UpdateOutcome, Updater};
-use super::{Current, YtDlp, version_of, works};
+use super::{Current, Ffmpeg, YtDlp, version_of, works};
 
 /// JavaScript runtimes yt-dlp can use, in its order of preference (M7).
 pub const JS_RUNTIMES: [&str; 3] = ["deno", "node", "bun"];
@@ -29,6 +30,9 @@ pub struct Setup {
     pub js_runtimes: Vec<(String, PathBuf)>,
     /// Installs/updates `managed_bin`; `None` if yt-dlp ships no binary for this platform.
     pub updater: Option<Updater>,
+    /// The opt-in managed ffmpeg; its copy is used when `ffmpeg` doesn't run. `None`
+    /// without a build for this platform.
+    pub ffmpeg_installer: Option<FfmpegInstaller>,
 }
 
 impl Setup {
@@ -45,6 +49,7 @@ impl Setup {
                 .map(|n| ((*n).to_owned(), PathBuf::from(n)))
                 .collect(),
             updater: Updater::new(data_dir),
+            ffmpeg_installer: FfmpegInstaller::new(data_dir),
         }
     }
 }
@@ -63,10 +68,11 @@ impl YtDlp {
             ffmpeg,
             js_runtimes,
             updater,
+            ffmpeg_installer,
         } = setup;
         let probe_managed = setting != BinarySetting::Path
             && tokio::fs::try_exists(&managed_bin).await.unwrap_or(false);
-        let (path_version, managed_version, ffmpeg, js_runtime) = tokio::join!(
+        let (path_version, managed_version, path_ffmpeg, js_runtime) = tokio::join!(
             version_of(&path_bin),
             async {
                 match probe_managed {
@@ -77,6 +83,14 @@ impl YtDlp {
             works(&ffmpeg, "-version"),
             detect_js(&js_runtimes),
         );
+        // M8: a working PATH ffmpeg always wins over the managed copy.
+        let ffmpeg = match &ffmpeg_installer {
+            _ if path_ffmpeg => Ffmpeg::OnPath,
+            Some(i) if works(&i.ffmpeg_path(), "-version").await => {
+                Ffmpeg::Managed(i.dir().to_path_buf())
+            }
+            _ => Ffmpeg::Missing,
+        };
         match &js_runtime {
             Some(js) => tracing::info!("JavaScript runtime for yt-dlp: {js}"),
             None => tracing::warn!(
@@ -120,7 +134,7 @@ impl YtDlp {
         {
             tracing::warn!("managed yt-dlp not usable yet; using the one on PATH");
         }
-        let this = Arc::new(Self::new(current, ffmpeg, js_runtime));
+        let this = Arc::new(Self::new(current, ffmpeg, ffmpeg_installer, js_runtime));
         let handle = updater.map(|u| tokio::spawn(update(Arc::downgrade(&this), u)));
         (this, handle)
     }

@@ -568,6 +568,7 @@ async fn provider_methods() {
             source: Some("path".into()),
             ffmpeg: Some(false),
             message: Some("note".into()),
+            installable: vec!["ffmpeg".into()],
             ..Default::default()
         }]
     );
@@ -1153,4 +1154,47 @@ async fn auto_fetch_off_sends_nothing() {
     assert_eq!(f.check(a).await, None);
     // manual fetch still works
     assert_eq!(f.fetch(a).await.result, proto::FetchResult::Found);
+}
+
+#[tokio::test]
+async fn provider_install_methods() {
+    let mut f = fixture(&[]).await;
+    assert_eq!(
+        f.code(
+            "providers.install",
+            json!({"name": "fake", "component": "nope"})
+        )
+        .await,
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
+        f.code(
+            "providers.install",
+            json!({"name": "nope", "component": "ffmpeg"})
+        )
+        .await,
+        ErrorCode::NotFound
+    );
+    let info: proto::ProviderInfo = f
+        .ok(
+            "providers.install",
+            json!({"name": "fake", "component": "ffmpeg"}),
+        )
+        .await;
+    let install = info.install.unwrap();
+    assert!(install.running);
+    assert_eq!(install.component, "ffmpeg");
+    // Started → … → finished (install cleared).
+    loop {
+        if let Push::Event(Event::ProviderChanged(p)) = f.next_push().await
+            && p.install.is_none()
+        {
+            assert_eq!(p.name, "fake");
+            break;
+        }
+    }
+    let cancelled: proto::ProviderInfo = f
+        .ok("providers.install_cancel", json!({"name": "fake"}))
+        .await;
+    assert_eq!(cancelled.install, None, "nothing was running");
 }

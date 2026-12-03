@@ -35,7 +35,7 @@ ffmpeg opt-in flow.
   switches to the managed copy once installed), add PATH fallback and
   dependency detection for yt-dlp, JS runtime and ffmpeg; expose provider
   status.
-- [ ] 4. [L] Backend for the explicit ffmpeg opt-in (M10, M11): installer for
+- [x] 4. [L] Backend for the explicit ffmpeg opt-in (M10, M11): installer for
   the yt-dlp FFmpeg-Builds archive (checksum, zip / tar.xz extraction of
   `ffmpeg` + `ffprobe` + licence into `<data_dir>/bin`), managed-ffmpeg
   detection at startup and `--ffmpeg-location`, `Provider::install` and

@@ -122,6 +122,7 @@ doc is deleted.
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Specced: Windows single-exe support; see spec 022 and plan 022 |
 | `docs/intent/managed-ytdlp.md` | Specced: auto-download + self-update yt-dlp; see spec 023 and plan 023 |
+| `docs/intent/key-routing.md` | Parked: layered TUI key routing (derived input-layer stack, pinned top/bottom, blocking layers); agreed points, open questions |
 | `docs/intent/delete-song.md` | Parked: delete a song from library + disk (API, queue, TUI confirm); proposed approach, open questions |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |

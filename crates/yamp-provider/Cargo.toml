@@ -4,19 +4,25 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+# ffmpeg opt-in (spec 023, M11): pure-Rust archive readers, decompression only.
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "optimization", "xz"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tar = { version = "0.4", default-features = false }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "rt", "macros", "process", "time", "io-util", "fs"] }
 tracing.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 axum.workspace = true
+# Builds .tar.xz fixtures in the ffmpeg installer tests.
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz", "encoder"] }
 tokio = { workspace = true, features = ["net"] }
 tempfile.workspace = true
 yamp-audio = { path = "../yamp-audio" }

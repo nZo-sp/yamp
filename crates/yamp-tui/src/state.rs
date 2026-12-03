@@ -252,6 +252,8 @@ impl Store {
             }
             // Shown by the app; nothing to store.
             Event::Error { .. } => {}
+            // Provider status is not kept in the store.
+            Event::ProviderChanged(_) => {}
             Event::Spectrum { bands } => self.spectrum.push(&bands, now),
             Event::AudioDevicesChanged(audio) | Event::AudioOutputChanged(audio) => {
                 self.audio = audio;

@@ -266,9 +266,9 @@ pub struct DaemonInfo {
 /// `DaemonInfo::name` of a yamp daemon.
 pub const DAEMON_NAME: &str = "yamp";
 
-/// A download provider (`providers.list`). The optional fields are provider-specific
-/// and omitted when unknown.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A download provider (`providers.list`, `providers.install*`, `provider_changed`). The
+/// optional fields are provider-specific and omitted when unknown or empty.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProviderInfo {
     pub name: String,
     /// False if the provider can't work (e.g. `yt-dlp` is not installed).
@@ -287,6 +287,24 @@ pub struct ProviderInfo {
     /// A note for the user: a failed update, a download in progress, a missing binary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// Components `providers.install` accepts now (yt-dlp: `ffmpeg` when it is missing and
+    /// a build exists for the platform).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub installable: Vec<String>,
+    /// The running or last failed install; absent after a successful one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install: Option<ProviderInstall>,
+}
+
+/// A dependency install started with `providers.install`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProviderInstall {
+    pub component: String,
+    pub running: bool,
+    /// Bytes of the archive download.
+    pub progress: DownloadProgress,
+    /// Why it failed (`cancelled` after `providers.install_cancel`); `None` while running.
+    pub error: Option<String>,
 }
 
 /// A provider search result (`providers.search`).

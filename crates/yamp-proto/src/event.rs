@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::dto::{AudioStatus, DownloadJob, PlaybackState, Queue, Snapshot, Song};
+use crate::dto::{AudioStatus, DownloadJob, PlaybackState, ProviderInfo, Queue, Snapshot, Song};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
@@ -45,6 +45,9 @@ pub enum Event {
     },
     /// A download failed; `job.error` says why.
     DownloadFailed(Box<DownloadJob>),
+    /// A provider install started, progressed (at most 4 per second), finished, failed or
+    /// was cancelled; carries the provider's new state.
+    ProviderChanged(Box<ProviderInfo>),
     /// A song could not be played, or the audio device failed.
     Error {
         message: String,

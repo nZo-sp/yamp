@@ -386,17 +386,25 @@ impl Dispatcher {
                     .providers
                     .providers()
                     .into_iter()
-                    .map(|p| proto::ProviderInfo {
-                        name: p.name,
-                        available: p.available,
-                        source: p.status.source,
-                        version: p.status.version,
-                        js_runtime: p.status.js_runtime,
-                        ffmpeg: p.status.ffmpeg,
-                        message: p.status.message,
-                    })
+                    .map(provider_dto)
                     .collect();
                 json(list)
+            }
+            Method::ProviderInstall { name, component } => {
+                let info = self
+                    .0
+                    .providers
+                    .install(&name, &component)
+                    .map_err(provider_err)?;
+                json(provider_dto(info))
+            }
+            Method::ProviderInstallCancel { name } => {
+                let info = self
+                    .0
+                    .providers
+                    .cancel_install(&name)
+                    .map_err(provider_err)?;
+                json(provider_dto(info))
             }
             Method::ProviderSearch { name, q, limit } => {
                 if q.trim().is_empty() {
@@ -923,6 +931,9 @@ async fn download_bridge(mut rx: broadcast::Receiver<yamp_provider::Event>, d: W
         let this = Dispatcher(inner);
         match ev {
             E::Updated(j) => this.emit(proto::Event::DownloadProgress(Box::new(this.job_dto(j)))),
+            E::ProviderChanged(p) => {
+                this.emit(proto::Event::ProviderChanged(Box::new(provider_dto(p))));
+            }
             E::Failed(j) => {
                 this.pending().remove(&j.id);
                 this.emit(proto::Event::DownloadFailed(Box::new(this.job_dto(j))));
@@ -1030,9 +1041,39 @@ fn provider_err(e: yamp_provider::Error) -> ApiError {
     let code = match &e {
         E::UnknownProvider(_) => ErrorCode::NotFound,
         E::Unavailable(_) => ErrorCode::Unavailable,
+        E::Invalid(_) => ErrorCode::InvalidParams,
         E::Failed(_) => ErrorCode::ProviderFailed,
     };
     ApiError::new(code, e.to_string())
+}
+
+fn progress_dto(p: yamp_provider::Progress) -> proto::DownloadProgress {
+    proto::DownloadProgress {
+        percent: p.percent,
+        downloaded_bytes: p.downloaded_bytes,
+        total_bytes: p.total_bytes,
+        speed_bps: p.speed_bps,
+        eta_secs: p.eta_secs,
+    }
+}
+
+fn provider_dto(p: yamp_provider::ProviderInfo) -> proto::ProviderInfo {
+    proto::ProviderInfo {
+        name: p.name,
+        available: p.available,
+        source: p.status.source,
+        version: p.status.version,
+        js_runtime: p.status.js_runtime,
+        ffmpeg: p.status.ffmpeg,
+        message: p.status.message,
+        installable: p.status.installable,
+        install: p.install.map(|i| proto::ProviderInstall {
+            component: i.component,
+            running: i.running,
+            progress: progress_dto(i.progress),
+            error: i.error,
+        }),
+    }
 }
 
 fn track_dto(t: yamp_provider::RemoteTrack) -> proto::RemoteTrack {
@@ -1066,13 +1107,7 @@ pub fn job_dto(j: yamp_provider::DownloadJob, root: &std::path::Path) -> proto::
             S::Done => proto::DownloadState::Done,
             S::Failed => proto::DownloadState::Failed,
         },
-        progress: proto::DownloadProgress {
-            percent: j.progress.percent,
-            downloaded_bytes: j.progress.downloaded_bytes,
-            total_bytes: j.progress.total_bytes,
-            speed_bps: j.progress.speed_bps,
-            eta_secs: j.progress.eta_secs,
-        },
+        progress: progress_dto(j.progress),
         path,
         error: j.error,
     }

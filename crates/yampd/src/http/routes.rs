@@ -605,6 +605,46 @@ pub static ROUTES: &[Route] = &[
         example: None,
     },
     Route {
+        verb: Verb::Post,
+        path: "/providers/{name}/install",
+        method: "providers.install",
+        summary: "Install a missing dependency the provider lists in `installable` (yt-dlp: \
+                  `ffmpeg`, downloaded from yt-dlp's FFmpeg builds into the data folder). Runs in \
+                  the background and returns the provider; watch `provider_changed` events or \
+                  poll `GET /providers`.",
+        params: &[
+            p(
+                "name",
+                In::Path,
+                Ty::Str,
+                true,
+                "Provider name, e.g. `ytdlp`.",
+            ),
+            p(
+                "component",
+                In::Body,
+                Ty::Str,
+                true,
+                "What to install, e.g. `ffmpeg`.",
+            ),
+        ],
+        example: Some(r#"{"component": "ffmpeg"}"#),
+    },
+    Route {
+        verb: Verb::Delete,
+        path: "/providers/{name}/install",
+        method: "providers.install_cancel",
+        summary: "Cancel the provider's running install (partial files are removed).",
+        params: &[p(
+            "name",
+            In::Path,
+            Ty::Str,
+            true,
+            "Provider name, e.g. `ytdlp`.",
+        )],
+        example: None,
+    },
+    Route {
         verb: Verb::Get,
         path: "/downloads",
         method: "downloads.list",

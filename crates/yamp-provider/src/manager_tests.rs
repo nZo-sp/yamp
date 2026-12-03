@@ -16,6 +16,9 @@ struct Fake {
     running: AtomicUsize,
     max_running: AtomicUsize,
     dropped: AtomicUsize,
+    /// What `install` accepts; a successful install removes the component.
+    installable: Mutex<Vec<String>>,
+    installs_started: AtomicUsize,
 }
 
 impl Fake {
@@ -48,6 +51,41 @@ impl Provider for Fake {
     }
     fn available(&self) -> bool {
         self.available
+    }
+    fn status(&self) -> crate::ProviderStatus {
+        crate::ProviderStatus {
+            installable: self.installable.lock().unwrap().clone(),
+            ..Default::default()
+        }
+    }
+    /// Blocks on the gate `install:<component>`.
+    fn install<'a>(
+        &'a self,
+        component: &'a str,
+        progress: &'a watch::Sender<Progress>,
+    ) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            self.installs_started.fetch_add(1, Ordering::SeqCst);
+            let gate = self
+                .gates
+                .lock()
+                .unwrap()
+                .remove(&format!("install:{component}"));
+            let n = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_running.fetch_max(n, Ordering::SeqCst);
+            let _guard = RunGuard(self);
+            progress.send_replace(Progress {
+                percent: Some(50.0),
+                ..Default::default()
+            });
+            if let Some(g) = gate {
+                g.await
+                    .unwrap_or(Err("gate dropped".into()))
+                    .map_err(Error::Failed)?;
+            }
+            self.installable.lock().unwrap().retain(|c| c != component);
+            Ok(())
+        })
     }
     fn search<'a>(
         &'a self,
@@ -136,6 +174,7 @@ async fn lists_providers_and_checks_names() {
             name: "fake".into(),
             available: true,
             status: Default::default(),
+            install: None,
         }]
     );
     assert_eq!(
@@ -346,4 +385,138 @@ fn prune_keeps_active_and_newest_finished() {
     assert_eq!(jobs.len(), MAX_FINISHED + 1);
     assert_eq!(jobs[0].info.id, 0);
     assert_eq!(jobs[1].info.id, 3);
+}
+
+fn installable(fake: &Arc<Fake>) {
+    *fake.installable.lock().unwrap() = vec!["dep".into()];
+}
+
+/// The next `ProviderChanged` event (download events are skipped).
+async fn next_changed(rx: &mut broadcast::Receiver<Event>) -> ProviderInfo {
+    loop {
+        if let Event::ProviderChanged(info) = next_event(rx).await {
+            return info;
+        }
+    }
+}
+
+#[tokio::test]
+async fn install_checks_provider_and_component() {
+    let fake = Fake::new(true);
+    let (m, _) = manager(&fake);
+    assert_eq!(
+        m.install("nope", "dep").unwrap_err(),
+        Error::UnknownProvider("nope".into())
+    );
+    assert!(matches!(m.install("fake", "dep"), Err(Error::Invalid(_))));
+    installable(&fake);
+    assert!(matches!(m.install("fake", "other"), Err(Error::Invalid(_))));
+    assert_eq!(fake.installs_started.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn install_reports_progress_and_success() {
+    let fake = Fake::new(false);
+    installable(&fake);
+    let gate = fake.gate("install:dep");
+    let (m, _) = manager(&fake);
+    let mut rx = m.subscribe();
+    let info = m.install("fake", "dep").unwrap();
+    let install = info.install.unwrap();
+    assert!(install.running);
+    assert_eq!(install.component, "dep");
+    assert!(next_changed(&mut rx).await.install.unwrap().running);
+    let progressed = next_changed(&mut rx).await.install.unwrap();
+    assert_eq!(progressed.progress.percent, Some(50.0));
+
+    // A second request while running returns the same install.
+    let again = m.install("fake", "dep").unwrap();
+    assert!(again.install.unwrap().running);
+    settle().await;
+    assert_eq!(fake.installs_started.load(Ordering::SeqCst), 1);
+
+    gate.send(Ok(())).unwrap();
+    let done = next_changed(&mut rx).await;
+    assert_eq!(done.install, None);
+    assert!(done.status.installable.is_empty());
+    assert_eq!(m.providers()[0].install, None);
+}
+
+#[tokio::test]
+async fn failed_install_is_kept_until_the_next_one() {
+    let fake = Fake::new(true);
+    installable(&fake);
+    let gate = fake.gate("install:dep");
+    let (m, _) = manager(&fake);
+    let mut rx = m.subscribe();
+    m.install("fake", "dep").unwrap();
+    gate.send(Err("boom".into())).unwrap();
+    let failed = loop {
+        let i = next_changed(&mut rx).await.install.unwrap();
+        if !i.running {
+            break i;
+        }
+    };
+    assert_eq!(failed.error.as_deref(), Some("boom"));
+    assert_eq!(m.providers()[0].install, Some(failed));
+
+    // Retrying replaces the failed entry (no gate: succeeds at once).
+    m.install("fake", "dep").unwrap();
+    loop {
+        if next_changed(&mut rx).await.install.is_none() {
+            break;
+        }
+    }
+    assert_eq!(fake.installs_started.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn cancel_install_drops_the_future() {
+    let fake = Fake::new(true);
+    installable(&fake);
+    let _gate = fake.gate("install:dep");
+    let (m, _) = manager(&fake);
+    let mut rx = m.subscribe();
+    // Nothing running: no event, no error.
+    assert_eq!(m.cancel_install("fake").unwrap().install, None);
+    m.install("fake", "dep").unwrap();
+    next_changed(&mut rx).await;
+    settle().await;
+    let info = m.cancel_install("fake").unwrap();
+    let install = info.install.unwrap();
+    assert!(!install.running);
+    assert_eq!(install.error.as_deref(), Some("cancelled"));
+    let cancelled = loop {
+        let i = next_changed(&mut rx).await.install.unwrap();
+        if !i.running {
+            break i;
+        }
+    };
+    assert_eq!(cancelled, install);
+    settle().await;
+    assert_eq!(fake.dropped.load(Ordering::SeqCst), 1);
+    assert_eq!(fake.running.load(Ordering::SeqCst), 0);
+    assert!(matches!(
+        m.cancel_install("nope"),
+        Err(Error::UnknownProvider(_))
+    ));
+}
+
+#[tokio::test]
+async fn shutdown_cancels_installs() {
+    let fake = Fake::new(true);
+    installable(&fake);
+    let _gate = fake.gate("install:dep");
+    let (m, _) = manager(&fake);
+    m.install("fake", "dep").unwrap();
+    settle().await;
+    m.shutdown();
+    settle().await;
+    assert_eq!(fake.dropped.load(Ordering::SeqCst), 1);
+    let install = m.providers()[0].install.clone().unwrap();
+    assert_eq!(install.error.as_deref(), Some("cancelled"));
+    assert_eq!(
+        m.install("fake", "dep").unwrap_err(),
+        Error::Unavailable("fake".into())
+    );
 }

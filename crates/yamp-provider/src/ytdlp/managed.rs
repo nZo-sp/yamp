@@ -19,6 +19,16 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Per read, not per request: the binary is tens of MB.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// The HTTP client for release downloads (also used by the ffmpeg installer).
+pub(super) fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(READ_TIMEOUT)
+        .user_agent(concat!("yamp/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .expect("reqwest client")
+}
+
 /// The standalone release asset for an OS/arch (`std::env::consts` names; `musl` = the
 /// libc), or `None` if yt-dlp ships no standalone binary for it.
 pub fn asset_name(os: &str, arch: &str, musl: bool) -> Option<&'static str> {
@@ -109,14 +119,8 @@ impl Updater {
         dest: impl Into<PathBuf>,
         platform: Platform,
     ) -> Self {
-        let client = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .read_timeout(READ_TIMEOUT)
-            .user_agent(concat!("yamp/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("reqwest client");
         Self {
-            client,
+            client: http_client(),
             base: base.into().trim_end_matches('/').to_owned(),
             asset: asset.into(),
             dest: dest.into(),

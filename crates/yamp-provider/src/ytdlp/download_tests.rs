@@ -26,7 +26,12 @@ async fn run_fake(
     ffmpeg: bool,
 ) -> (Result<Download, Error>, watch::Receiver<Progress>) {
     let (tx, rx) = watch::channel(Progress::default());
-    let r = download(&fake_bin(), ffmpeg, &RemoteTrack::from_id(id), dir, &tx).await;
+    let ffmpeg = if ffmpeg {
+        Ffmpeg::OnPath
+    } else {
+        Ffmpeg::Missing
+    };
+    let r = download(&fake_bin(), &ffmpeg, &RemoteTrack::from_id(id), dir, &tx).await;
     (r, rx)
 }
 
@@ -36,7 +41,7 @@ fn s(v: &[OsString]) -> Vec<&str> {
 
 #[test]
 fn args_follow_d11() {
-    let with = args("abc", Path::new("/m/dl"), true);
+    let with = args("abc", Path::new("/m/dl"), &Ffmpeg::OnPath);
     let with = s(&with);
     let i = with.iter().position(|a| *a == "-f").unwrap();
     assert_eq!(
@@ -57,7 +62,7 @@ fn args_follow_d11() {
         ["--", "https://www.youtube.com/watch?v=abc"]
     );
 
-    let without = args("abc", Path::new("/m/dl"), false);
+    let without = args("abc", Path::new("/m/dl"), &Ffmpeg::Missing);
     let without = s(&without);
     assert!(
         without
@@ -65,6 +70,20 @@ fn args_follow_d11() {
             .any(|w| w == ["-f", "bestaudio[ext=m4a]"])
     );
     assert!(!without.contains(&"-x"));
+    assert!(!without.contains(&"--ffmpeg-location"));
+
+    let managed = args(
+        "abc",
+        Path::new("/m/dl"),
+        &Ffmpeg::Managed("/data/bin".into()),
+    );
+    let managed = s(&managed);
+    assert!(
+        managed
+            .windows(2)
+            .any(|w| w == ["--ffmpeg-location", "/data/bin"])
+    );
+    assert!(managed.contains(&"-x"));
 }
 
 #[test]
@@ -82,7 +101,7 @@ async fn bad_id_fails_without_running() {
     let (tx, _rx) = watch::channel(Progress::default());
     let r = download(
         Path::new("/nonexistent"),
-        true,
+        &Ffmpeg::OnPath,
         &RemoteTrack::from_id("--exec rm"),
         Path::new("/tmp"),
         &tx,
@@ -232,7 +251,7 @@ async fn dropping_the_download_kills_the_group_and_removes_partials() {
     let (tx, _rx) = watch::channel(Progress::default());
     let track = RemoteTrack::from_id("abc");
     let bin = fake_bin();
-    let fut = download(&bin, true, &track, dir.path(), &tx);
+    let fut = download(&bin, &Ffmpeg::OnPath, &track, dir.path(), &tx);
     let pid_file = dir.path().join("grandchild");
     let r = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::pin!(fut);
@@ -293,7 +312,7 @@ async fn real_download() {
     // Rostropovich, Bach cello suite 1 prelude (~2 min).
     let d = download(
         &p.executable().0,
-        p.has_ffmpeg(),
+        &p.ffmpeg(),
         &RemoteTrack::from_id("Ml14kGHCBg0"),
         dir.path(),
         &tx,

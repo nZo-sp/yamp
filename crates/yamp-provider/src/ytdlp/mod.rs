@@ -2,11 +2,16 @@
 
 mod binary;
 mod download;
+mod ffmpeg;
 mod managed;
 mod meta;
 mod startup;
 
 pub use binary::{BinarySetting, BinarySource, Platform, Resolution, managed_path, resolve};
+pub use download::Ffmpeg;
+pub use ffmpeg::{
+    FFMPEG_BASE_URL, FFMPEG_LICENSE, FFMPEG_SUMS_FILE, FfmpegInstaller, ffmpeg_asset,
+};
 pub use managed::{
     RELEASE_BASE_URL, SUMS_FILE, UpdateOutcome, Updater, asset_name, current_asset, parse_sums,
 };
@@ -34,11 +39,16 @@ pub const MAX_SEARCH: usize = 50;
 
 pub struct YtDlp {
     current: RwLock<Current>,
-    /// `ffmpeg` works: non-m4a audio can be converted to mp3.
-    ffmpeg: bool,
+    /// Where ffmpeg is; with one, non-m4a audio is converted to mp3.
+    ffmpeg: RwLock<Ffmpeg>,
+    /// Installs the managed ffmpeg on request (M8); `None` without a build for this platform.
+    ffmpeg_installer: Option<FfmpegInstaller>,
     /// The first JavaScript runtime found (M7); detection only.
     js_runtime: Option<String>,
 }
+
+/// The only component [`YtDlp`] can install.
+pub const FFMPEG: &str = "ffmpeg";
 
 /// The executable in use; replaced when a managed copy is installed (see `startup`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,31 +73,79 @@ impl YtDlp {
         let bin = bin.into();
         // Both in parallel: yt-dlp alone takes a few hundred ms to start.
         let (version, ffmpeg) = tokio::join!(version_of(&bin), works(ffmpeg.as_ref(), "-version"));
+        let ffmpeg = if ffmpeg {
+            Ffmpeg::OnPath
+        } else {
+            Ffmpeg::Missing
+        };
         let current = Current {
             source: version.as_ref().map(|_| BinarySource::Path),
             message: version.is_none().then(|| "yt-dlp not found".to_owned()),
             bin,
             version,
         };
-        Self::new(current, ffmpeg, None)
+        Self::new(current, ffmpeg, None, None)
     }
 
-    fn new(current: Current, ffmpeg: bool, js_runtime: Option<String>) -> Self {
-        if ffmpeg {
-            tracing::info!("ffmpeg found (non-m4a downloads are converted to mp3)");
-        } else {
-            tracing::warn!("ffmpeg not usable, downloads limited to m4a");
+    fn new(
+        current: Current,
+        ffmpeg: Ffmpeg,
+        ffmpeg_installer: Option<FfmpegInstaller>,
+        js_runtime: Option<String>,
+    ) -> Self {
+        match &ffmpeg {
+            Ffmpeg::OnPath => {
+                tracing::info!("ffmpeg found (non-m4a downloads are converted to mp3)")
+            }
+            Ffmpeg::Managed(dir) => tracing::info!(
+                dir = %dir.display(),
+                "managed ffmpeg found (non-m4a downloads are converted to mp3)"
+            ),
+            Ffmpeg::Missing => tracing::warn!("ffmpeg not usable, downloads limited to m4a"),
         }
         Self {
             current: RwLock::new(current),
-            ffmpeg,
+            ffmpeg: RwLock::new(ffmpeg),
+            ffmpeg_installer,
             js_runtime,
         }
     }
 
-    /// Whether ffmpeg was found (non-m4a tracks can be converted to mp3).
+    /// Whether ffmpeg works (non-m4a tracks can be converted to mp3).
     pub fn has_ffmpeg(&self) -> bool {
+        self.ffmpeg().works()
+    }
+
+    /// Where ffmpeg is.
+    pub fn ffmpeg(&self) -> Ffmpeg {
         self.ffmpeg
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Installs the managed ffmpeg (M8) and switches to it once it runs.
+    async fn install_ffmpeg(&self, progress: &watch::Sender<Progress>) -> Result<(), Error> {
+        let installer = match (&self.ffmpeg_installer, self.has_ffmpeg()) {
+            (Some(i), false) => i,
+            (_, true) => return Err(Error::Invalid("ffmpeg is already available".into())),
+            (None, _) => {
+                return Err(Error::Invalid(
+                    "no ffmpeg build for this platform; install it with your package manager"
+                        .into(),
+                ));
+            }
+        };
+        installer.install(progress).await?;
+        if !works(&installer.ffmpeg_path(), "-version").await {
+            return Err(Error::Failed(
+                "ffmpeg install: the installed ffmpeg does not run".into(),
+            ));
+        }
+        tracing::info!(dir = %installer.dir().display(), "managed ffmpeg installed");
+        *self.ffmpeg.write().unwrap_or_else(|e| e.into_inner()) =
+            Ffmpeg::Managed(installer.dir().to_path_buf());
+        Ok(())
     }
 
     /// The `yt-dlp --version` output, if the binary works.
@@ -128,9 +186,27 @@ impl Provider for YtDlp {
             source: c.source.map(|s| s.as_str().to_owned()),
             version: c.version,
             js_runtime: self.js_runtime.clone(),
-            ffmpeg: Some(self.ffmpeg),
+            ffmpeg: Some(self.has_ffmpeg()),
             message: c.message,
+            installable: if !self.has_ffmpeg() && self.ffmpeg_installer.is_some() {
+                vec![FFMPEG.to_owned()]
+            } else {
+                vec![]
+            },
         }
+    }
+
+    fn install<'a>(
+        &'a self,
+        component: &'a str,
+        progress: &'a watch::Sender<Progress>,
+    ) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            match component {
+                FFMPEG => self.install_ffmpeg(progress).await,
+                other => Err(Error::Invalid(format!("ytdlp: can't install {other}"))),
+            }
+        })
     }
 
     fn search<'a>(
@@ -169,8 +245,8 @@ impl Provider for YtDlp {
     ) -> BoxFuture<'a, Result<crate::Download, Error>> {
         // A download keeps the executable it started with, even if a newer one is selected.
         let bin = self.current().bin;
-        let ffmpeg = self.ffmpeg;
-        Box::pin(async move { download::download(&bin, ffmpeg, track, dest_dir, progress).await })
+        let ffmpeg = self.ffmpeg();
+        Box::pin(async move { download::download(&bin, &ffmpeg, track, dest_dir, progress).await })
     }
 }
 
@@ -290,7 +366,8 @@ mod tests {
                 version: Some("x".into()),
                 message: None,
             },
-            false,
+            Ffmpeg::Missing,
+            None,
             None,
         );
         assert_eq!(

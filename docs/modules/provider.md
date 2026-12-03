@@ -13,7 +13,9 @@ library.
 
 ## Provider trait
 `name()`, `available()`, `status() -> ProviderStatus` (default empty: `source`, `version`,
-`js_runtime`, `ffmpeg: Option<bool>`, `message`; may change at runtime), `search(query, limit)`, `download(track, dest_dir, &watch::Sender<Progress>) -> Download { path, meta: Option<TrackMeta> }`;
+`js_runtime`, `ffmpeg: Option<bool>`, `message`, `installable`; may change at runtime),
+`install(component, &watch::Sender<Progress>)` (default `Err(Invalid)`; dropping it cancels),
+`search(query, limit)`, `download(track, dest_dir, &watch::Sender<Progress>) -> Download { path, meta: Option<TrackMeta> }`;
 the manager stores both on the job.
 Methods return `BoxFuture` so the trait stays dyn-compatible (`Arc<dyn Provider>`).
 Dropping a `download` future must clean up (kill the child process).
@@ -31,7 +33,13 @@ Dropping a `download` future must clean up (kill the child process).
 - Events: `Updated(job)` (queued, started, progress throttled to 1 per 250 ms),
   `Finished(job)` (with `path` and the provider's `meta`, if any), `Failed(job)` (with `error`). Each carries the full job.
 - Keeps at most 100 finished jobs (oldest dropped). In memory only.
-- `shutdown()` aborts all tasks (dropping download futures), marks unfinished jobs failed
+- Installs (spec 023, M8): `install(name, component) -> ProviderInfo` checks the component
+  is in `status().installable` (else `Invalid`), spawns `Provider::install` and tracks one
+  `Install { component, running, progress, error }` per provider (a running one is returned
+  as is, whatever the component). `cancel_install(name)` aborts it (`error = "cancelled"`,
+  no-op if none runs). Success removes the entry; failure keeps it until the next install.
+  Each change emits `Event::ProviderChanged(ProviderInfo)` (progress throttled to 250 ms).
+- `shutdown()` aborts all tasks (installs included) (dropping download futures), marks unfinished jobs failed
   ("cancelled") without events, and refuses new downloads.
 
 ## Daemon wiring
@@ -43,7 +51,7 @@ mapping: `UnknownProvider` → `not_found`, `Unavailable` → `unavailable`, `Fa
 
 ## Errors
 `UnknownProvider(name)`, `Unavailable(name)` (provider not available or manager shut
-down), `Failed(msg)`.
+down), `Invalid(msg)` (request the provider can't act on → `invalid_params`), `Failed(msg)`.
 
 ## yt-dlp provider (`ytdlp/`)
 Name `ytdlp`. The executable in use (`Current { bin, source, version, message }`) sits
@@ -73,7 +81,22 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   selects it (managed is first whenever yamp manages it); on failure (or a copy that
   doesn't run) the current executable stays and the message gets the error plus `(using
   yt-dlp from PATH)` / `(keeping the installed copy)`. Tests: `startup_tests.rs` (fake
-  scripts, fake release server; Unix only).
+  scripts, fake release server; Unix only). Setup also carries `ffmpeg_installer`
+  (`FfmpegInstaller::new`); a working PATH ffmpeg wins, else a running managed copy gives
+  `Ffmpeg::Managed(dir)`.
+- `ytdlp/ffmpeg.rs` (M8, M10, M11): `ffmpeg_asset(os, arch)` (yt-dlp FFmpeg-Builds `latest`:
+  linux64/linuxarm64 `.tar.xz`, win64/win32/winarm64 `.zip`; macOS → `None`).
+  `FfmpegInstaller::install(progress)`: `checksums.sha256` → streams the archive to
+  `bin/.<asset>.<pid>.part` (byte progress, SHA-256), then on a blocking thread unpacks
+  `bin/ffmpeg[.exe]`, `bin/ffprobe[.exe]` (both required) and `LICENSE.txt` →
+  `ffmpeg-LICENSE.txt` to `.part` files and renames them into place, ffmpeg last. Failures
+  remove the parts and keep existing files. Cancelling during the download removes the
+  archive; unpacking, once started, runs to the end. `zip` (deflate via zlib-rs), `tar`,
+  `lzma-rust2` (pure Rust). Tests: `ffmpeg_tests.rs` (archives built in the test).
+- `YtDlp` ffmpeg state: `Ffmpeg::{Missing, OnPath, Managed(dir)}` behind an `RwLock`;
+  `Managed` adds `--ffmpeg-location <dir>`. `status().installable = ["ffmpeg"]` when ffmpeg
+  is missing and an installer exists; `install("ffmpeg")` installs, checks `ffmpeg -version`
+  and switches to `Managed`.
 - `ytdlp/managed.rs` (M1–M4, M9): `Updater` keeps the managed copy at the latest stable
   release (`RELEASE_BASE_URL` = GitHub `releases/latest/download`). `asset_name(os, arch,
   musl)` / `current_asset()` map the platform to the standalone asset (`yt-dlp_linux`,

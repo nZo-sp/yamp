@@ -14,7 +14,7 @@ use std::pin::Pin;
 
 use tokio::sync::watch;
 
-pub use manager::{DownloadJob, Event, JobId, JobState, ProviderInfo, ProviderManager};
+pub use manager::{DownloadJob, Event, Install, JobId, JobState, ProviderInfo, ProviderManager};
 
 /// Provider-specific details for `providers.list`; every field is optional.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub struct ProviderStatus {
     pub ffmpeg: Option<bool>,
     /// A human-readable note: a failed update, a download in progress, a missing binary.
     pub message: Option<String>,
+    /// Components [`Provider::install`] can install now (yt-dlp: `ffmpeg` when missing).
+    pub installable: Vec<String>,
 }
 
 /// A boxed, `Send` future (keeps [`Provider`] dyn-compatible).
@@ -93,6 +95,9 @@ pub enum Error {
     UnknownProvider(String),
     #[error("provider {0} is not available")]
     Unavailable(String),
+    /// A request the provider can't act on (e.g. nothing to install).
+    #[error("{0}")]
+    Invalid(String),
     #[error("{0}")]
     Failed(String),
 }
@@ -108,6 +113,20 @@ pub trait Provider: Send + Sync + 'static {
     /// Details for status displays; may change while the daemon runs.
     fn status(&self) -> ProviderStatus {
         ProviderStatus::default()
+    }
+    /// Installs `component` (one of `status().installable`), reporting to `progress`. Only
+    /// on an explicit user request (spec 023, M8). Dropping the future cancels it.
+    fn install<'a>(
+        &'a self,
+        component: &'a str,
+        _progress: &'a watch::Sender<Progress>,
+    ) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            Err(Error::Invalid(format!(
+                "{}: nothing to install ({component})",
+                self.name()
+            )))
+        })
     }
     fn search<'a>(
         &'a self,

@@ -70,6 +70,7 @@ fn setup(setting: BinarySetting, dir: &Path, base: Option<&str>) -> Setup {
         ffmpeg: MISSING.into(),
         js_runtimes: vec![],
         updater: base.map(|b| Updater::with_source(b, ASSET, &managed_bin, Platform::Unix)),
+        ffmpeg_installer: None,
     }
 }
 
@@ -200,4 +201,84 @@ async fn detects_js_runtime_and_ffmpeg() {
     let (none, _) = YtDlp::start(setup(BinarySetting::Path, dir.path(), None)).await;
     assert_eq!(none.status().js_runtime, None);
     assert_eq!(none.status().ffmpeg, Some(false));
+}
+
+mod ffmpeg {
+    use super::*;
+    use crate::ytdlp::ffmpeg::tests::{ROOT, TAR_ASSET, server as release, tar_xz};
+    use crate::ytdlp::{FFMPEG, Ffmpeg, FfmpegInstaller};
+    use tokio::sync::watch;
+
+    fn with_installer(dir: &Path, base: &str) -> Setup {
+        let mut s = setup(BinarySetting::Path, dir, None);
+        s.ffmpeg_installer = Some(FfmpegInstaller::with_source(
+            base,
+            TAR_ASSET,
+            dir.join("bin"),
+            Platform::Unix,
+        ));
+        s
+    }
+
+    #[tokio::test]
+    async fn managed_copy_is_used_only_without_a_path_ffmpeg() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        fake(&bin, "ffmpeg", "ffmpeg version managed");
+
+        let (p, _) = YtDlp::start(with_installer(dir.path(), "http://127.0.0.1:9")).await;
+        assert_eq!(p.ffmpeg(), Ffmpeg::Managed(bin.clone()));
+        assert_eq!(p.status().ffmpeg, Some(true));
+        assert!(p.status().installable.is_empty());
+
+        let mut s = with_installer(dir.path(), "http://127.0.0.1:9");
+        s.ffmpeg = fake(dir.path(), "system-ffmpeg", "ffmpeg version path");
+        let (p, _) = YtDlp::start(s).await;
+        assert_eq!(p.ffmpeg(), Ffmpeg::OnPath);
+    }
+
+    #[tokio::test]
+    async fn install_switches_to_the_managed_ffmpeg() {
+        let archive = tar_xz(&[
+            (&format!("{ROOT}/bin/ffprobe"), b"#!/bin/sh\necho ffprobe\n"),
+            (
+                &format!("{ROOT}/bin/ffmpeg"),
+                b"#!/bin/sh\necho ffmpeg version 7\n",
+            ),
+        ]);
+        let (base, _) = release(TAR_ASSET, archive).await;
+        let dir = tempfile::tempdir().unwrap();
+        let (p, _) = YtDlp::start(with_installer(dir.path(), &base)).await;
+        assert_eq!(p.ffmpeg(), Ffmpeg::Missing);
+        assert_eq!(p.status().installable, [FFMPEG]);
+        assert!(matches!(
+            p.install("ffprobe", &watch::channel(Default::default()).0)
+                .await,
+            Err(crate::Error::Invalid(_))
+        ));
+
+        let (tx, _rx) = watch::channel(Default::default());
+        p.install(FFMPEG, &tx).await.unwrap();
+        assert_eq!(p.ffmpeg(), Ffmpeg::Managed(dir.path().join("bin")));
+        let st = p.status();
+        assert_eq!(st.ffmpeg, Some(true));
+        assert!(st.installable.is_empty());
+        assert!(matches!(
+            p.install(FFMPEG, &tx).await,
+            Err(crate::Error::Invalid(m)) if m.contains("already available")
+        ));
+    }
+
+    #[tokio::test]
+    async fn no_build_means_nothing_installable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (p, _) = YtDlp::start(setup(BinarySetting::Path, dir.path(), None)).await;
+        assert!(p.status().installable.is_empty());
+        let (tx, _rx) = watch::channel(Default::default());
+        assert!(matches!(
+            p.install(FFMPEG, &tx).await,
+            Err(crate::Error::Invalid(m)) if m.contains("package manager")
+        ));
+    }
 }

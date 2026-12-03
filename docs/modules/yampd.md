@@ -58,7 +58,9 @@ manager at `Config::downloads_dir()`.
   failed write), then `apply_edit` with the file state or, on failure, as overrides
   (logged at `warn`). Returns `SongEdit`; emits `song_updated`.
 - `providers.list` → `[ProviderInfo]` (with the provider's `ProviderStatus`: source,
-  version, js_runtime, ffmpeg, message); `providers.search` (limit default 10) →
+  version, js_runtime, ffmpeg, message, installable, and the current install);
+  `providers.install {name, component}` / `providers.install_cancel {name}` →
+  `ProviderInfo`; manager `ProviderChanged` → `provider_changed` event; `providers.search` (limit default 10) →
   `[RemoteTrack]`; `downloads.list` → `[DownloadJob]`; `downloads.add` → the `DownloadJob`.
   With `enqueue` (M6): a reused `Done` job's song is enqueued at once (rescan first if it
   isn't in the library; still missing → `internal`); otherwise `job id → position` goes

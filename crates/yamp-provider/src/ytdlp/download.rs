@@ -35,8 +35,23 @@ fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// Where yt-dlp finds ffmpeg (and ffprobe).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ffmpeg {
+    Missing,
+    OnPath,
+    /// The managed copy in this folder (spec 023, M8): passed as `--ffmpeg-location`.
+    Managed(PathBuf),
+}
+
+impl Ffmpeg {
+    pub fn works(&self) -> bool {
+        *self != Self::Missing
+    }
+}
+
 /// The yt-dlp arguments for one download.
-pub(super) fn args(id: &str, dest_dir: &Path, ffmpeg: bool) -> Vec<OsString> {
+pub(super) fn args(id: &str, dest_dir: &Path, ffmpeg: &Ffmpeg) -> Vec<OsString> {
     let mut a: Vec<OsString> = [
         // A user config could change the format or output (`-x --audio-format opus`).
         "--ignore-config",
@@ -59,7 +74,11 @@ pub(super) fn args(id: &str, dest_dir: &Path, ffmpeg: bool) -> Vec<OsString> {
     .collect();
     a.push("-P".into());
     a.push(dest_dir.into());
-    if ffmpeg {
+    if let Ffmpeg::Managed(dir) = ffmpeg {
+        a.push("--ffmpeg-location".into());
+        a.push(dir.into());
+    }
+    if ffmpeg.works() {
         // m4a is kept as is; anything else is converted to mp3.
         a.extend(
             [
@@ -81,7 +100,7 @@ pub(super) fn args(id: &str, dest_dir: &Path, ffmpeg: bool) -> Vec<OsString> {
 
 pub(super) async fn download(
     bin: &Path,
-    ffmpeg: bool,
+    ffmpeg: &Ffmpeg,
     track: &RemoteTrack,
     dest_dir: &Path,
     progress_tx: &watch::Sender<Progress>,
@@ -136,7 +155,7 @@ pub(super) async fn download(
 
     if !status.success() {
         let text = String::from_utf8_lossy(&err);
-        if !ffmpeg && text.contains(NO_FORMAT) {
+        if !ffmpeg.works() && text.contains(NO_FORMAT) {
             return Err(Error::Failed(
                 "no m4a audio for this track, and ffmpeg (needed to convert to mp3) is not \
                  installed"

@@ -190,6 +190,16 @@ pub enum Method {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<u32>,
     },
+    /// `POST /providers/{name}/install`: start installing `component` (one of the
+    /// provider's `installable`) in the background, e.g. `ffmpeg`. Explicit user action
+    /// only. Returns the `ProviderInfo`; progress comes as `provider_changed` events. A
+    /// running install is returned as is.
+    #[serde(rename = "providers.install")]
+    ProviderInstall { name: String, component: String },
+    /// `DELETE /providers/{name}/install`: cancel the running install. Returns the
+    /// `ProviderInfo`.
+    #[serde(rename = "providers.install_cancel")]
+    ProviderInstallCancel { name: String },
     /// `GET /downloads`: every job, oldest first.
     #[serde(rename = "downloads.list")]
     Downloads {},
@@ -275,6 +285,8 @@ pub const METHOD_NAMES: &[&str] = &[
     "audio.set_device",
     "providers.list",
     "providers.search",
+    "providers.install",
+    "providers.install_cancel",
     "downloads.list",
     "downloads.add",
     "daemon.info",
