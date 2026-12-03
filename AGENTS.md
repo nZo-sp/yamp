@@ -122,12 +122,14 @@ doc is deleted.
 | `docs/specs/011-tui-panes.md` | TUI redesign: nav pane, focus + panes, list pane with filter row, key bar, toasts, backdrop, Library/Download/Settings sections |
 | `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
+| `docs/plans/archive/025-agent-download-instructions.md` | Done: Markdown agent rules for tagging downloads and maintaining one hour per requested category |
 | `docs/specs/013-tui-daemon-settings.md` | Daemon settings in the TUI Settings section: Daemon/TUI groups, lyrics toggle, path edit, read-only address |
 | `docs/specs/014-library-refinement.md` | Library filter row tag syntax (`#tag`, `-#tag`, `\|`), `t`/`x`/`P` removed, `Ins`/`*` selection in Library + Queue, `queue.remove {indices}`, queue `Alt+↑/↓` |
 | `docs/specs/015-library-mini-spectrum.md` | Optional one-line audio-reactive spectrum bar in the Library mini-player |
 | `docs/specs/016-queue-shuffle.md` | Shuffle the current queue while keeping the current song fixed |
 | `docs/specs/017-library-tags-marquee.md` | Selected Library Tags cell marquee for reading long tag lists |
 | `docs/specs/018-delete-song.md` | Hard-delete songs and files, best-effort bulk deletion, queue coordination, API and TUI confirmation |
+| `docs/specs/019-agent-download-instructions.md` | Markdown agent instructions for tagging downloads and maintaining one hour of listening per requested category |
 | `docs/intent/audio-device.md` | Parked: audio device auto-recovery + TUI output picker; agreed points and open questions |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Parked: Windows single-exe support; Unix-only spots found, open questions |

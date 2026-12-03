@@ -35,7 +35,7 @@ with the JSON result, or `ErrorBody` with `ErrorCode::http_status()`.
 `GET /` and `GET /llms.txt` serve Markdown (`text/markdown`); `GET /openapi.json` serves an
 OpenAPI 3.0.3 document. Both are generated once at router build from `ROUTES` (no `utoipa`),
 with the base URL from the settings' `bind:port`. The Markdown has an intro (errors, tag
-syntax), one `###` per route (summary, params, a curl example with path/query sample values
+syntax, agent download/tagging rules including the one-hour duration threshold), one `###` per route (summary, params, a curl example with path/query sample values
 and the route's `example` body), and a WebSocket section listing every method with all its
 routes (`queue.remove` has two: `DELETE /queue/{index}` and `POST /queue/remove`);
 `queue.shuffle` is `POST /queue/shuffle` and keeps the current song at its index. OpenAPI
