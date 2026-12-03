@@ -37,6 +37,8 @@ existing installations.
 | M7 | Detect Deno, Node or another yt-dlp-supported JavaScript runtime from PATH, but do not download one. | Avoid another bundled runtime and its update/security burden. |
 | M8 | Detect ffmpeg from PATH. If present, never download a managed copy. If missing, the provider reports that conversion is unavailable and the TUI offers an explicit opt-in download. | ffmpeg is large; users must consent before downloading it, and existing Linux packages should be respected. |
 | M9 | Use stable yt-dlp releases only; no nightly setting. | Stable is the predictable default for downloads. |
+| M10 | The opt-in ffmpeg is the `latest` GPL static build from `yt-dlp/FFmpeg-Builds`, verified against its `checksums.sha256`; `ffmpeg`, `ffprobe` and the licence are extracted into `<data_dir>/bin`. No macOS build exists, so macOS gets no opt-in. Added 2026-12-03 with the user. | Builds patched for yt-dlp, with published checksums, for the platforms yamp targets. |
+| M11 | Archives (`.zip` on Windows, `.tar.xz` on Linux) are extracted with Rust crates, not a system `tar`. Added 2026-12-03 with the user. | Same behaviour in the Windows single executable; no external tool needed. |
 
 ## Behaviour
 

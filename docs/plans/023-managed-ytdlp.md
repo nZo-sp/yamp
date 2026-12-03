@@ -35,9 +35,25 @@ ffmpeg opt-in flow.
   switches to the managed copy once installed), add PATH fallback and
   dependency detection for yt-dlp, JS runtime and ffmpeg; expose provider
   status.
-- [ ] 4. [M] Add explicit ffmpeg opt-in download through the API and TUI,
-  including progress, cancellation/error handling and tests.
-- [ ] 5. [S] Update module docs, README and AGENTS index; run Unix tests and
+- [ ] 4. [L] Backend for the explicit ffmpeg opt-in (M10, M11): installer for
+  the yt-dlp FFmpeg-Builds archive (checksum, zip / tar.xz extraction of
+  `ffmpeg` + `ffprobe` + licence into `<data_dir>/bin`), managed-ffmpeg
+  detection at startup and `--ffmpeg-location`, `Provider::install` and
+  manager install tracking (progress, cancel, shutdown), `installable` and
+  `install` in provider status, `providers.install` /
+  `providers.install_cancel` methods + HTTP routes, `provider_changed` event;
+  tests with a fake release.
+- [ ] 5. [M] TUI: show provider status in the download view, offer the ffmpeg
+  opt-in when `installable` lists it, show progress/errors and allow cancel.
+- [ ] 6. [S] Update module docs, README and AGENTS index; run Unix tests and
   record platform packaging/licensing limitations.
+
+## Decisions during the plan
+
+- 2026-12-03 (user): ffmpeg comes from the `latest` release of
+  `yt-dlp/FFmpeg-Builds` (Linux x64/arm64, Windows x64/x86/arm64; no macOS
+  build, so no opt-in there); archives are extracted with Rust crates (`zip`,
+  `tar`, `lzma-rust2`). Recorded as M10/M11 in the spec. Task 4 (was [M])
+  split into tasks 4 [L] and 5 [M].
 
 ## Review notes
