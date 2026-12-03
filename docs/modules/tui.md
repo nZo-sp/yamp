@@ -26,9 +26,11 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   indices best first, ties in input order, blank query = all; `highlights` → matched
   `char` indices).
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
-- `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror) and `Conn`.
+- `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror, including audio devices and
+  active output) and `Conn`.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (nav order: Now playing,
-  Library, Download, Logs, Settings), `Pane` (focusable parts of a view), `Modal` (popups over the view), `Tag` (what a reply is for).
+  Library, Download, Logs, Settings), `Pane` (focusable parts of a view), `Modal` (song and
+  output-device popups over the view), `Tag` (what a reply is for).
 - `crates/yamp-tui/src/settings.rs`: `TuiSettings` (S6: `spectrum_fps`, one of
   `FPS_CHOICES` 10/20/30, default 10), TOML at `path_from_env()` =
   `$XDG_CONFIG_HOME/yamp/tui.toml` (else `~/.config/…`). `load` → defaults when missing
@@ -126,7 +128,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   never types a `/`); `highlighted(text, marks, base)` spans;
   `settings.rs`: `Settings` (the Settings section's one pane, S6 + spec 013: a table of
   `ITEMS` = heading `Daemon` (`config.toml`), `Library folder`, `Downloads folder`,
-  `Auto lyrics`, `Address`, heading `TUI` (`tui.toml`), `Spectrum fps`; columns label,
+  `Auto lyrics`, `Address`, `Output device`, `Output`, heading `TUI` (`tui.toml`),
+  `Spectrum fps`; columns label,
   value (choices `◂ 10 [20] 30 ▸`, a path, or `…` waiting / `—` disconnected via the
   `Daemon` enum built by `app::settings_rows`), description, plus a help line under the
   rows. Headings aren't selectable (cursor and `select` skip them). `←`/`→` previous/next
@@ -135,7 +138,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   nothing without daemon values. `Enter` on a path row opens `Edit::Typing(Prompt)` drawn
   over the value cell (scrolled to the text cursor); a trimmed, changed value is sent,
   except `Library folder`, which goes to `Edit::Confirm` (`rescan library at <path>?
-  [y/N]`, only `y` sends). `Address` is read-only. While `edit` is open `has_focus()` is
+  [y/N]`, only `y` sends). `Address` and `Output` are read-only. Output choices use the
+  current device list and send `settings.set`; while `edit` is open `has_focus()` is
   true (every key goes to it, no row clicks). Rows are `Hit::List(ListId::Settings)` with
   row = `ITEMS` index, so a double-click = `Enter`; no filter row);
   `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, on a tail `ListPane`);

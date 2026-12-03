@@ -30,7 +30,7 @@ from spec 020.
   settings, including persistence and active-output events.
 - [x] 3. [M] Add proto methods, DTOs, events, snapshot/settings fields, and REST/WS
   dispatch with round-trip and validation tests.
-- [ ] 4. [M] Add the TUI Settings rows and Now playing output popup, including
+- [x] 4. [M] Add the TUI Settings rows and Now playing output popup, including
   device-list refresh, selection, and toasts.
 - [ ] 5. [S] Run focused and full tests, update module docs and the docs index, and
   review the implementation against spec 020.

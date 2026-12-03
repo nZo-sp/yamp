@@ -49,6 +49,8 @@ pub enum ListId {
     Lyrics,
     /// The Settings section's rows.
     Settings,
+    /// The output-device picker.
+    AudioDevices,
 }
 
 /// The hit areas of the last frame, each with the popup layer it was drawn in (0 = the

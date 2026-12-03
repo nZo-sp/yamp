@@ -99,8 +99,12 @@ pub enum Tag {
     Spectrum,
     /// `settings.get` for the Settings section (spec 013 D4).
     Settings,
+    /// `audio.devices` for the output picker.
+    AudioDevices,
     /// `settings.set` from the Settings section (D8).
     SettingsSet,
+    /// `audio.set_device` from the output picker.
+    AudioSetDevice,
 }
 
 /// What the mouse does to a list row (spec 009, M1/M2).
@@ -134,6 +138,7 @@ pub enum View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modal {
     Song,
+    Output,
 }
 
 /// A focusable part of a view (F1). Keys go to the focused pane before the global map.
@@ -223,6 +228,8 @@ pub struct App {
     pub downloads: Downloads,
     /// The Settings section's pane.
     pub settings_view: SettingsView,
+    /// Selected row in the output-device popup.
+    pub output_cursor: usize,
     pub logs: Logs,
     /// Song ids waiting for destructive-action confirmation.
     pub delete_prompt: Option<Vec<SongId>>,
@@ -298,6 +305,7 @@ impl App {
             search: RemoteSearch::default(),
             downloads: Downloads::default(),
             settings_view: SettingsView::default(),
+            output_cursor: 0,
             logs: Logs::default(),
             delete_prompt: None,
             queue_view: QueuePane::default(),
@@ -540,6 +548,14 @@ impl App {
             ListId::SongTags => self.song.select_tag(i),
             ListId::Logs => self.logs.pane.select(i),
             ListId::Settings => self.settings_view.select(i),
+            ListId::AudioDevices => {
+                if i < self.output_choices().len() {
+                    self.output_cursor = i;
+                    true
+                } else {
+                    false
+                }
+            }
             ListId::SongLyrics | ListId::Lyrics => false,
         }
     }
@@ -582,6 +598,7 @@ impl App {
         let modal = self.modals.last().copied();
         let action = match (modal, self.pane()) {
             (Some(Modal::Song), _) => self.song.on_key(key),
+            (Some(Modal::Output), _) => self.output_key(key),
             (None, Pane::Queue) => self.queue_view.on_key(key, &self.store.queue),
             (None, Pane::Lyrics) => self.lyrics_key(key),
             (None, Pane::Library) => self.library.on_key(key),
@@ -589,6 +606,7 @@ impl App {
             (None, Pane::Jobs) => self.downloads.on_key(key, &self.store),
             (None, Pane::Logs) => self.logs.on_key(key),
             (None, Pane::Settings) => {
+                self.settings_view.set_audio(&self.store.audio);
                 let daemon = settings_rows(&self.store.conn, self.daemon_settings.as_ref());
                 self.settings_view.on_key(key, &mut self.settings, daemon)
             }
@@ -619,6 +637,7 @@ impl App {
                         None,
                         Pane::Queue | Pane::Lyrics | Pane::Jobs | Pane::Logs | Pane::Settings,
                     ) => {}
+                    (Some(Modal::Output), _) => {}
                 }
                 true
             }
@@ -826,6 +845,7 @@ impl App {
         } else {
             match self.modals.last() {
                 Some(Modal::Song) => "Song",
+                Some(Modal::Output) => "Output",
                 None => self.pane().section(),
             }
         }
@@ -848,6 +868,7 @@ impl App {
     fn has_focus(&self) -> bool {
         match (self.modals.last(), self.pane()) {
             (Some(Modal::Song), _) => self.song.has_focus(),
+            (Some(Modal::Output), _) => true,
             (None, Pane::Settings) => self.settings_view.has_focus(),
             (None, _) => false,
         }
@@ -1010,6 +1031,10 @@ impl App {
 
     /// Keys that work in every view (unless a text input has focus).
     fn global_key(&mut self, key: KeyEvent) -> bool {
+        if self.view == View::NowPlaying && key.code == KeyCode::Char('o') {
+            self.open_output();
+            return true;
+        }
         match key.code {
             KeyCode::Char('q') => return self.request_quit(),
             KeyCode::Char('?') => self.help = true,
@@ -1038,6 +1063,56 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    fn output_choices(&self) -> Vec<Option<String>> {
+        std::iter::once(None)
+            .chain(self.store.audio.devices.iter().cloned().map(Some))
+            .collect()
+    }
+
+    fn open_output(&mut self) {
+        self.client
+            .request(Method::AudioDevices {}, Tag::AudioDevices);
+        let choices = self.output_choices();
+        self.output_cursor = self
+            .store
+            .audio
+            .requested
+            .as_ref()
+            .and_then(|n| choices.iter().position(|v| v.as_ref() == Some(n)))
+            .unwrap_or(0);
+        self.modals.retain(|m| *m != Modal::Output);
+        self.modals.push(Modal::Output);
+    }
+
+    fn output_key(&mut self, key: KeyEvent) -> Action {
+        let choices = self.output_choices();
+        if choices.is_empty() {
+            return Action::Ignored;
+        }
+        match key.code {
+            KeyCode::Esc => {
+                self.modals.pop();
+                Action::Redraw
+            }
+            KeyCode::Up => {
+                self.output_cursor = self.output_cursor.saturating_sub(1);
+                Action::Redraw
+            }
+            KeyCode::Down => {
+                self.output_cursor = (self.output_cursor + 1).min(choices.len() - 1);
+                Action::Redraw
+            }
+            KeyCode::Enter => {
+                let name = choices[self.output_cursor].clone();
+                self.client
+                    .request(Method::AudioSetDevice { name: name.clone() }, Tag::AudioSetDevice);
+                self.modals.pop();
+                Action::Redraw
+            }
+            _ => Action::Ignored,
+        }
     }
 
     // Volume and seek update the local state at once, so repeated keys add up before the
@@ -1217,6 +1292,8 @@ impl App {
                 }
                 self.owns_daemon = false;
                 self.store.spectrum.reset();
+                self.client
+                    .request(Method::AudioDevices {}, Tag::AudioDevices);
                 if self.owned_pid.is_some() {
                     self.client.request(Method::DaemonInfo {}, Tag::DaemonInfo);
                 }
@@ -1245,6 +1322,15 @@ impl App {
                     job.error.as_deref().unwrap_or("unknown error")
                 ));
                 self.store.apply(Event::DownloadFailed(job));
+            }
+            ClientMsg::Event(Event::AudioOutputChanged(audio)) => {
+                let text = match &audio.active {
+                    yamp_proto::AudioOutput::Device { name } => format!("output: {name}"),
+                    yamp_proto::AudioOutput::Default => "output: system default".into(),
+                    yamp_proto::AudioOutput::Null => "output: fallback (no device)".into(),
+                };
+                self.info(text);
+                self.store.apply(Event::AudioOutputChanged(audio));
             }
             ClientMsg::Event(ev) => {
                 self.log_event(&ev);
@@ -1442,6 +1528,19 @@ impl App {
                     self.info("saved to config.toml".into());
                 }
                 Err(e) => self.error(format!("settings: {}", e.message)),
+            },
+            Tag::AudioDevices => match reply.and_then(parse) {
+                Ok(audio) => self.store.audio = audio,
+                Err(e) if e.code == ErrorCode::Unavailable => {}
+                Err(e) => self.error(format!("audio: {}", e.message)),
+            },
+            Tag::AudioSetDevice => match reply.and_then(parse::<yamp_proto::AudioStatus>) {
+                Ok(audio) => {
+                    self.store.audio = audio;
+                    self.info("output device changed".into());
+                }
+                Err(e) if e.code == ErrorCode::Unavailable => {}
+                Err(e) => self.error(format!("audio: {}", e.message)),
             },
             Tag::LibraryPage(..) | Tag::SongDetail(_) | Tag::FindRemote(_) | Tag::InLibrary(..) => {
             }
@@ -2963,6 +3062,7 @@ mod tests {
             lyrics_auto_fetch: lyrics,
             bind: "127.0.0.1".into(),
             port: 7700,
+            output_device: None,
         }
     }
 
@@ -3030,6 +3130,7 @@ mod tests {
             downloads_subdir: None,
             volume: None,
             lyrics_auto_fetch: Some(false),
+            output_device: None,
         };
         assert!(app.run_action(Action::DaemonSetting(patch), None));
         assert!(reply_tags(&mut rx).await.contains(&"SettingsSet".into()));
@@ -3072,7 +3173,7 @@ mod tests {
         assert_eq!((app.view, app.pane()), (View::Settings, Pane::Settings));
         assert_eq!(app.hint_context(), "Settings");
 
-        let r = rows(&render(&app, 100, 14));
+        let r = rows(&render(&app, 100, 18));
         assert!(r[1].contains("Settings"), "{}", r[1]);
         assert!(row_with(&r, "Daemon").is_some_and(|(_, l)| l.contains("config.toml")));
         assert!(row_with(&r, "Library folder").is_some());
@@ -3084,11 +3185,11 @@ mod tests {
         app.on_key(key(KeyCode::Right));
         assert_eq!(app.settings.spectrum_fps, 20);
         assert_eq!(TuiSettings::load(&path).0.spectrum_fps, 20);
-        let r = rows(&render(&app, 100, 14));
+        let r = rows(&render(&app, 100, 18));
         assert!(r.iter().any(|l| l.contains("[20]")));
 
         // A double-click on the row = Enter: next value.
-        assert!(app.on_list(ListId::Settings, ListOp::Activate(6)));
+        assert!(app.on_list(ListId::Settings, ListOp::Activate(8)));
         assert_eq!(app.settings.spectrum_fps, 30);
         assert_eq!(TuiSettings::load(&path).0.spectrum_fps, 30);
         // A heading row can't be clicked.

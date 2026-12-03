@@ -43,6 +43,15 @@ pub const KEYMAP: &[Section] = &[
         &[
             ("↑↓  PgUp PgDn", "plain lyrics: scroll", Some("scroll")),
             ("g G", "plain lyrics: top / bottom", None),
+            ("o", "choose the output device", None),
+        ],
+    ),
+    (
+        "Output",
+        &[
+            ("↑↓", "select an output", None),
+            ("⏎", "apply the selection", Some("apply")),
+            ("Esc", "cancel", Some("cancel")),
         ],
     ),
     (
@@ -296,6 +305,7 @@ const KEY_WIDTH: usize = 16;
 const LEFT: &[&str] = &[
     "Global",
     "Now playing",
+    "Output",
     "Queue",
     "Logs",
     "Settings",

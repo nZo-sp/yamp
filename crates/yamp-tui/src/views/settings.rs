@@ -11,7 +11,7 @@ use ratatui::layout::{Constraint, Position, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table};
-use yamp_proto::Method;
+use yamp_proto::{AudioOutput, AudioStatus, Method};
 
 use super::Action;
 use super::input::{Prompt, PromptKey};
@@ -48,6 +48,8 @@ enum Item {
     AutoLyrics,
     Address,
     SpectrumFps,
+    OutputDevice,
+    Output,
 }
 
 const ITEMS: &[Item] = &[
@@ -56,6 +58,8 @@ const ITEMS: &[Item] = &[
     Item::DownloadsSubdir,
     Item::AutoLyrics,
     Item::Address,
+    Item::OutputDevice,
+    Item::Output,
     Item::Heading("TUI", "tui.toml"),
     Item::SpectrumFps,
 ];
@@ -75,6 +79,8 @@ impl Item {
             Item::AutoLyrics => "Auto lyrics",
             Item::Address => "Address",
             Item::SpectrumFps => "Spectrum fps",
+            Item::OutputDevice => "Output device",
+            Item::Output => "Output",
         }
     }
 
@@ -86,12 +92,19 @@ impl Item {
             Item::AutoLyrics => "fetch lyrics when a song starts",
             Item::Address => "edit config.toml + restart",
             Item::SpectrumFps => "live equalizer rate in Now playing",
+            Item::OutputDevice => "preferred device; default returns to the system default",
+            Item::Output => "currently active output",
         }
     }
 
     /// A choice row's choices and the index of the current one; `None` for other rows,
     /// and for daemon rows without values.
-    fn choices(self, tui: &TuiSettings, daemon: Daemon) -> Option<(Vec<String>, usize)> {
+    fn choices(
+        self,
+        tui: &TuiSettings,
+        daemon: Daemon,
+        audio: &AudioStatus,
+    ) -> Option<(Vec<String>, usize)> {
         match self {
             Item::SpectrumFps => Some((
                 FPS_CHOICES.iter().map(u32::to_string).collect(),
@@ -106,12 +119,29 @@ impl Item {
                     usize::from(d.lyrics_auto_fetch),
                 )
             }),
+            Item::OutputDevice => daemon.settings().map(|d| {
+                let mut choices = vec!["default".to_string()];
+                choices.extend(audio.devices.iter().cloned());
+                let current = d
+                    .output_device
+                    .as_ref()
+                    .and_then(|name| audio.devices.iter().position(|d| d == name).map(|i| i + 1))
+                    .unwrap_or(0);
+                (choices, current)
+            }),
             _ => None,
         }
     }
 
     /// The text of a non-choice row.
-    fn text(self, daemon: Daemon) -> String {
+    fn text(self, daemon: Daemon, audio: &AudioStatus) -> String {
+        if self == Item::Output {
+            return match &audio.active {
+                AudioOutput::Device { name } => name.clone(),
+                AudioOutput::Default => "default".into(),
+                AudioOutput::Null => "null".into(),
+            };
+        }
         let Some(d) = daemon.settings() else {
             return match daemon {
                 Daemon::Disconnected => "—",
@@ -128,8 +158,15 @@ impl Item {
     }
 
     /// Moves a choice row's value `step` choices along; `wrap` = past the end goes round.
-    fn step(self, tui: &mut TuiSettings, daemon: Daemon, step: isize, wrap: bool) -> Action {
-        let Some((choices, i)) = self.choices(tui, daemon) else {
+    fn step(
+        self,
+        tui: &mut TuiSettings,
+        daemon: Daemon,
+        audio: &AudioStatus,
+        step: isize,
+        wrap: bool,
+    ) -> Action {
+        let Some((choices, i)) = self.choices(tui, daemon, audio) else {
             return Action::Redraw;
         };
         let n = choices.len() as isize;
@@ -154,6 +191,17 @@ impl Item {
                 lyrics_auto_fetch: Some(j == 1),
                 output_device: None,
             }),
+            Item::OutputDevice => Action::DaemonSetting(Method::SettingsSet {
+                library_path: None,
+                downloads_subdir: None,
+                volume: None,
+                lyrics_auto_fetch: None,
+                output_device: Some(if j == 0 {
+                    None
+                } else {
+                    Some(audio.devices[j - 1].clone())
+                }),
+            }),
             _ => Action::Redraw,
         }
     }
@@ -162,6 +210,7 @@ impl Item {
         matches!(
             self,
             Item::LibraryPath | Item::DownloadsSubdir | Item::AutoLyrics | Item::Address
+            | Item::OutputDevice
         )
     }
 }
@@ -179,6 +228,7 @@ pub struct Settings {
     /// Index into [`ITEMS`]; never a heading.
     cursor: usize,
     edit: Option<Edit>,
+    audio: AudioStatus,
 }
 
 impl Default for Settings {
@@ -186,6 +236,7 @@ impl Default for Settings {
         Self {
             cursor: first_selectable(),
             edit: None,
+            audio: AudioStatus::default(),
         }
     }
 }
@@ -208,6 +259,10 @@ impl Settings {
     /// `↑`/`↓`/`g`/`G` select, `←`/`→`/`Enter` change a choice row: a TUI one changes
     /// `tui` (→ [`Action::SettingsChanged`]), a daemon one asks for a `settings.set`
     /// (→ [`Action::DaemonSetting`]; nothing while `daemon` has no values).
+    pub fn set_audio(&mut self, audio: &AudioStatus) {
+        self.audio = audio.clone();
+    }
+
     pub fn on_key(&mut self, key: KeyEvent, tui: &mut TuiSettings, daemon: Daemon) -> Action {
         if self.edit.is_some() {
             return self.edit_key(key, daemon);
@@ -224,14 +279,14 @@ impl Settings {
             KeyCode::Down => self.move_to(1),
             KeyCode::Char('g') | KeyCode::Home => self.cursor = first_selectable(),
             KeyCode::Char('G') | KeyCode::End => self.cursor = last_selectable(),
-            KeyCode::Left => return item.step(tui, daemon, -1, false),
-            KeyCode::Right => return item.step(tui, daemon, 1, false),
+            KeyCode::Left => return item.step(tui, daemon, &self.audio, -1, false),
+            KeyCode::Right => return item.step(tui, daemon, &self.audio, 1, false),
             KeyCode::Enter => match (item, daemon.settings()) {
                 (Item::LibraryPath | Item::DownloadsSubdir, Some(_)) => {
-                    let text = item.text(daemon);
+                    let text = item.text(daemon, &self.audio);
                     self.edit = Some(Edit::Typing(Prompt::new(item.label(), text)));
                 }
-                _ => return item.step(tui, daemon, 1, true),
+                _ => return item.step(tui, daemon, &self.audio, 1, true),
             },
             _ => return Action::Ignored,
         }
@@ -268,7 +323,7 @@ impl Settings {
                 PromptKey::Submit => {
                     let text = prompt.text.trim().to_string();
                     self.edit = None;
-                    if text == item.text(daemon) {
+                    if text == item.text(daemon, &self.audio) {
                         Action::Redraw
                     } else if item == Item::LibraryPath {
                         self.edit = Some(Edit::Confirm(text));
@@ -318,6 +373,7 @@ impl Settings {
         f: &mut Frame,
         area: Rect,
         (tui, daemon): (&TuiSettings, Daemon),
+        audio: &AudioStatus,
         hits: &Hits,
         focused: bool,
     ) {
@@ -339,7 +395,7 @@ impl Settings {
                     Cell::from(Span::styled(file, Style::new().dim())),
                 ]);
             }
-            let value = match item.choices(tui, daemon) {
+            let value = match item.choices(tui, daemon, audio) {
                 Some((choices, current)) => {
                     let mut spans = vec![Span::raw("◂ ")];
                     for (j, c) in choices.iter().enumerate() {
@@ -356,8 +412,10 @@ impl Settings {
                     Line::from(spans)
                 }
                 None => {
-                    let text = item.text(daemon);
-                    if *item == Item::Address || daemon.settings().is_none() {
+                    let text = item.text(daemon, audio);
+                    if matches!(*item, Item::Address | Item::Output)
+                        || daemon.settings().is_none()
+                    {
                         Line::from(text).dim()
                     } else {
                         Line::from(text)
@@ -478,6 +536,7 @@ mod tests {
             lyrics_auto_fetch: lyrics,
             bind: "127.0.0.1".into(),
             port: 7700,
+            output_device: None,
         }
     }
 
@@ -485,6 +544,7 @@ mod tests {
         Settings {
             cursor: ITEMS.iter().position(|i| *i == item).unwrap(),
             edit: None,
+            audio: AudioStatus::default(),
         }
     }
 
@@ -533,13 +593,15 @@ mod tests {
         }
         assert_eq!(ITEMS[v.cursor], Item::Address);
         v.on_key(key(KeyCode::Down), &mut s, d);
-        assert_eq!(
-            ITEMS[v.cursor],
-            Item::SpectrumFps,
-            "jumps over the TUI heading"
-        );
+        assert_eq!(ITEMS[v.cursor], Item::OutputDevice);
+        v.on_key(key(KeyCode::Down), &mut s, d);
+        assert_eq!(ITEMS[v.cursor], Item::Output);
         v.on_key(key(KeyCode::Down), &mut s, d);
         assert_eq!(ITEMS[v.cursor], Item::SpectrumFps);
+        v.on_key(key(KeyCode::Up), &mut s, d);
+        assert_eq!(ITEMS[v.cursor], Item::Output);
+        v.on_key(key(KeyCode::Up), &mut s, d);
+        assert_eq!(ITEMS[v.cursor], Item::OutputDevice);
         v.on_key(key(KeyCode::Up), &mut s, d);
         assert_eq!(ITEMS[v.cursor], Item::Address);
         v.on_key(key(KeyCode::Char('g')), &mut s, d);
@@ -548,7 +610,7 @@ mod tests {
         assert_eq!(ITEMS[v.cursor], Item::SpectrumFps);
 
         assert!(!v.select(0), "heading");
-        assert!(!v.select(5), "heading");
+        assert!(!v.select(7), "heading");
         assert!(!v.select(ITEMS.len()));
         assert!(v.select(3));
         assert_eq!(ITEMS[v.cursor], Item::AutoLyrics);
@@ -565,6 +627,7 @@ mod tests {
                 downloads_subdir: None,
                 volume: None,
                 lyrics_auto_fetch: Some(b),
+                output_device: None,
             })
         };
         let d = Daemon::Loaded(&on);
@@ -609,6 +672,7 @@ mod tests {
             downloads_subdir: downloads.map(Into::into),
             volume: None,
             lyrics_auto_fetch: None,
+            output_device: None,
         })
     }
 

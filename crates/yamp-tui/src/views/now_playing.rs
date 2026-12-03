@@ -147,6 +147,61 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     super::queue::draw(f, queue, app);
 }
 
+/// Output picker shared by the Now playing shortcut and the Settings output choice.
+pub fn draw_output_popup(f: &mut Frame, area: Rect, app: &App) {
+    let rows = app.store.audio.devices.len() + 1;
+    let width = app
+        .store
+        .audio
+        .devices
+        .iter()
+        .map(|d| d.len())
+        .max()
+        .unwrap_or(7)
+        .max(7) as u16
+        + 8;
+    let height = rows as u16 + 2;
+    let [popup] = Layout::horizontal([Constraint::Length(width)])
+        .flex(Flex::Center)
+        .areas(area);
+    let [popup] = Layout::vertical([Constraint::Length(height)])
+        .flex(Flex::Center)
+        .areas(popup);
+    let inner = super::floating(f, area, popup, " Output device (Esc cancels) ");
+    let requested = app.store.audio.requested.as_deref();
+    let lines = std::iter::once(("default".to_string(), requested.is_none()))
+        .chain(
+            app.store
+                .audio
+                .devices
+                .iter()
+                .map(|d| (d.clone(), requested == Some(d.as_str()))),
+        )
+        .enumerate()
+        .map(|(i, (name, selected))| {
+            let marker = if selected { " · requested" } else { "" };
+            let line = Line::from(format!("{}{}", name, marker));
+            if i == app.output_cursor {
+                line.reversed()
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>();
+    let list = Rect {
+        height: inner.height.min(rows as u16),
+        ..inner
+    };
+    app.hits.push(
+        list,
+        crate::mouse::Hit::List {
+            list: crate::mouse::ListId::AudioDevices,
+            first: 0,
+        },
+    );
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
 /// The lyrics pane (S1): timed lyrics roll (L9: the current line highlighted in the middle
 /// row; before the first stamp the first line sits there, not highlighted; lyrics that need
 /// sync roll with no line highlighted), plain lyrics are static text scrolled from

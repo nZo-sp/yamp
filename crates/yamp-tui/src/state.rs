@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use yamp_proto::{DownloadJob, Event, PlaybackState, Queue, SPECTRUM_BANDS, Song, SongId, Status};
+use yamp_proto::{
+    AudioStatus, DownloadJob, Event, PlaybackState, Queue, SPECTRUM_BANDS, Song, SongId, Status,
+};
 
 use crate::lrc::Lrc;
 
@@ -20,6 +22,8 @@ pub struct Store {
     pub conn: Conn,
     /// `None` until the first snapshot.
     pub status: Option<Status>,
+    /// The daemon's current output inventory and active output.
+    pub audio: AudioStatus,
     pub queue: Queue,
     /// Download jobs seen in events, by job id.
     pub downloads: BTreeMap<u64, DownloadJob>,
@@ -143,6 +147,7 @@ impl Default for Store {
         Self {
             conn: Conn::Connecting,
             status: None,
+            audio: AudioStatus::default(),
             queue: Queue::default(),
             downloads: BTreeMap::new(),
             downloaded_songs: BTreeMap::new(),
@@ -185,6 +190,7 @@ impl Store {
             Event::Snapshot(snap) => {
                 self.status = Some(snap.status);
                 self.queue = snap.queue;
+                self.audio = snap.audio;
                 // Job ids restart with the daemon, so old jobs (and their songs) can't be
                 // trusted; the download view refetches the list after each connect.
                 self.downloads.clear();
@@ -247,7 +253,9 @@ impl Store {
             // Shown by the app; nothing to store.
             Event::Error { .. } => {}
             Event::Spectrum { bands } => self.spectrum.push(&bands, now),
-            Event::AudioDevicesChanged(_) | Event::AudioOutputChanged(_) => {}
+            Event::AudioDevicesChanged(audio) | Event::AudioOutputChanged(audio) => {
+                self.audio = audio;
+            }
         }
         let current = self.current_song().map(|s| s.id);
         if self
@@ -345,6 +353,7 @@ mod tests {
                 current: Some(0),
                 songs: vec![song(1, "a"), song(2, "b")],
             },
+            audio: yamp_proto::AudioStatus::default(),
         }))
     }
 

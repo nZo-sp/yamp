@@ -87,6 +87,7 @@ pub fn draw(f: &mut Frame, app: &App) {
                     &app.settings,
                     crate::app::settings_rows(&app.store.conn, app.daemon_settings.as_ref()),
                 ),
+                &app.store.audio,
                 &app.hits,
                 app.focused(Pane::Settings),
             ),
@@ -97,6 +98,9 @@ pub fn draw(f: &mut Frame, app: &App) {
                 Modal::Song => {
                     let inner = popup(f, main, " Song (Esc closes) ");
                     app.song.draw(f, inner, &app.hits);
+                }
+                Modal::Output => {
+                    now_playing::draw_output_popup(f, main, app);
                 }
             }
         }
