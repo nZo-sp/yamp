@@ -80,6 +80,7 @@ fn all_methods() -> Vec<Method> {
             indices: Some(vec![0, 2]),
         },
         Method::QueueMove { from: 0, to: 3 },
+        Method::QueueShuffle {},
         Method::Songs {
             q: Some("x".into()),
             tags: None,

@@ -281,6 +281,14 @@ pub static ROUTES: &[Route] = &[
         example: Some(r#"{"from": 3, "to": 0}"#),
     },
     Route {
+        verb: Verb::Post,
+        path: "/queue/shuffle",
+        method: "queue.shuffle",
+        summary: "Shuffle the queue while keeping the current song at its current index.",
+        params: &[],
+        example: Some(r#"{}"#),
+    },
+    Route {
         verb: Verb::Get,
         path: "/library/songs",
         method: "library.songs",

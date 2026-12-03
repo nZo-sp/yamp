@@ -199,6 +199,10 @@ impl Dispatcher {
                 self.send(Command::Move { from, to }).await?;
                 json(self.queue().await?)
             }
+            Method::QueueShuffle {} => {
+                self.send(Command::Shuffle).await?;
+                json(self.queue().await?)
+            }
             Method::Songs {
                 q,
                 tags,

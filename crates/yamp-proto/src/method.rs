@@ -75,6 +75,9 @@ pub enum Method {
     /// current.
     #[serde(rename = "queue.move")]
     QueueMove { from: usize, to: usize },
+    /// `POST /queue/shuffle`: shuffle the queue while keeping the current song at its index.
+    #[serde(rename = "queue.shuffle")]
+    QueueShuffle {},
     /// `GET /library/songs`: `q` searches title/artist/album/path, `tags` is a tag
     /// expression, `played` keeps played (`true`) or never played (`false`) songs.
     #[serde(rename = "library.songs")]
@@ -236,6 +239,7 @@ pub const METHOD_NAMES: &[&str] = &[
     "queue.clear",
     "queue.remove",
     "queue.move",
+    "queue.shuffle",
     "library.songs",
     "library.song",
     "library.set_tags",
