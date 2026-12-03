@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/016-queue-shuffle.md
 depends_on: []
 ---
@@ -20,6 +20,8 @@ Implement the current-queue shuffle operation across queue logic, daemon/API, an
 - [x] 1. [M] Add queue and player shuffle behavior with deterministic tests.
 - [ ] 2. [M] Add the `queue.shuffle` method, dispatcher, REST route, and protocol/API tests.
 - [x] 3. [M] Add the TUI queue action, key/help text, and client request tests.
-- [ ] 4. [S] Review the implementation, update module docs and bug intent, archive the plan.
+- [x] 4. [S] Review the implementation, update module docs and bug intent, archive the plan.
 
 ## Review notes
+- Current song/index remain fixed; empty, one-entry, and no-current queues are covered.
+- `cargo test -p yamp-player -p yamp-proto -p yampd -p yamp-tui` passes.

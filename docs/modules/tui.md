@@ -48,7 +48,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `fit` (longest prefix within a cell width, for table cells);
   `queue.rs`: `QueuePane` (the queue pane, any section: a `ListPane` over `title — artist`
   lines, playing entry `▶` + green, `ListPane::selectable`; `sync`, `queue_changed` (clears
-  the marks, then `sync`), `cursor` = entry index, `on_key`) and `draw`;
+  the marks, then `sync`), `cursor` = entry index, `on_key` (`S` sends `queue.shuffle`) and
+  `draw`;
   `now_playing.rs`: the player box above the queue pane. Full layout (11 rows): display window
   (pulsing icon, marquee title, artist — album, `━●─` progress), right panel (2-row
   equalizer, LED volume `VOL ■■□…` with `−`/`+` under the first/last segment), and a row

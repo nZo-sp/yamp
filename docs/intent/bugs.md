@@ -1,0 +1,3 @@
+- with a lot of tags in library we can read all the tags without opening the song detail, can we have some sort of marquee?
+- edit lyrics does not work
+- [done] there is no way to shuffle the current queue

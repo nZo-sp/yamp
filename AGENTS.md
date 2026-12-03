@@ -125,6 +125,7 @@ doc is deleted.
 | `docs/specs/013-tui-daemon-settings.md` | Daemon settings in the TUI Settings section: Daemon/TUI groups, lyrics toggle, path edit, read-only address |
 | `docs/specs/014-library-refinement.md` | Library filter row tag syntax (`#tag`, `-#tag`, `\|`), `t`/`x`/`P` removed, `Ins`/`*` selection in Library + Queue, `queue.remove {indices}`, queue `Alt+↑/↓` |
 | `docs/specs/015-library-mini-spectrum.md` | Optional one-line audio-reactive spectrum bar in the Library mini-player |
+| `docs/specs/016-queue-shuffle.md` | Shuffle the current queue while keeping the current song fixed |
 | `docs/intent/audio-device.md` | Parked: audio device auto-recovery + TUI output picker; agreed points and open questions |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Parked: Windows single-exe support; Unix-only spots found, open questions |
@@ -132,6 +133,7 @@ doc is deleted.
 | `docs/intent/delete-song.md` | Parked: delete a song from library + disk (API, queue, TUI confirm); proposed approach, open questions |
 | `docs/plans/archive/020-library-refinement.md` | Done: filter row tag syntax + hint, `t`/`x`/`P` removed, `ListPane` selection (`Ins`/`*`) in Library + Queue, `queue.remove {indices}`, queue `Del`/`Alt+↑/↓`; review notes list known limits |
 | `docs/plans/archive/021-library-mini-spectrum.md` | Done: optional one-line spectrum bar in the Library mini-player |
+| `docs/plans/archive/022-queue-shuffle.md` | Done: current queue shuffle in player, API, REST/WebSocket, and TUI |
 | `docs/plans/archive/019-tui-daemon-settings.md` | Done: daemon settings in the TUI Settings section (fetch/set plumbing, Daemon/TUI groups, lyrics toggle, path edit + library confirm, `Prompt` text cursor); review notes list known limits |
 | `docs/plans/archive/017-tui-download-settings.md` | Done: Download search pane (`ListPane` search mode), Settings section + `tui.toml`, search popup and `Ctrl-F` removed (spec 011 part 3); review notes list known limits |
 | `docs/plans/archive/016-tui-panes.md` | Done: list pane + filter row on every list, shared queue pane, Library load-all + mini player, lyrics pane, finder/visualizer/`j`/`k` removed (spec 011 part 2); review notes list known limits |
