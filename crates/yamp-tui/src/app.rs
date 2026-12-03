@@ -806,6 +806,10 @@ impl App {
     /// started it, else no); disconnected, quit at once.
     fn request_quit(&mut self) -> bool {
         if self.store.conn == Conn::Connected {
+            if self.owns_daemon {
+                self.stop_daemon();
+                return true;
+            }
             self.quit_prompt = QuitPrompt::Asking {
                 owned: self.owns_daemon,
             };
@@ -818,17 +822,19 @@ impl App {
 
     fn answer_quit(&mut self, answer: Answer) -> bool {
         match answer {
-            Answer::StopDaemon => {
-                self.client
-                    .request(Method::DaemonShutdown {}, Tag::Shutdown);
-                self.quit_prompt = QuitPrompt::Stopping;
-                self.stop_deadline = Some(tokio::time::Instant::now() + SHUTDOWN_WAIT);
-            }
+            Answer::StopDaemon => self.stop_daemon(),
             Answer::KeepDaemon => self.quit = true,
             Answer::Cancel => self.quit_prompt = QuitPrompt::Hidden,
             Answer::None => return false,
         }
         true
+    }
+
+    fn stop_daemon(&mut self) {
+        self.client
+            .request(Method::DaemonShutdown {}, Tag::Shutdown);
+        self.quit_prompt = QuitPrompt::Stopping;
+        self.stop_deadline = Some(tokio::time::Instant::now() + SHUTDOWN_WAIT);
     }
 
     /// The `KEYMAP` section whose keys the key bar shows.
@@ -880,7 +886,7 @@ impl App {
         let Some((id, text, ext)) = self.song.lyrics_for_editing() else {
             return;
         };
-        match editor::edit(&text, ext).await {
+        match editor::edit(&text, ext, &self.settings.editor).await {
             Ok(new) => match self.song.edited(id, new) {
                 Some(Some(method)) => self.command(method),
                 Some(None) => self.info("lyrics unchanged".into()),
@@ -1678,10 +1684,12 @@ mod tests {
 
     #[tokio::test]
     async fn quit_dialog_is_drawn_centred() {
-        let (mut app, _rx) = owning_app();
+        let (client, _rx) = Client::spawn("ws://127.0.0.1:1/ws".into());
+        let mut app = App::new(client, None);
+        app.store.conn = Conn::Connected;
         app.on_key(key(KeyCode::Char('q')));
         let r = rows(&render(&app, 60, 20));
-        let (y, line) = row_with(&r, "Stop the daemon too? [Y/n]").unwrap();
+        let (y, line) = row_with(&r, "Stop the daemon too? [y/N]").unwrap();
         assert!(r[y - 1].contains(" Quit "), "{}", r[y - 1]);
         assert!(r[y + 1].contains("Esc: don't quit"));
         assert!((8..=11).contains(&y), "centred: {y}");
@@ -1890,21 +1898,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn quit_asks_an_owning_tui_with_default_stop() {
+    async fn quit_stops_an_owned_daemon_without_asking() {
         let (mut app, _rx) = owning_app();
         app.on_key(key(KeyCode::Char('q')));
         assert_eq!(
             (app.quit_prompt, app.quit),
-            (QuitPrompt::Asking { owned: true }, false)
+            (QuitPrompt::Stopping, false)
         );
-        // Other keys don't leak to the global keymap while asking.
-        assert!(!app.on_key(key(KeyCode::Tab)));
-        assert_eq!(app.view, View::NowPlaying);
-        app.on_key(key(KeyCode::Esc));
-        assert_eq!((app.quit_prompt, app.quit), (QuitPrompt::Hidden, false));
-        app.on_key(key(KeyCode::Char('q')));
-        app.on_key(key(KeyCode::Char('n')));
-        assert!(app.quit);
+        assert!(app.stop_deadline.is_some());
     }
 
     #[tokio::test]
@@ -1936,7 +1937,9 @@ mod tests {
 
     #[tokio::test]
     async fn disconnect_while_asking_hides_the_prompt() {
-        let (mut app, _rx) = owning_app();
+        let (client, _rx) = Client::spawn("ws://127.0.0.1:1/ws".into());
+        let mut app = App::new(client, None);
+        app.store.conn = Conn::Connected;
         app.on_key(key(KeyCode::Char('q')));
         app.on_client(ClientMsg::Disconnected {
             error: "gone".into(),
@@ -3181,7 +3184,7 @@ mod tests {
         assert!(row.contains("[10]"), "{row}");
 
         // → changes the value (not a seek) and writes the file.
-        app.on_key(key(KeyCode::Char('G')));
+        assert!(app.on_list(ListId::Settings, ListOp::Select(8)));
         app.on_key(key(KeyCode::Right));
         assert_eq!(app.settings.spectrum_fps, 20);
         assert_eq!(TuiSettings::load(&path).0.spectrum_fps, 20);

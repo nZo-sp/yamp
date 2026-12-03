@@ -12,16 +12,22 @@ use serde::{Deserialize, Serialize};
 /// Spectrum rates the Settings view offers.
 pub const FPS_CHOICES: [u32; 3] = [10, 20, 30];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TuiSettings {
     /// Live spectrum rate while the equalizer is shown (one of [`FPS_CHOICES`]).
     pub spectrum_fps: u32,
+    /// Editor command for lyrics; empty uses VISUAL, EDITOR, then `vi`.
+    #[serde(default)]
+    pub editor: String,
 }
 
 impl Default for TuiSettings {
     fn default() -> Self {
-        Self { spectrum_fps: 10 }
+        Self {
+            spectrum_fps: 10,
+            editor: String::new(),
+        }
     }
 }
 
@@ -127,7 +133,10 @@ mod tests {
     fn save_then_load() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("yamp/tui.toml");
-        let s = TuiSettings { spectrum_fps: 30 };
+        let s = TuiSettings {
+            spectrum_fps: 30,
+            editor: String::new(),
+        };
         s.save(&path).unwrap();
         assert_eq!(TuiSettings::load(&path), (s, None));
     }

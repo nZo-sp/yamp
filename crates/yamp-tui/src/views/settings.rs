@@ -50,6 +50,7 @@ enum Item {
     SpectrumFps,
     OutputDevice,
     Output,
+    Editor,
 }
 
 const ITEMS: &[Item] = &[
@@ -62,6 +63,7 @@ const ITEMS: &[Item] = &[
     Item::Output,
     Item::Heading("TUI", "tui.toml"),
     Item::SpectrumFps,
+    Item::Editor,
 ];
 
 const ON_OFF: [&str; 2] = ["off", "on"];
@@ -79,6 +81,7 @@ impl Item {
             Item::AutoLyrics => "Auto lyrics",
             Item::Address => "Address",
             Item::SpectrumFps => "Spectrum fps",
+            Item::Editor => "Editor",
             Item::OutputDevice => "Output device",
             Item::Output => "Output",
         }
@@ -92,6 +95,7 @@ impl Item {
             Item::AutoLyrics => "fetch lyrics when a song starts",
             Item::Address => "edit config.toml + restart",
             Item::SpectrumFps => "live equalizer rate in Now playing",
+            Item::Editor => "command; blank uses VISUAL, EDITOR, then vi",
             Item::OutputDevice => "preferred device; default returns to the system default",
             Item::Output => "currently active output",
         }
@@ -134,7 +138,14 @@ impl Item {
     }
 
     /// The text of a non-choice row.
-    fn text(self, daemon: Daemon, audio: &AudioStatus) -> String {
+    fn text(self, tui: &TuiSettings, daemon: Daemon, audio: &AudioStatus) -> String {
+        if self == Item::Editor {
+            return if tui.editor.is_empty() {
+                "environment (VISUAL/EDITOR/vi)".into()
+            } else {
+                tui.editor.clone()
+            };
+        }
         if self == Item::Output {
             return match &audio.active {
                 AudioOutput::Device { name } => name.clone(),
@@ -265,7 +276,7 @@ impl Settings {
 
     pub fn on_key(&mut self, key: KeyEvent, tui: &mut TuiSettings, daemon: Daemon) -> Action {
         if self.edit.is_some() {
-            return self.edit_key(key, daemon);
+            return self.edit_key(key, tui, daemon);
         }
         if key
             .modifiers
@@ -283,8 +294,11 @@ impl Settings {
             KeyCode::Right => return item.step(tui, daemon, &self.audio, 1, false),
             KeyCode::Enter => match (item, daemon.settings()) {
                 (Item::LibraryPath | Item::DownloadsSubdir, Some(_)) => {
-                    let text = item.text(daemon, &self.audio);
+                    let text = item.text(tui, daemon, &self.audio);
                     self.edit = Some(Edit::Typing(Prompt::new(item.label(), text)));
+                }
+                (Item::Editor, _) => {
+                    self.edit = Some(Edit::Typing(Prompt::new(item.label(), tui.editor.clone())));
                 }
                 _ => return item.step(tui, daemon, &self.audio, 1, true),
             },
@@ -298,7 +312,7 @@ impl Settings {
         self.edit.is_some()
     }
 
-    fn edit_key(&mut self, key: KeyEvent, daemon: Daemon) -> Action {
+    fn edit_key(&mut self, key: KeyEvent, tui: &mut TuiSettings, daemon: Daemon) -> Action {
         let item = ITEMS[self.cursor];
         let patch = |path: String| {
             let (library_path, downloads_subdir) = match item {
@@ -323,8 +337,13 @@ impl Settings {
                 PromptKey::Submit => {
                     let text = prompt.text.trim().to_string();
                     self.edit = None;
-                    if text == item.text(daemon, &self.audio) {
+                    if (item == Item::Editor && text == tui.editor)
+                        || (item != Item::Editor && text == item.text(tui, daemon, &self.audio))
+                    {
                         Action::Redraw
+                    } else if item == Item::Editor {
+                        tui.editor = text;
+                        Action::SettingsChanged
                     } else if item == Item::LibraryPath {
                         self.edit = Some(Edit::Confirm(text));
                         Action::Redraw
@@ -412,7 +431,7 @@ impl Settings {
                     Line::from(spans)
                 }
                 None => {
-                    let text = item.text(daemon, audio);
+                    let text = item.text(tui, daemon, audio);
                     if matches!(*item, Item::Address | Item::Output)
                         || daemon.settings().is_none()
                     {
@@ -607,7 +626,7 @@ mod tests {
         v.on_key(key(KeyCode::Char('g')), &mut s, d);
         assert_eq!(ITEMS[v.cursor], Item::LibraryPath);
         v.on_key(key(KeyCode::Char('G')), &mut s, d);
-        assert_eq!(ITEMS[v.cursor], Item::SpectrumFps);
+        assert_eq!(ITEMS[v.cursor], Item::Editor);
 
         assert!(!v.select(0), "heading");
         assert!(!v.select(7), "heading");

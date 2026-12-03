@@ -111,7 +111,9 @@ doc is deleted.
 | Doc | Read when |
 |---|---|
 | `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
+| `docs/specs/021-bugs.md` | TUI editor configuration and ownership-aware quit behavior |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
+| `docs/plans/archive/021-bugs.md` | Done: TUI editor and quit-flow bug fixes |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Parked: Windows single-exe support; Unix-only spots found, open questions |
 | `docs/intent/managed-ytdlp.md` | Parked: auto-download + self-update yt-dlp; proposed approach, open questions |
