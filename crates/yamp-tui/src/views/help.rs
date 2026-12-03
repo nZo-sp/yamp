@@ -84,6 +84,7 @@ pub const KEYMAP: &[Section] = &[
             ("u", "never played only on / off", None),
             ("o", "sort: default → recent → most played", Some("sort")),
             ("i", "song details", Some("info")),
+            ("D", "delete song and file (asks first)", None),
             ("R", "rescan the library", Some("rescan")),
         ],
     ),
@@ -97,6 +98,7 @@ pub const KEYMAP: &[Section] = &[
             ("F", "fetch lyrics (lrclib.net)", Some("fetch")),
             ("S", "mark lyrics as synced", None),
             ("X", "reset play stats (asks first)", None),
+            ("D", "delete song and file (asks first)", None),
             (
                 "E",
                 "edit title / artist / album / year / genre",

@@ -175,6 +175,31 @@ impl Library {
         ids
     }
 
+    pub fn clear_marked(&mut self) {
+        self.marked.clear();
+        self.pane.clear_marked();
+    }
+
+    fn delete_targets(&mut self) -> Vec<SongId> {
+        self.sync_marked();
+        let mut ids: Vec<_> = self
+            .songs
+            .iter()
+            .filter(|s| self.marked.contains(&s.id))
+            .map(|s| s.id)
+            .collect();
+        let loaded: HashSet<SongId> = ids.iter().copied().collect();
+        let mut rest: Vec<_> = self
+            .marked
+            .iter()
+            .copied()
+            .filter(|id| !loaded.contains(id))
+            .collect();
+        rest.sort_unstable();
+        ids.extend(rest);
+        ids
+    }
+
     /// Loads `songs` as one complete page (tests).
     #[cfg(test)]
     pub fn set_songs(&mut self, songs: Vec<Song>) {
@@ -213,6 +238,7 @@ impl Library {
         }
         match key.code {
             KeyCode::Char('i') => self.song().map_or(Action::Ignored, |s| Action::Open(s.id)),
+            KeyCode::Char('D') => self.delete(),
             KeyCode::Char('o') => {
                 self.sort = match self.sort {
                     SongSort::Default => SongSort::Recent,
@@ -227,6 +253,18 @@ impl Library {
             }
             KeyCode::Char('R') => Action::Command(Method::Rescan {}),
             _ => Action::Ignored,
+        }
+    }
+
+    fn delete(&mut self) -> Action {
+        let mut ids = self.delete_targets();
+        if ids.is_empty() {
+            ids.extend(self.song().map(|s| s.id));
+        }
+        if ids.is_empty() {
+            Action::Ignored
+        } else {
+            Action::Delete(ids)
         }
     }
 
@@ -648,6 +686,20 @@ mod tests {
             tags: None,
             position,
         })
+    }
+
+    #[test]
+    fn delete_uses_marked_songs_or_cursor() {
+        let mut lib = loaded(&["a", "b", "c"]);
+        assert_eq!(lib.on_key(key(KeyCode::Char('D'))), Action::Delete(vec![1]));
+        lib.pane.select(0);
+        lib.pane.on_key(key(KeyCode::Insert));
+        lib.pane.select(2);
+        lib.pane.on_key(key(KeyCode::Insert));
+        assert_eq!(
+            lib.on_key(key(KeyCode::Char('D'))),
+            Action::Delete(vec![1, 3])
+        );
     }
 
     #[test]

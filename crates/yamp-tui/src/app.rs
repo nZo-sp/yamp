@@ -93,6 +93,8 @@ pub enum Tag {
     LyricsSynced,
     /// `library.reset_plays` from the song modal.
     PlaysReset,
+    /// `library.delete_songs` from the destructive-action confirmation.
+    DeleteSongs,
     /// `spectrum.subscribe`: an `unknown_method` reply marks the daemon as too old (S9).
     Spectrum,
     /// `settings.get` for the Settings section (spec 013 D4).
@@ -222,6 +224,8 @@ pub struct App {
     /// The Settings section's pane.
     pub settings_view: SettingsView,
     pub logs: Logs,
+    /// Song ids waiting for destructive-action confirmation.
+    pub delete_prompt: Option<Vec<SongId>>,
     pub queue_view: QueuePane,
     /// Open modals, topmost last.
     pub modals: Vec<Modal>,
@@ -295,6 +299,7 @@ impl App {
             downloads: Downloads::default(),
             settings_view: SettingsView::default(),
             logs: Logs::default(),
+            delete_prompt: None,
             queue_view: QueuePane::default(),
             modals: Vec::new(),
             help: false,
@@ -557,6 +562,18 @@ impl App {
             self.help = false;
             return true;
         }
+        if let Some(ids) = self.delete_prompt.take() {
+            match key.code {
+                KeyCode::Char('y') | KeyCode::Enter => {
+                    self.library.clear_marked();
+                    self.client
+                        .request(Method::DeleteSongs { ids }, Tag::DeleteSongs);
+                }
+                KeyCode::Char('n') | KeyCode::Esc => {}
+                _ => self.delete_prompt = Some(ids),
+            }
+            return true;
+        }
         // `Alt+N` / `Alt+←/→` switch sections from anywhere, even over a prompt (N1).
         if let Some(view) = self.nav_key(key) {
             self.switch_view(view);
@@ -638,6 +655,10 @@ impl App {
                 self.clear_info();
                 self.client
                     .request(Method::ResetPlays { id }, Tag::PlaysReset);
+                true
+            }
+            Action::Delete(ids) => {
+                self.delete_prompt = Some(ids);
                 true
             }
             Action::Notice(level, text) => {
@@ -1377,6 +1398,27 @@ impl App {
             Tag::PlaysReset => match reply {
                 Ok(_) => self.info("play stats reset".into()),
                 Err(e) => self.error(format!("play stats: {}", e.message)),
+            },
+            Tag::DeleteSongs => match reply.and_then(parse::<yamp_proto::SongDeleteResult>) {
+                Ok(result) => {
+                    self.library.loaded_for = None;
+                    if let Some(id) = self.song.id
+                        && result.deleted.contains(&id)
+                    {
+                        self.modals.retain(|modal| *modal != Modal::Song);
+                        self.song = SongView::default();
+                    }
+                    if result.failed.is_empty() {
+                        self.info(format!("deleted {} song(s)", result.deleted.len()));
+                    } else {
+                        self.error(format!(
+                            "deleted {}, failed {}",
+                            result.deleted.len(),
+                            result.failed.len()
+                        ));
+                    }
+                }
+                Err(e) => self.error(format!("delete: {}", e.message)),
             },
             Tag::Spectrum => match reply {
                 Err(e) if e.code == ErrorCode::UnknownMethod => {

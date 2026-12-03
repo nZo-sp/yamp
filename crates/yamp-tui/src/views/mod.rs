@@ -52,6 +52,8 @@ pub enum Action {
     MarkLyricsSynced(SongId),
     /// Send `library.reset_plays` for this song; the reply goes to a toast.
     ResetPlays(SongId),
+    /// Ask for confirmation before deleting these songs and their files.
+    Delete(Vec<SongId>),
     /// Show a message in a toast.
     Notice(Level, String),
     /// A TUI setting changed: save the settings file.
@@ -104,6 +106,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         help::draw(f, main);
     }
     draw_quit(f, main, app.quit_prompt);
+    draw_delete(f, main, app.delete_prompt.as_deref());
     // Last, so no backdrop dims it.
     if let Some(n) = &app.notice {
         draw_toast(f, main, n);
@@ -314,6 +317,26 @@ fn draw_quit(f: &mut Frame, area: Rect, prompt: QuitPrompt) {
     let text = vec![
         Line::styled(question, Style::new().fg(Color::Yellow).bold()).centered(),
         Line::raw(hint).dim().centered(),
+    ];
+    f.render_widget(Paragraph::new(text), inner);
+}
+
+fn draw_delete(f: &mut Frame, area: Rect, ids: Option<&[SongId]>) {
+    let Some(ids) = ids else {
+        return;
+    };
+    let question = format!("Delete {} song(s) and file(s)? [y/N]", ids.len());
+    let width = (Span::raw(&question).width() as u16 + 6).min(area.width);
+    let [r] = Layout::horizontal([Constraint::Length(width)])
+        .flex(ratatui::layout::Flex::Center)
+        .areas(area);
+    let [r] = Layout::vertical([Constraint::Length(4)])
+        .flex(ratatui::layout::Flex::Center)
+        .areas(r);
+    let inner = floating(f, area, r, " Delete ");
+    let text = vec![
+        Line::styled(question, Style::new().fg(Color::Yellow).bold()).centered(),
+        Line::raw("Enter/y: delete · Esc/n: cancel").dim().centered(),
     ];
     f.render_widget(Paragraph::new(text), inner);
 }

@@ -202,6 +202,7 @@ impl SongView {
             }
             KeyCode::Char('E') => self.form = Some(MetaForm::new(&detail.song)),
             KeyCode::Char('X') => self.confirm_reset = true,
+            KeyCode::Char('D') => return Action::Delete(vec![id]),
             KeyCode::Enter => {
                 return Action::Command(Method::QueueAdd {
                     songs: Some(vec![id]),
@@ -497,6 +498,7 @@ mod tests {
             })
         );
         assert_eq!(v.on_key(key(KeyCode::Char('F'))), Action::FetchLyrics(7));
+        assert_eq!(v.on_key(key(KeyCode::Char('D'))), Action::Delete(vec![7]));
     }
 
     #[test]

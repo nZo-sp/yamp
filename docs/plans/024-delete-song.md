@@ -26,7 +26,7 @@ queue coordination, API routes, and TUI confirmation.
       matching song ids; add focused unit tests.
 - [x] 2. [L] Add protocol methods/results, dispatcher deletion flow with path containment,
       rescan serialization, queue coordination, events, HTTP routes, and daemon tests.
-- [ ] 3. [M] Add Library and Song modal confirmation flows for single and bulk deletion,
+- [x] 3. [M] Add Library and Song modal confirmation flows for single and bulk deletion,
       including reload/close/error handling and TUI tests.
 - [ ] 4. [S] Review the complete diff against the spec, update module docs and the docs index,
       archive this plan, and run the relevant test suites.
