@@ -247,6 +247,7 @@ impl Store {
             // Shown by the app; nothing to store.
             Event::Error { .. } => {}
             Event::Spectrum { bands } => self.spectrum.push(&bands, now),
+            Event::AudioDevicesChanged(_) | Event::AudioOutputChanged(_) => {}
         }
         let current = self.current_song().map(|s| s.id);
         if self

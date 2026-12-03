@@ -2,13 +2,15 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::dto::{DownloadJob, PlaybackState, Queue, Snapshot, Song};
+use crate::dto::{AudioStatus, DownloadJob, PlaybackState, Queue, Snapshot, Song};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
 pub enum Event {
     /// Full state; sent on connect and to a client that fell behind.
     Snapshot(Box<Snapshot>),
+    AudioDevicesChanged(AudioStatus),
+    AudioOutputChanged(AudioStatus),
     StatusChanged {
         state: PlaybackState,
     },

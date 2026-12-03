@@ -205,6 +205,29 @@ pub struct Queue {
 pub struct Snapshot {
     pub status: Status,
     pub queue: Queue,
+    #[serde(default)]
+    pub audio: AudioStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioStatus {
+    pub devices: Vec<String>,
+    pub requested: Option<String>,
+    pub active: AudioOutput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum AudioOutput {
+    Device { name: String },
+    Default,
+    Null,
+}
+
+impl Default for AudioStatus {
+    fn default() -> Self {
+        Self { devices: Vec::new(), requested: None, active: AudioOutput::Null }
+    }
 }
 
 /// Daemon settings (`settings.get`).

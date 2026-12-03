@@ -357,6 +357,26 @@ impl Dispatcher {
                 };
                 json(self.update_settings(patch).await?)
             }
+            Method::AudioDevices {} => json(self.audio_status()?),
+            Method::AudioSetDevice { name } => {
+                let devices = yamp_audio::output::cpal_devices()
+                    .map_err(|e| ApiError::internal(e.to_string()))?;
+                if let Some(name) = &name && !devices.iter().any(|d| d == name) {
+                    return Err(ApiError::invalid_params("unknown output device"));
+                }
+                let settings = self
+                    .0
+                    .settings
+                    .update(SettingsPatch {
+                        output_device: Some(name),
+                        ..Default::default()
+                    })?
+                    .settings;
+                let status = self.audio_status()?;
+                self.emit(proto::Event::AudioDevicesChanged(status.clone()));
+                let _ = settings;
+                json(status)
+            }
             Method::Providers {} => {
                 let list: Vec<_> = self
                     .0
@@ -502,7 +522,22 @@ impl Dispatcher {
         Ok(proto::Snapshot {
             status: status_dto(&st, song),
             queue: proto::Queue { current, songs },
+            audio: self.audio_status()?,
         })
+    }
+
+    fn audio_status(&self) -> ApiResult<proto::AudioStatus> {
+        let devices = yamp_audio::output::cpal_devices()
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let requested = self.0.settings.config().output_device;
+        let active = requested
+            .as_ref()
+            .filter(|name| devices.iter().any(|d| d == *name))
+            .map(|name| proto::AudioOutput::Device { name: name.clone() })
+            .unwrap_or_else(|| devices.first().map_or(proto::AudioOutput::Null, |name| {
+                proto::AudioOutput::Device { name: name.clone() }
+            }));
+        Ok(proto::AudioStatus { devices, requested, active })
     }
 
     /// Checks that every id is a known, non-missing song.

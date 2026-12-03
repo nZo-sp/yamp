@@ -172,6 +172,13 @@ pub enum Method {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output_device: Option<Option<String>>,
     },
+    #[serde(rename = "audio.devices")]
+    AudioDevices {},
+    #[serde(rename = "audio.set_device")]
+    AudioSetDevice {
+        #[serde(default)]
+        name: Option<String>,
+    },
     /// `GET /providers`
     #[serde(rename = "providers.list")]
     Providers {},

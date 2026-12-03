@@ -28,7 +28,7 @@ from spec 020.
 - [x] 2. [M] Thread audio configuration/status through `yamp-player` and daemon,
   including null-output fallback when no cpal device can be opened,
   settings, including persistence and active-output events.
-- [ ] 3. [M] Add proto methods, DTOs, events, snapshot/settings fields, and REST/WS
+- [x] 3. [M] Add proto methods, DTOs, events, snapshot/settings fields, and REST/WS
   dispatch with round-trip and validation tests.
 - [ ] 4. [M] Add the TUI Settings rows and Now playing output popup, including
   device-list refresh, selection, and toasts.

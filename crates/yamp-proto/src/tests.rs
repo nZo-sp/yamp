@@ -384,13 +384,15 @@ fn event_wire_format() {
             Event::Snapshot(Box::new(Snapshot {
                 status: status(),
                 queue: Queue::default(),
+                audio: AudioStatus::default(),
             })),
             json!({"event": "snapshot", "data": {
                 "status": {
                     "state": "playing", "current": 0, "song": serde_json::to_value(song(1)).unwrap(),
                     "position_ms": 1500, "duration_ms": 1000, "volume": 70, "loop": true
                 },
-                "queue": {"current": null, "songs": []}
+                "queue": {"current": null, "songs": []},
+                "audio": {"devices": [], "requested": null, "active": {"kind": "null"}}
             }}),
         ),
         (
