@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/017-library-tags-marquee.md
 depends_on: []
 ---
@@ -25,7 +25,12 @@ Implement the selected-row Tags marquee described by spec 017.
   selection/filter/reset behavior and preservation of normal truncation.
 - [x] 2. [S] Integrate the marquee into TUI animation scheduling and verify
   focused/unfocused Library and non-overflow cases.
-- [ ] 3. [S] Review against the spec, update module/index docs, archive this
+- [x] 3. [S] Review against the spec, update module/index docs, archive this
   plan, and run the relevant test suite.
 
 ## Review notes
+
+- Implemented with the existing pure marquee helper and frame clock.
+- Only the selected Library Tags cell animates when its rendered content
+  overflows; non-selected rows retain normal truncation and filtering marks.
+- `cargo test -p yamp-tui` passes (145 tests).
