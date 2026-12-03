@@ -32,7 +32,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   Library, Download, Logs, Settings), `Pane` (focusable parts of a view), `Modal` (song and
   output-device popups over the view), `Tag` (what a reply is for).
 - `crates/yamp-tui/src/settings.rs`: `TuiSettings` (S6: `spectrum_fps`, one of
-  `FPS_CHOICES` 10/20/30, default 10), TOML at `path_from_env()` =
+  `FPS_CHOICES` 10/20/30, default 10; `editor`, blank by default), TOML at `path_from_env()` =
   `$XDG_CONFIG_HOME/yamp/tui.toml` (else `~/.config/…`). `load` → defaults when missing
   (no warning) or unreadable/invalid/out of range (with a warning); `save` creates the
   folder. `lib::run` calls `App::load_settings` (a warning → error toast); nothing is
@@ -43,8 +43,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   line, `[offset:±ms]` with positive = earlier; gap tags `[+T]`/`[-T]` (`T` = `mm:ss(.f)` or
   `hh:mm:ss(.f)`) on their own line shift every later line's stamps, adding up (spec 008 S5);
   tag lines and unstamped lines dropped; sorted, stable) and `line_at(position_ms)` (last line whose time has come, `None` before the first).
-- `crates/yamp-tui/src/editor.rs`: `edit(text, ext)` runs `$VISUAL`/`$EDITOR` (default
-  `vi`, through `sh -c` with the path as `$1`) on a temp file and returns its contents.
+- `crates/yamp-tui/src/editor.rs`: `edit(text, ext, configured)` runs the configured editor,
+  else `$VISUAL`/`$EDITOR` (default `vi`, through `sh -c` with the path as a positional
+  argument), on a temp file and returns its contents. Commands may include arguments.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
   `Action` (what a view asks the app to do), nav pane (`draw_nav`), key bar, toast, quit and delete dialogs, `fmt_ms`,
   `fit` (longest prefix within a cell width, for table cells);
@@ -129,7 +130,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `settings.rs`: `Settings` (the Settings section's one pane, S6 + spec 013: a table of
   `ITEMS` = heading `Daemon` (`config.toml`), `Library folder`, `Downloads folder`,
   `Auto lyrics`, `Address`, `Output device`, `Output`, heading `TUI` (`tui.toml`),
-  `Spectrum fps`; columns label,
+  `Spectrum fps`, `Editor`; columns label,
   value (choices `◂ 10 [20] 30 ▸`, a path, or `…` waiting / `—` disconnected via the
   `Daemon` enum built by `app::settings_rows`), description, plus a help line under the
   rows. Headings aren't selectable (cursor and `select` skip them). `←`/`→` previous/next
@@ -138,7 +139,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   nothing without daemon values. `Enter` on a path row opens `Edit::Typing(Prompt)` drawn
   over the value cell (scrolled to the text cursor); a trimmed, changed value is sent,
   except `Library folder`, which goes to `Edit::Confirm` (`rescan library at <path>?
-  [y/N]`, only `y` sends). `Address` and `Output` are read-only. Output choices use the
+  [y/N]`, only `y` sends). `Editor` is a text setting; `Address` and `Output` are read-only. Output choices use the
   current device list and send `settings.set`; while `edit` is open `has_focus()` is
   true (every key goes to it, no row clicks). Rows are `Hit::List(ListId::Settings)` with
   row = `ITEMS` index, so a double-click = `Enter`; no filter row);
@@ -240,6 +241,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   (the WS task keeps running), then `resume_terminal` (which turns mouse capture back on) and a new `EventStream`. Unchanged
   text is ignored, blank text deletes the lyrics, otherwise the footer asks plain/lrc
   (preselected: lrc if a line starts with a `[mm:ss` time tag).
+   The command comes from the TUI `Editor` setting, falling back through `VISUAL`, `EDITOR`,
+   and `vi`.
 
 ## List pane
 Keys (L2, F3): on the filter row every printable key without Ctrl/Alt edits the query
@@ -306,9 +309,10 @@ quit (see *Quit prompt*).
 - `owned_pid` is set only when the `yamp` binary started the daemon. On every connect the
   app sends `daemon.info` (`Tag::DaemonInfo`); `owns_daemon` = the pid matches. It is reset
   on connect and disconnect.
-- `q`/`Ctrl-C` while connected → `Asking { owned: owns_daemon }` (a centred dialog, `draw_quit`,
-  titled ` Quit `: `Stop the daemon too? [Y/n]` if owned, `[y/N]` if not, and `Esc: don't
-  quit`; `stopping the daemon…` while `Stopping`); disconnected → quit at once. While asking,
+- `q`/`Ctrl-C` while connected and owning the daemon sends `daemon.shutdown` immediately and
+  enters `Stopping`; while attached it opens `Asking { owned: false }` (a centred dialog,
+  titled ` Quit `: `Stop the daemon too? [y/N]`, and `Esc: don't quit`; `stopping the daemon…`
+  while `Stopping`); disconnected → quit at once. While asking,
   the prompt takes every key: `y` → `daemon.shutdown` (`Tag::Shutdown`), `Stopping`; `n`
   → quit; `Enter` → stop if owned, else quit; `Esc` → `Hidden`; a second `Ctrl-C` quits
   leaving the daemon running. `owned` is fixed when the prompt opens (a `daemon.info`
@@ -336,7 +340,7 @@ modal, `d` an info toast (already in the library).
 Logs: list pane keys (`G` = last entry, follows again).
 
 Settings: `↑↓`/`g`/`G` select (headings skipped), `←`/`→` previous/next value (so no seek
-there; nothing on path rows), `Enter` next value (wrapping) or edit a path row; saved at
+there; nothing on path rows), `Enter` next value (wrapping) or edit a path/editor row; saved at
 once (TUI rows to `tui.toml`, daemon rows via `settings.set`).
 
 Queue pane (list pane keys, then): `Enter` jump (`player.jump`),
