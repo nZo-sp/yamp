@@ -42,8 +42,8 @@ const DOTS: u32 = 4;
 const LEFT: [u32; 4] = [0x40, 0x04, 0x02, 0x01];
 const RIGHT: [u32; 4] = [0x80, 0x20, 0x10, 0x08];
 
-/// Bar heights in dots, two bars per cell: the bands while playing (at least one dot), 1
-/// while paused, `None` when stopped or with no room.
+/// Bar heights in dots, two bars per cell: the bands while playing, 1 while paused,
+/// `None` when stopped or with no room.
 fn levels(bands: &[u8], width: u16, height: u16, state: PlaybackState) -> Option<Vec<u32>> {
     if state == PlaybackState::Stopped || width == 0 || height == 0 {
         return None;
@@ -52,7 +52,7 @@ fn levels(bands: &[u8], width: u16, height: u16, state: PlaybackState) -> Option
     let levels = columns(bands, width.saturating_mul(2))
         .into_iter()
         .map(|v| match state {
-            PlaybackState::Playing => ((u32::from(v) * max + 127) / 255).max(1),
+            PlaybackState::Playing => (u32::from(v) * max + 127) / 255,
             _ => 1,
         })
         .collect();
@@ -115,7 +115,7 @@ mod tests {
         bands[48..64].fill(64);
         assert_eq!(
             text(&equalizer(&bands, 2, 2, Playing)),
-            [" ⡇", "⣸⣧"].map(String::from)
+            [" ⡇", "⢸⣧"].map(String::from)
         );
         assert_eq!(text(&equalizer(&bands, 2, 2, Paused)), ["  ", "⣀⣀"]);
         assert!(equalizer(&bands, 2, 2, Stopped).is_empty());

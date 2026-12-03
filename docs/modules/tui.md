@@ -69,8 +69,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   pulse/blink, marquee;
   `spectrum.rs`: the live spectrum, drawn in braille dots like btop (two bars per cell,
   4 dot rows per cell, so full bars stay apart): `columns` (64 bands → N bars, max of each
-  group) and `equalizer` (the small 2-row widget: real levels while playing, one dot per
-  bar when paused, hidden when stopped);
+  group) and `equalizer` (the small 2-row widget: real levels while playing, including
+  empty bars at silence, one dot per bar when paused, hidden when stopped);
   `library.rs`: `draw_view` (the Library section, S2: the one-row mini player
   (`now_playing::draw_mini`: transport symbols as `Hit::Button`s, state icon, `title —
   artist` marquee, an optional one-row live spectrum when it fits, progress bar
