@@ -31,7 +31,7 @@ ffmpeg opt-in flow.
 - [x] 2. [L] Implement release download, checksum verification, atomic
   install/update and a background update task (`Updater::spawn`) with fake
   HTTP/filesystem tests.
-- [ ] 3. [M] Wire resolution and the startup update into the daemon (provider
+- [ ] 3. [L] Wire resolution and the startup update into the daemon (provider
   switches to the managed copy once installed), add PATH fallback and
   dependency detection for yt-dlp, JS runtime and ffmpeg; expose provider
   status.
