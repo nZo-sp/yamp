@@ -1,6 +1,7 @@
 # Intent: audio device recovery + output picker
 
-Status: **parked** (2026-12-02). Not specced yet; start with the interview, then spec + plan.
+Status: **specced** (2026-12-03). See [spec 020](../specs/020-audio-device.md) and
+[plan 026](../plans/026-audio-device.md).
 
 ## Idea
 Keep playing through device changes, and let the user choose the output device.
@@ -11,10 +12,10 @@ Keep playing through device changes, and let the user choose the output device.
 - TUI output picker to choose the device.
 - The chosen device is saved in the config.
 
-## Still open
-- How to detect device changes with cpal (polling the device list vs. stream errors) and
-  how often.
-- When the saved device comes back: switch back to it automatically or not.
-- What happens to playback during the switch (pause vs. keep going, position kept).
-- API shape (e.g. `audio.devices`, a `settings` field) and events for clients.
-- Where the picker lives in the TUI (Settings, popup, key).
+## Resolved
+- Use one-second device-list polling plus immediate recovery from fatal stream errors.
+- Switch back to the saved device automatically when it returns.
+- Pause briefly, discard queued samples, and resume from the last heard position.
+- Expose `audio.devices`, `audio.set_device`, snapshot/settings audio status, and
+  `audio_devices_changed` / `audio_output_changed` events.
+- Provide both a Settings choice row and a Now playing output popup.
