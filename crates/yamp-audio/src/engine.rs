@@ -123,7 +123,7 @@ impl Engine {
         volume: u8,
         on_event: impl FnMut(EngineEvent) + Send + 'static,
     ) -> Result<Self> {
-        let factory: OutputFactory = Box::new(|| Ok(Box::new(CpalOutput::open()?)));
+        let factory: OutputFactory = Box::new(|| Ok(Box::new(CpalOutput::open(None)?)));
         Self::new(factory, Pipeline::new(), volume, on_event)
     }
 
@@ -418,11 +418,11 @@ impl Worker {
 
     /// Fills the ring as far as possible.
     fn work(&mut self) {
-        if !self.playing || self.track.is_none() {
-            return;
-        }
         if let Some(spec) = self.output.maintain() {
             self.reconfigure(spec);
+        }
+        if !self.playing || self.track.is_none() {
+            return;
         }
         if self.shared.flush_pending() {
             return;

@@ -11,7 +11,7 @@ feed an output device. No queue or library logic (that's `yamp-player`).
   mono/stereo→front L/R) + rubato `Fft` resampler.
 - `crates/yamp-audio/src/node.rs`: `StreamSpec`, `AudioNode` trait, `Pipeline`.
 - `crates/yamp-audio/src/output/`: `Output` trait, `Sink` (final volume node; the spec's
-  "VolumeOutput"; also feeds the spectrum tap), `CpalOutput`, `NullOutput`.
+  "VolumeOutput"; also feeds the spectrum tap), selected/recovering `CpalOutput`, `NullOutput`.
 - `crates/yamp-audio/src/spectrum.rs`: `Analyzer` (rolling 2048-sample mono window, Hann,
   `realfft`, `BANDS` = 64 log bands 40 Hz–16 kHz, `band_edge(i)`), `Spectrum` (the shared
   handle over the tap), `FLUSH_MARK`.
@@ -60,11 +60,13 @@ command channel when nothing plays. The output device is paused 500 ms after pla
   PipeWire latency (tens of ms) is not included.
 - The resampler delay is trimmed after a reset, and `flush` emits the tail, so the output
   length matches the source duration.
-- `CpalOutput` re-opens the default device after fatal stream errors or a failed
-  `stream.play()` (at most once per second), preferring the old sample rate. Re-opening
-  happens from `maintain()`, which runs only while playing. If the format changes, the
-  ring is discarded (no old-format samples reach the new stream), and the engine rebuilds
-  the converter and seeks back to the current position. The ring keeps its old capacity.
+- `CpalOutput` opens a requested device by name, or the system default when no device is
+  requested. It polls the device list from `maintain()` (including while idle), and re-opens
+  after a device disappears, a fatal stream error, or a failed `stream.play()` (at most once
+  per second), preferring the old sample rate. A missing requested device falls back to the
+  system default and remains eligible for automatic return. If the format changes, the ring
+  is discarded (no old-format samples reach the new stream), and the engine rebuilds the
+  converter and seeks back to the current position. The ring keeps its old capacity.
   Xrun/DeviceChanged are only logged.
 - If no device exists at startup, `Engine::with_cpal` fails; `yampd` then falls back to a
   `NullOutput` for the whole run.

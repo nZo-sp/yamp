@@ -8,7 +8,7 @@
 mod cpal;
 mod null;
 
-pub use self::cpal::CpalOutput;
+pub use self::cpal::{CpalOutput, devices as cpal_devices};
 pub use self::null::NullOutput;
 
 use std::sync::Arc;

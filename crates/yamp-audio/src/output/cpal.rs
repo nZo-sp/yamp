@@ -1,4 +1,4 @@
-//! Output to the default cpal device, re-opened after stream errors.
+//! Output to a selected cpal device, re-opened after stream errors or device changes.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,6 +15,8 @@ const RETRY: Duration = Duration::from_secs(1);
 
 /// Plays through the default output device of the default host.
 pub struct CpalOutput {
+    requested: Option<String>,
+    device: cpal::Device,
     config: SupportedStreamConfig,
     stream: Option<cpal::Stream>,
     sink: Option<Arc<Mutex<Sink>>>,
@@ -24,10 +26,12 @@ pub struct CpalOutput {
 }
 
 impl CpalOutput {
-    /// Opens the default device and picks its default config.
-    pub fn open() -> Result<Self> {
-        let config = default_config(None)?;
+    /// Opens the requested device, or the system default when no device is requested.
+    pub fn open(requested: Option<String>) -> Result<Self> {
+        let (device, config) = config_for(requested.as_deref(), None)?;
         Ok(Self {
+            requested,
+            device,
             config,
             stream: None,
             sink: None,
@@ -42,19 +46,16 @@ impl CpalOutput {
             .sink
             .clone()
             .ok_or_else(|| Error::Output("output not started".into()))?;
-        let device = cpal::default_host()
-            .default_output_device()
-            .ok_or_else(|| Error::Output("no output device".into()))?;
         let config: StreamConfig = self.config.config();
         self.failed.store(false, Ordering::Release);
         let stream = match self.config.sample_format() {
-            SampleFormat::F32 => build::<f32>(&device, &config, sink, self.failed.clone()),
-            SampleFormat::F64 => build::<f64>(&device, &config, sink, self.failed.clone()),
-            SampleFormat::I16 => build::<i16>(&device, &config, sink, self.failed.clone()),
-            SampleFormat::I32 => build::<i32>(&device, &config, sink, self.failed.clone()),
-            SampleFormat::U16 => build::<u16>(&device, &config, sink, self.failed.clone()),
-            SampleFormat::U8 => build::<u8>(&device, &config, sink, self.failed.clone()),
-            SampleFormat::I8 => build::<i8>(&device, &config, sink, self.failed.clone()),
+            SampleFormat::F32 => build::<f32>(&self.device, &config, sink, self.failed.clone()),
+            SampleFormat::F64 => build::<f64>(&self.device, &config, sink, self.failed.clone()),
+            SampleFormat::I16 => build::<i16>(&self.device, &config, sink, self.failed.clone()),
+            SampleFormat::I32 => build::<i32>(&self.device, &config, sink, self.failed.clone()),
+            SampleFormat::U16 => build::<u16>(&self.device, &config, sink, self.failed.clone()),
+            SampleFormat::U8 => build::<u8>(&self.device, &config, sink, self.failed.clone()),
+            SampleFormat::I8 => build::<i8>(&self.device, &config, sink, self.failed.clone()),
             other => Err(Error::Output(format!("unsupported sample format {other}"))),
         }?;
         if self.playing {
@@ -101,7 +102,19 @@ impl Output for CpalOutput {
 
     fn maintain(&mut self) -> Option<StreamSpec> {
         if !self.failed.load(Ordering::Acquire) && self.stream.is_some() {
-            return None;
+            let target = self
+                .requested
+                .as_deref()
+                .and_then(|name| {
+                    cpal::default_host()
+                        .output_devices()
+                        .ok()?
+                        .find(|d| d.to_string() == name)
+                })
+                .or_else(|| cpal::default_host().default_output_device());
+            if target.is_some_and(|d| d.to_string() == self.device.to_string()) {
+                return None;
+            }
         }
         if self.last_attempt.is_some_and(|t| t.elapsed() < RETRY) {
             return None;
@@ -109,8 +122,11 @@ impl Output for CpalOutput {
         self.last_attempt = Some(Instant::now());
         self.stream = None;
         let old = self.spec();
-        match default_config(Some(old.sample_rate)) {
-            Ok(config) => self.config = config,
+        match config_for(self.requested.as_deref(), Some(old.sample_rate)) {
+            Ok((device, config)) => {
+                self.device = device;
+                self.config = config;
+            }
             Err(e) => {
                 tracing::warn!("audio device unavailable: {e}");
                 return None;
@@ -136,16 +152,45 @@ impl Output for CpalOutput {
     }
 }
 
-/// The default device's default config, at `prefer_rate` if the device supports it.
-fn default_config(prefer_rate: Option<u32>) -> Result<SupportedStreamConfig> {
-    let device = cpal::default_host()
-        .default_output_device()
-        .ok_or_else(|| Error::Output("no output device".into()))?;
+/// Lists output device names, de-duplicated for the picker.
+pub fn devices() -> Result<Vec<String>> {
+    let host = cpal::default_host();
+    let mut names = Vec::new();
+    for device in host
+        .output_devices()
+        .map_err(|e| Error::Output(e.to_string()))?
+    {
+        let name = device.to_string();
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// Finds a requested device, or the host default when the request is absent.
+fn config_for(
+    requested: Option<&str>,
+    prefer_rate: Option<u32>,
+) -> Result<(cpal::Device, SupportedStreamConfig)> {
+    let host = cpal::default_host();
+    let device = match requested {
+        Some(name) => host
+            .output_devices()
+            .map_err(|e| Error::Output(e.to_string()))?
+            .find(|d| d.to_string() == name)
+            .or_else(|| host.default_output_device())
+            .ok_or_else(|| Error::Output(format!("output device not found: {name}")))?,
+        None => host
+            .default_output_device()
+            .ok_or_else(|| Error::Output("no output device".into()))?,
+    };
     let default = device
         .default_output_config()
         .map_err(|e| Error::Output(e.to_string()))?;
     let Some(rate) = prefer_rate.filter(|r| *r != default.sample_rate()) else {
-        return Ok(default);
+        return Ok((device, default));
     };
     let same_rate = device
         .supported_output_configs()
@@ -159,7 +204,7 @@ fn default_config(prefer_rate: Option<u32>) -> Result<SupportedStreamConfig> {
                 })
                 .and_then(|c| c.try_with_sample_rate(rate))
         });
-    Ok(same_rate.unwrap_or(default))
+    Ok((device, same_rate.unwrap_or(default)))
 }
 
 fn build<T>(
