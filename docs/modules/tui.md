@@ -88,7 +88,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   song id in `marked` across reloads and patches (`sync_marked` before `songs` change,
   `relist` re-marks; ids missing from a finished load are dropped); `Enter`/`A`/`a` add
   the marked songs in list order (not-yet-loaded ids last) and clear the marks, else the
-   cursor's song); `D` asks for confirmation, then submits a best-effort bulk deletion and
+    cursor's song); `Del` asks for confirmation, then submits a best-effort bulk deletion and
    reloads the pane;
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
   prompt, lyrics format choice, metadata form, play stats line `plays: N · last: 3h ago`,

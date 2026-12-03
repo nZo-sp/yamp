@@ -84,7 +84,7 @@ pub const KEYMAP: &[Section] = &[
             ("u", "never played only on / off", None),
             ("o", "sort: default → recent → most played", Some("sort")),
             ("i", "song details", Some("info")),
-            ("D", "delete song and file (asks first)", None),
+            ("Del", "delete song and file (asks first)", None),
             ("R", "rescan the library", Some("rescan")),
         ],
     ),

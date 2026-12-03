@@ -18,7 +18,7 @@ the library folder, including missing database rows ("ghosts"), from the API and
 | D5 | Queue entries for each target song are removed before its file is deleted. If the song is playing, normal queue removal advances to the next song or stops. | Playback must not keep referring to a file that has just been deleted. Duplicate queue entries are all removed. |
 | D6 | Tags, lyrics, lyrics checks, and plays disappear with the cascaded song row. Empty directories remain. | This follows the existing schema cascades and the user's clarification. |
 | D7 | The API exposes one-song and bulk operations: `DELETE /library/songs/{id}` and `POST /library/songs/delete` with `{"ids":[...]}`. WebSocket methods are `library.delete_song` and `library.delete_songs`. | The single route is convenient for agents; bulk is one request for TUI selection. |
-| D8 | The TUI uses `D` on Library items and the song modal. Both require a `[y/N]` confirmation, defaulting to no. A selection is deleted as one bulk request. | This keeps the destructive action explicit and makes the existing Library selection useful. |
+| D8 | The TUI uses `Del` on Library items and `D` in the song modal. Both require a `[y/N]` confirmation, defaulting to no. A selection is deleted as one bulk request. | The Library matches the queue's destructive key while the modal keeps `Del` available for removing tags. |
 
 ## API / behavior
 
@@ -61,7 +61,7 @@ file between the filesystem and database steps.
 
 ## TUI
 
-- Library: `D` deletes the marked songs when the selection is non-empty, otherwise the
+- Library: `Del` deletes the marked songs when the selection is non-empty, otherwise the
   highlighted song.
 - Song modal: `D` deletes the displayed song.
 - Confirmation displays the count and uses `y`/`Enter` to proceed, `n`/`Esc` to cancel;

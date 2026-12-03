@@ -322,12 +322,25 @@ pub fn draw_mini(f: &mut Frame, area: Rect, app: &App) {
     const BUTTON: u16 = 3;
     let buttons_width = BUTTON * Button::ALL.len() as u16 + 1;
     let volume = format!(" vol {:>3}% ", status.volume);
-    let [buttons, rest, vol] = Layout::horizontal([
-        Constraint::Length(buttons_width),
-        Constraint::Min(0),
-        Constraint::Length(volume.chars().count() as u16),
-    ])
-    .areas(area);
+    let spectrum_width = mini_spectrum_width(area.width);
+    let (buttons, rest, spectrum, vol) = if spectrum_width > 0 {
+        let [buttons, rest, spectrum, vol] = Layout::horizontal([
+            Constraint::Length(buttons_width),
+            Constraint::Min(0),
+            Constraint::Length(spectrum_width),
+            Constraint::Length(volume.chars().count() as u16),
+        ])
+        .areas(area);
+        (buttons, rest, Some(spectrum), vol)
+    } else {
+        let [buttons, rest, vol] = Layout::horizontal([
+            Constraint::Length(buttons_width),
+            Constraint::Min(0),
+            Constraint::Length(volume.chars().count() as u16),
+        ])
+        .areas(area);
+        (buttons, rest, None, vol)
+    };
     for (i, b) in Button::ALL.into_iter().enumerate() {
         let cell =
             Rect::new(buttons.x + 1 + BUTTON * i as u16, area.y, BUTTON, 1).intersection(buttons);
@@ -340,21 +353,8 @@ pub fn draw_mini(f: &mut Frame, area: Rect, app: &App) {
         app.hits.push(cell, Hit::Button(b));
     }
     f.render_widget(Line::raw(volume).dim(), vol);
-    let spectrum_width = mini_spectrum_width(area.width);
-    let (title, spectrum, progress) = if spectrum_width > 0 {
-        let [title, spectrum, progress] = Layout::horizontal([
-            Constraint::Min(MINI_TITLE_MIN_WIDTH),
-            Constraint::Length(spectrum_width),
-            Constraint::Min(MINI_PROGRESS_MIN_WIDTH),
-        ])
-        .areas(rest);
-        (title, Some(spectrum), progress)
-    } else {
-        let [title, progress] =
-            Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
-                .areas(rest);
-        (title, None, progress)
-    };
+    let [title, progress] =
+        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(rest);
     let (icon, color) = state_icon(status.state);
     let name = app.store.current_song().map_or_else(
         || "nothing playing".to_string(),

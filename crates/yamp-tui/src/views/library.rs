@@ -238,7 +238,7 @@ impl Library {
         }
         match key.code {
             KeyCode::Char('i') => self.song().map_or(Action::Ignored, |s| Action::Open(s.id)),
-            KeyCode::Char('D') => self.delete(),
+            KeyCode::Delete => self.delete(),
             KeyCode::Char('o') => {
                 self.sort = match self.sort {
                     SongSort::Default => SongSort::Recent,
@@ -691,13 +691,13 @@ mod tests {
     #[test]
     fn delete_uses_marked_songs_or_cursor() {
         let mut lib = loaded(&["a", "b", "c"]);
-        assert_eq!(lib.on_key(key(KeyCode::Char('D'))), Action::Delete(vec![1]));
+        assert_eq!(lib.on_key(key(KeyCode::Delete)), Action::Delete(vec![1]));
         lib.pane.select(0);
         lib.pane.on_key(key(KeyCode::Insert));
         lib.pane.select(2);
         lib.pane.on_key(key(KeyCode::Insert));
         assert_eq!(
-            lib.on_key(key(KeyCode::Char('D'))),
+            lib.on_key(key(KeyCode::Delete)),
             Action::Delete(vec![1, 3])
         );
     }
