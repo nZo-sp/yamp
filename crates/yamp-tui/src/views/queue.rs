@@ -111,6 +111,7 @@ impl QueuePane {
                 Action::Command(Method::QueueMove { from: c, to: c - 1 })
             }
             KeyCode::Up | KeyCode::Down if alt => Action::Redraw,
+            KeyCode::Char('S') => Action::Command(Method::QueueShuffle {}),
             KeyCode::Char('i') => queue
                 .songs
                 .get(c)
@@ -235,6 +236,10 @@ mod tests {
         );
         assert_eq!(v.on_key(key(KeyCode::Delete), &q), remove(Some(1), None));
         assert_eq!(v.on_key(key(KeyCode::Char('i')), &q), Action::Open(2));
+        assert_eq!(
+            v.on_key(key(KeyCode::Char('S')), &q),
+            Action::Command(Method::QueueShuffle {})
+        );
         assert_eq!(
             v.on_key(alt(KeyCode::Down), &q),
             Action::Command(Method::QueueMove { from: 1, to: 2 })

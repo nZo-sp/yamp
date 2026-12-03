@@ -19,7 +19,7 @@ Implement the current-queue shuffle operation across queue logic, daemon/API, an
 ## Tasks
 - [x] 1. [M] Add queue and player shuffle behavior with deterministic tests.
 - [ ] 2. [M] Add the `queue.shuffle` method, dispatcher, REST route, and protocol/API tests.
-- [ ] 3. [M] Add the TUI queue action, key/help text, and client request tests.
+- [x] 3. [M] Add the TUI queue action, key/help text, and client request tests.
 - [ ] 4. [S] Review the implementation, update module docs and bug intent, archive the plan.
 
 ## Review notes

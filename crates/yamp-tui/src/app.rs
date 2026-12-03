@@ -1147,6 +1147,7 @@ impl App {
             Method::QueueMove { from, to } => {
                 format!("queue: move {} to #{}", title(*from), to + 1)
             }
+            Method::QueueShuffle {} => "queue: shuffled".into(),
             Method::Rescan {} => "library: rescan".into(),
             Method::DownloadAdd {
                 provider,
@@ -1483,7 +1484,7 @@ mod tests {
         let r = rows(&buf);
         assert_eq!(
             r[11],
-            " ⏎ play  Del remove  A-↑ A-↓ move  Ins * mark  i info       "
+            " ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark    "
         );
         // Keys are highlighted, labels not.
         assert_eq!(buf[(1, 11)].bg, ratatui::style::Color::Cyan);

@@ -60,6 +60,7 @@ pub const KEYMAP: &[Section] = &[
                 "move it up / down (not while filtered)",
                 Some("move"),
             ),
+            ("S", "shuffle the queue (current song stays put)", Some("shuffle")),
             (
                 "Ins  *",
                 "mark + down / all shown (again: none)",
