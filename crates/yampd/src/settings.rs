@@ -15,6 +15,7 @@ pub struct SettingsPatch {
     pub downloads_subdir: Option<String>,
     pub volume: Option<u8>,
     pub lyrics_auto_fetch: Option<bool>,
+    pub output_device: Option<Option<String>>,
 }
 
 /// What an update changed.
@@ -103,6 +104,9 @@ impl SettingsStore {
         if let Some(on) = patch.lyrics_auto_fetch {
             next.lyrics.auto_fetch = on;
         }
+        if let Some(device) = &patch.output_device {
+            next.output_device = device.clone();
+        }
         next.validate()
             .map_err(|e| ApiError::invalid_params(e.to_string()))?;
         next.save(&self.file)
@@ -145,6 +149,7 @@ fn to_settings(c: &Config) -> Settings {
         downloads_subdir: c.providers.ytdlp.subdir.display().to_string(),
         volume: c.volume,
         lyrics_auto_fetch: c.lyrics.auto_fetch,
+        output_device: c.output_device.clone(),
         bind: c.bind.to_string(),
         port: c.port,
     }

@@ -72,9 +72,9 @@ async fn run(config: Config, paths: Paths, dev_play: bool) -> Result<()> {
     let lib = Library::open(&config.db_path)
         .with_context(|| format!("opening {}", config.db_path.display()))?;
     let library = LibraryHandle::spawn(lib)?;
-    let player = start_player(&config, library.clone())?;
-    tokio::spawn(log_events(player.clone()));
     let settings = SettingsStore::new(config.clone(), paths.config_file.clone(), paths.home);
+    let player = start_player(&settings.config(), library.clone())?;
+    tokio::spawn(log_events(player.clone()));
     let ytdlp = Arc::new(YtDlp::detect().await);
     let providers = ProviderManager::new(vec![ytdlp], config.downloads_dir());
     let lyrics = yamp_provider::lyrics::Lrclib::default();
@@ -145,7 +145,10 @@ fn start_player(config: &Config, library: LibraryHandle) -> Result<PlayerHandle>
         volume: config.volume,
         output,
     };
-    match yamp_player::spawn(player_config(OutputKind::Cpal), library.clone()) {
+    match yamp_player::spawn(
+        player_config(OutputKind::Cpal(config.output_device.clone())),
+        library.clone(),
+    ) {
         Ok(p) => Ok(p),
         Err(e) => {
             tracing::warn!("no audio device ({e}); using a null output");

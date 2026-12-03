@@ -128,6 +128,7 @@ fn all_methods() -> Vec<Method> {
             downloads_subdir: None,
             volume: Some(5),
             lyrics_auto_fetch: Some(false),
+            output_device: None,
         },
         Method::Providers {},
         Method::ProviderSearch {
@@ -483,6 +484,7 @@ fn dto_wire_format() {
         downloads_subdir: "downloads".into(),
         volume: 70,
         lyrics_auto_fetch: false,
+        output_device: None,
         bind: "127.0.0.1".into(),
         port: 7373,
     };

@@ -14,7 +14,7 @@ fn main() {
     let volume = args.next().and_then(|v| v.parse().ok()).unwrap_or(70);
 
     let (tx, rx) = mpsc::channel();
-    let engine = Engine::with_cpal(volume, move |ev| {
+    let engine = Engine::with_cpal(None, volume, move |ev| {
         let _ = tx.send(ev);
     })
     .unwrap_or_else(|e| fail(e));

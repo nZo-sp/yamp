@@ -121,9 +121,9 @@ pub enum PlayerError {
 }
 
 /// Which audio output the engine uses.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum OutputKind {
-    Cpal,
+    Cpal(Option<String>),
     /// Discards audio in real time (tests, headless).
     Null(StreamSpec),
 }
@@ -185,7 +185,7 @@ pub fn spawn(config: PlayerConfig, library: LibraryHandle) -> yamp_audio::Result
         let _ = engine_tx.send(ev);
     };
     let engine = match config.output {
-        OutputKind::Cpal => Engine::with_cpal(config.volume, on_event)?,
+        OutputKind::Cpal(requested) => Engine::with_cpal(requested, config.volume, on_event)?,
         OutputKind::Null(spec) => Engine::with_null(spec, config.volume, on_event)?,
     };
     let spectrum = engine.spectrum();

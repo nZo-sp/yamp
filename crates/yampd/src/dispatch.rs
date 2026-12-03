@@ -346,12 +346,14 @@ impl Dispatcher {
                 downloads_subdir,
                 volume,
                 lyrics_auto_fetch,
+                output_device,
             } => {
                 let patch = SettingsPatch {
                     library_path,
                     downloads_subdir,
                     volume,
                     lyrics_auto_fetch,
+                    output_device,
                 };
                 json(self.update_settings(patch).await?)
             }

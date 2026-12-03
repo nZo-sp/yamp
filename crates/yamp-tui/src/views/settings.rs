@@ -152,6 +152,7 @@ impl Item {
                 downloads_subdir: None,
                 volume: None,
                 lyrics_auto_fetch: Some(j == 1),
+                output_device: None,
             }),
             _ => Action::Redraw,
         }
@@ -254,6 +255,7 @@ impl Settings {
                 downloads_subdir,
                 volume: None,
                 lyrics_auto_fetch: None,
+                output_device: None,
             })
         };
         match self.edit.as_mut() {

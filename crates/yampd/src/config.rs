@@ -58,6 +58,8 @@ pub struct Config {
     pub db_path: PathBuf,
     /// Output volume, 0..=100.
     pub volume: u8,
+    /// Preferred output device name; absent means the system default.
+    pub output_device: Option<String>,
     pub providers: ProvidersConfig,
     pub lyrics: LyricsConfig,
 }
@@ -105,6 +107,7 @@ impl Default for Config {
             port: DEFAULT_PORT,
             db_path: PathBuf::new(),
             volume: DEFAULT_VOLUME,
+            output_device: None,
             providers: ProvidersConfig::default(),
             lyrics: LyricsConfig::default(),
         }

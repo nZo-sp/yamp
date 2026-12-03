@@ -218,6 +218,9 @@ pub struct Settings {
     /// Look up lyrics (lrclib.net) the first time a song without lyrics plays.
     #[serde(default = "yes")]
     pub lyrics_auto_fetch: bool,
+    /// Preferred output device; null means the system default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_device: Option<String>,
     /// Read-only: changing it needs a config edit and a restart.
     pub bind: String,
     /// Read-only: changing it needs a config edit and a restart.

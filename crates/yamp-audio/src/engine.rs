@@ -120,10 +120,12 @@ impl Engine {
 
     /// Engine playing through the default sound device.
     pub fn with_cpal(
+        requested: Option<String>,
         volume: u8,
         on_event: impl FnMut(EngineEvent) + Send + 'static,
     ) -> Result<Self> {
-        let factory: OutputFactory = Box::new(|| Ok(Box::new(CpalOutput::open(None)?)));
+        let factory: OutputFactory =
+            Box::new(move || Ok(Box::new(CpalOutput::open(requested)?)));
         Self::new(factory, Pipeline::new(), volume, on_event)
     }
 

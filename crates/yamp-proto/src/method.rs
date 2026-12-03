@@ -169,6 +169,8 @@ pub enum Method {
         volume: Option<u8>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lyrics_auto_fetch: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output_device: Option<Option<String>>,
     },
     /// `GET /providers`
     #[serde(rename = "providers.list")]

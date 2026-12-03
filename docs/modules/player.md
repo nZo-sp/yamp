@@ -50,7 +50,7 @@ Choices where the spec is silent:
   queue with an empty library gives `EmptyLibrary`. State is unchanged in both cases.
 
 ## Player actor
-`spawn(PlayerConfig { library_root, volume, output: Cpal | Null(spec) }, LibraryHandle)`
+`spawn(PlayerConfig { library_root, volume, output: Cpal(requested_device) | Null(spec) }, LibraryHandle)`
 starts the engine and a tokio task (must run inside a runtime). It owns the `Queue`, an
 `Arc<Engine>` and the library handle.
 
@@ -81,7 +81,8 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
 - Song paths: `library_root.join(song.rel_path)`. Missing or undecodable songs emit
   `Error` and are skipped (`next()`), so `send` can succeed with the queue Stopped.
 - `engine.load` blocks until the first packet decodes, so it runs via `spawn_blocking`.
-- Volume is held by the actor (persisting it is the settings service's job).
+- Volume and the requested cpal output are held by the daemon configuration; the settings
+  service persists both. A missing cpal output falls back to `Null` for the daemon run.
 
 ## Invariants / gotchas
 - `status != Stopped` ⇒ `current.is_some()`.

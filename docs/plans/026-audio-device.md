@@ -25,7 +25,7 @@ from spec 020.
 
 - [x] 1. [L] Add cpal device identity, enumeration, requested-device selection,
   default-device fallback, polling, and switch/resume mechanics in `yamp-audio`.
-- [ ] 2. [M] Thread audio configuration/status through `yamp-player` and daemon,
+- [x] 2. [M] Thread audio configuration/status through `yamp-player` and daemon,
   including null-output fallback when no cpal device can be opened,
   settings, including persistence and active-output events.
 - [ ] 3. [M] Add proto methods, DTOs, events, snapshot/settings fields, and REST/WS

@@ -31,7 +31,8 @@ The worker thread fills the ring until it is full, then sleeps 125 ms. It blocks
 command channel when nothing plays. The output device is paused 500 ms after playback stops.
 
 ## Public interface
-- `Engine::with_cpal(volume, on_event)`, `Engine::with_null(spec, volume, on_event)`,
+- `Engine::with_cpal(requested_device, volume, on_event)`,
+  `Engine::with_null(spec, volume, on_event)`,
   `Engine::new(factory, pipeline, volume, on_event)`.
 - `load(path, autoplay) -> Result<TrackInfo>`: blocks until the first packet is decoded, so
   broken files fail here. `play`, `pause`, `stop` (unloads, position 0), `seek(ms)` (clamped),
