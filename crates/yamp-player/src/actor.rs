@@ -49,6 +49,8 @@ pub enum Command {
     Remove(usize),
     /// Remove these queue entries in one step (see `Queue::remove_many`).
     RemoveMany(Vec<usize>),
+    /// Remove every queue entry matching one of these song ids.
+    RemoveSongs(Vec<SongId>),
     Move {
         from: usize,
         to: usize,
@@ -343,6 +345,7 @@ impl Actor {
             Command::Clear => self.queue.clear(),
             Command::Remove(i) => self.queue.remove(i)?,
             Command::RemoveMany(is) => self.queue.remove_many(&is)?,
+            Command::RemoveSongs(ids) => self.queue.remove_songs(&ids)?,
             Command::Move { from, to } => self.queue.move_entry(from, to)?,
             Command::Shuffle => self.queue.shuffle(&mut *self.rng),
             Command::Jump(i) => self.queue.jump(i)?,

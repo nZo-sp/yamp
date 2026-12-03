@@ -22,7 +22,7 @@ queue coordination, API routes, and TUI confirmation.
 
 ## Tasks
 
-- [ ] 1. [M] Add library and queue primitives for deleting song rows and all queue entries
+- [x] 1. [M] Add library and queue primitives for deleting song rows and all queue entries
       matching song ids; add focused unit tests.
 - [ ] 2. [L] Add protocol methods/results, dispatcher deletion flow with path containment,
       rescan serialization, queue coordination, events, HTTP routes, and daemon tests.

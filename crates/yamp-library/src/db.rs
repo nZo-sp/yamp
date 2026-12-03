@@ -479,6 +479,22 @@ impl Library {
         Ok(())
     }
 
+    /// Deletes the given songs and all rows that cascade from them.
+    pub fn delete_songs(&mut self, ids: &[SongId]) -> Result<()> {
+        let mut ids = ids.iter().map(|id| id.0).collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids.dedup();
+        let tx = self.conn.transaction()?;
+        for id in ids {
+            let deleted = tx.execute("DELETE FROM songs WHERE id = ?1", [id])?;
+            if deleted == 0 {
+                return Err(Error::SongNotFound(SongId(id)));
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Applies a metadata edit. `written` = the file's new state if the edit was written
     /// into the file ([`crate::write_meta`]): the file columns and size/mtime/hash are
     /// updated (so the next scan sees the file unchanged) and the edited fields' overrides
@@ -912,6 +928,25 @@ pub(crate) mod tests {
             .query_row("SELECT COUNT(*) FROM plays", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn delete_songs_cascades_and_rejects_unknown_ids() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let a = lib.insert_song(&new_song("a.mp3")).unwrap();
+        let b = lib.insert_song(&new_song("b.mp3")).unwrap();
+        lib.set_tags(a, &["rock"]).unwrap();
+        lib.set_lyrics(a, "lyrics", LyricsFormat::Plain, LyricsSource::User)
+            .unwrap();
+        lib.record_play_at(a, 10).unwrap();
+        lib.delete_songs(&[a, a]).unwrap();
+        assert!(matches!(lib.song(a), Err(Error::SongNotFound(_))));
+        assert_eq!(lib.tags(b).unwrap(), Vec::<String>::new());
+        assert!(matches!(
+            lib.delete_songs(&[b, SongId(99)]),
+            Err(Error::SongNotFound(SongId(99)))
+        ));
+        assert!(lib.song(b).is_ok());
     }
 
     #[test]

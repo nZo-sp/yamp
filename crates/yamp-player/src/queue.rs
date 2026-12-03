@@ -339,6 +339,20 @@ impl Queue {
         Ok(self.next())
     }
 
+    /// Removes every queue entry whose song id is in `ids`.
+    pub fn remove_songs(&mut self, ids: &[SongId]) -> Result<Effect, QueueError> {
+        let indices = self
+            .songs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, id)| ids.contains(id).then_some(i))
+            .collect::<Vec<_>>();
+        if indices.is_empty() {
+            return Ok(Effect::None);
+        }
+        self.remove_many(&indices)
+    }
+
     /// Moves the entry at `from` to `to` (both indexes in the current queue). The current
     /// song stays current; nothing is reloaded.
     pub fn move_entry(&mut self, from: usize, to: usize) -> Result<Effect, QueueError> {
@@ -1001,6 +1015,16 @@ mod tests {
         assert!(q.move_entry(0, 2).is_err());
         assert!(q.move_entry(2, 0).is_err());
         assert_eq!(raw(&q), vec![1, 2]);
+    }
+
+    #[test]
+    fn remove_songs_removes_duplicate_queue_entries() {
+        let mut q = playing(4, 2);
+        q.songs = vec![SongId(1), SongId(2), SongId(2), SongId(4)];
+        q.current = Some(2);
+        assert_eq!(q.remove_songs(&[SongId(2)]), Ok(Effect::Load));
+        assert_eq!(q.songs(), &[SongId(1), SongId(4)]);
+        assert_eq!(q.current_song(), Some(SongId(4)));
     }
 
     #[test]
