@@ -1,7 +1,7 @@
 ---
-status: active
+status: paused
 spec: docs/specs/022-windows.md
-depends_on: []
+depends_on: [docs/plans/023-managed-ytdlp.md]
 ---
 # Plan 022: Windows support
 
@@ -46,3 +46,6 @@ release artifacts.
   AGENTS index, then record any remaining limitations.
 
 ## Review notes
+
+Paused until plan 023 provides the managed yt-dlp prerequisite for the
+self-contained Windows distribution.

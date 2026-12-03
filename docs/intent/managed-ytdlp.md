@@ -1,6 +1,7 @@
 # Intent: managed yt-dlp (auto-download + self-update)
 
-Status: **parked** (2026-12-02). Not specced yet; start with the interview, then spec + plan.
+Status: **specced** (2026-12-03). See `docs/specs/023-managed-ytdlp.md` and
+`docs/plans/023-managed-ytdlp.md`.
 Related: `docs/intent/windows.md` (needed for a working single-exe Windows install).
 
 ## Idea
@@ -9,21 +10,17 @@ yamp downloads yt-dlp itself and keeps it up to date, so users don't install it 
 ## Already agreed (user, 2026-12-02)
 - The provider automatically downloads the latest yt-dlp and self-updates it on every launch.
 
-## Proposed approach (not yet agreed)
-- Managed copy at `<data_dir>/bin/yt-dlp.exe` (Windows) / `yt-dlp_linux` (standalone build,
-  no Python needed).
-- First run: download from `github.com/yt-dlp/yt-dlp/releases/latest/download/...` with the
-  existing `reqwest`, verify against the release `SHA2-256SUMS` (adds a `sha2` dependency).
-- Every launch: `yt-dlp -U` (or `--update-to nightly`) in the background; startup isn't
-  blocked, the current copy serves meanwhile.
-- Then hand the path to the existing `YtDlp::detect_with(bin, ffmpeg)`.
-- Windows locks a running `.exe`: `-U` handles its own swap; any replace we do ourselves
-  must happen before jobs start.
+## Spec direction
+- Managed copy at `<data_dir>/bin/yt-dlp.exe` on Windows and
+  `<data_dir>/bin/yt-dlp` on Unix.
+- Download and checksum-verify stable releases before atomic replacement.
+- Update in the background; preserve the last known-good copy.
+- Select managed or PATH through a setting, with managed-first fallback by default.
+- Detect a system JavaScript runtime and ffmpeg; do not silently download either.
 
-## Still open
-- JS runtime: recent yt-dlp wants an external one (Deno) for full YouTube formats. Verify;
-  if so, does the bootstrapper fetch Deno too?
-- ffmpeg: also auto-download (~80 MB+) or keep m4a-only without it (current behavior)?
-- Precedence: a `yt-dlp` on `PATH` vs the managed copy.
-- Update channel: stable or nightly; configurable?
-- Offline / failed update behavior and how it's shown (log, TUI toast, `providers.list`).
+## Decisions made in spec 023
+- Detect a system JavaScript runtime; do not download one.
+- Detect system ffmpeg and offer an explicit opt-in download when missing.
+- Make managed/PATH precedence configurable, defaulting to managed-first
+  fallback.
+- Use stable yt-dlp releases and fall back to PATH with a warning on failures.

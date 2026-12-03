@@ -100,7 +100,8 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: `docs/plans/022-windows.md`. Draft: `docs/plans/018-ytmusic-cookies.md`.
+Active: `docs/plans/023-managed-ytdlp.md`. Paused: `docs/plans/022-windows.md`.
+Draft: `docs/plans/018-ytmusic-cookies.md`.
 (spec 012). Parked ideas are in `docs/intent/`.
 Plans 001–017, 019 and 020 are `done` (archived).
 
@@ -112,13 +113,15 @@ doc is deleted.
 |---|---|
 | `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
 | `docs/specs/022-windows.md` | Windows 11 support, native paths, process lifecycle, filename/editor portability, CI release |
+| `docs/specs/023-managed-ytdlp.md` | Managed yt-dlp, configurable executable source, dependency detection and opt-in ffmpeg |
 | `docs/specs/021-bugs.md` | TUI editor configuration and ownership-aware quit behavior |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
-| `docs/plans/022-windows.md` | Active: tasks for spec 022 |
+| `docs/plans/022-windows.md` | Paused: waits for managed yt-dlp plan 023 |
+| `docs/plans/023-managed-ytdlp.md` | Active: tasks for spec 023 |
 | `docs/plans/archive/021-bugs.md` | Done: TUI editor and quit-flow bug fixes |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Specced: Windows single-exe support; see spec 022 and plan 022 |
-| `docs/intent/managed-ytdlp.md` | Parked: auto-download + self-update yt-dlp; proposed approach, open questions |
+| `docs/intent/managed-ytdlp.md` | Specced: auto-download + self-update yt-dlp; see spec 023 and plan 023 |
 | `docs/intent/delete-song.md` | Parked: delete a song from library + disk (API, queue, TUI confirm); proposed approach, open questions |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |
