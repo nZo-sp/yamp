@@ -389,6 +389,11 @@ impl Dispatcher {
                     .map(|p| proto::ProviderInfo {
                         name: p.name,
                         available: p.available,
+                        source: p.status.source,
+                        version: p.status.version,
+                        js_runtime: p.status.js_runtime,
+                        ffmpeg: p.status.ffmpeg,
+                        message: p.status.message,
                     })
                     .collect();
                 json(list)

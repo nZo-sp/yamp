@@ -187,7 +187,7 @@ async fn failed_update_leaves_a_working_executable() {
     stub.lock().unwrap().sums = Some(format!("{}  {ASSET}\n", hex(&sha(b"nope"))));
     assert!(up.ensure_latest().await.is_err());
     let p = super::super::YtDlp::detect_with(up.dest(), "/nonexistent/ffmpeg").await;
-    assert_eq!(p.version(), Some("2026.01.01"));
+    assert_eq!(p.version().as_deref(), Some("2026.01.01"));
 }
 
 #[tokio::test]

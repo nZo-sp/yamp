@@ -14,7 +14,7 @@ yamp crates (the TUI links it without SQLite or audio).
   `user`|`lrclib`, default `user`; `needs_sync`, default `false`), `LyricsFormat`, `LyricsSource`, `LyricsFetch`
   (`{result: FetchResult, detail}`; `found`|`not_found`|`instrumental`|`kept`), `SongPage`,
   `TagCount`, `ScanReport`/`ScanError`, `PlaybackState`, `EnqueuePosition`, `Status`,
-  `Queue`, `Snapshot`, `Settings` (`lyrics_auto_fetch` defaults to `true` when absent), `DaemonInfo` (+ `DAEMON_NAME = "yamp"`), `ProviderInfo`, `RemoteTrack`, `DownloadJob`
+  `Queue`, `Snapshot`, `Settings` (`lyrics_auto_fetch` defaults to `true` when absent), `DaemonInfo` (+ `DAEMON_NAME = "yamp"`), `ProviderInfo` (`name`, `available`; optional `source`, `version`, `js_runtime`, `ffmpeg`, `message`, omitted when `None`), `RemoteTrack`, `DownloadJob`
   (`DownloadState`, `DownloadProgress`); `SongId = i64`.
 - `crates/yamp-proto/src/event.rs`: `Event`.
 - `crates/yamp-proto/src/envelope.rs`: `Request`, `Response`/`Outcome`, `ServerMessage`.

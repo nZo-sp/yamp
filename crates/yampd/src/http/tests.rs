@@ -389,7 +389,11 @@ async fn settings_routes() {
 async fn provider_and_download_routes() {
     let a = app(&[]).await;
     let v = a.ok("GET", "/providers", Value::Null).await;
-    assert_eq!(v, json!([{"name": "fake", "available": true}]));
+    // Unknown status fields are omitted.
+    assert_eq!(
+        v,
+        json!([{"name": "fake", "available": true, "source": "path", "ffmpeg": false, "message": "note"}])
+    );
     let v = a
         .ok("GET", "/providers/fake/search?q=hit&limit=2", Value::Null)
         .await;

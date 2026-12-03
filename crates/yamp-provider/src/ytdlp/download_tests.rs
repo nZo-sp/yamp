@@ -292,8 +292,8 @@ async fn real_download() {
     let (tx, rx) = watch::channel(Progress::default());
     // Rostropovich, Bach cello suite 1 prelude (~2 min).
     let d = download(
-        &p.bin,
-        p.ffmpeg,
+        &p.executable().0,
+        p.has_ffmpeg(),
         &RemoteTrack::from_id("Ml14kGHCBg0"),
         dir.path(),
         &tx,

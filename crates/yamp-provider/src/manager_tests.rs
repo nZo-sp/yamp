@@ -134,7 +134,8 @@ async fn lists_providers_and_checks_names() {
         m.providers(),
         vec![ProviderInfo {
             name: "fake".into(),
-            available: true
+            available: true,
+            status: Default::default(),
         }]
     );
     assert_eq!(

@@ -12,13 +12,14 @@ library.
   `Event`, `ProviderInfo`; tests (fake provider) in `manager_tests.rs`.
 
 ## Provider trait
-`name()`, `available()`, `search(query, limit)`, `download(track, dest_dir, &watch::Sender<Progress>) -> Download { path, meta: Option<TrackMeta> }`;
+`name()`, `available()`, `status() -> ProviderStatus` (default empty: `source`, `version`,
+`js_runtime`, `ffmpeg: Option<bool>`, `message`; may change at runtime), `search(query, limit)`, `download(track, dest_dir, &watch::Sender<Progress>) -> Download { path, meta: Option<TrackMeta> }`;
 the manager stores both on the job.
 Methods return `BoxFuture` so the trait stays dyn-compatible (`Arc<dyn Provider>`).
 Dropping a `download` future must clean up (kill the child process).
 
 ## ProviderManager
-`new(providers, dest_dir)`, cloneable. `providers()`, `search(name, q, limit)`,
+`new(providers, dest_dir)`, cloneable. `providers()` (`ProviderInfo { name, available, status }`), `search(name, q, limit)`,
 `download(name, id) -> DownloadJob` (needs a runtime), `jobs()` (oldest first),
 `subscribe()`, `set_dest_dir`, `shutdown()`.
 - Jobs: `Queued → Running → Done | Failed`. At most 2 run at once (fair semaphore, FIFO).
@@ -34,7 +35,7 @@ Dropping a `download` future must clean up (kill the child process).
   ("cancelled") without events, and refuses new downloads.
 
 ## Daemon wiring
-`yampd` registers `YtDlp::detect()` at startup and exposes the manager through the
+`yampd` registers `YtDlp::start(Setup::new(..))` at startup and exposes the manager through the
 dispatcher (`providers.{list,search}`, `downloads.{list,add}`); manager events become
 `download_progress` / `download_finished` / `download_failed` (see `yampd.md`). Error
 mapping: `UnknownProvider` → `not_found`, `Unavailable` → `unavailable`, `Failed` →
@@ -45,9 +46,13 @@ mapping: `UnknownProvider` → `not_found`, `Unavailable` → `unavailable`, `Fa
 down), `Failed(msg)`.
 
 ## yt-dlp provider (`ytdlp/`)
-Name `ytdlp`. `YtDlp::detect()` runs `yt-dlp --version` and `ffmpeg -version` in parallel
-(10 s timeout) at startup; a missing or broken yt-dlp gives `available() == false`, a
-missing ffmpeg gives `has_ffmpeg() == false` (both logged at `warn`), never an error.
+Name `ytdlp`. The executable in use (`Current { bin, source, version, message }`) sits
+behind an `RwLock` and can change at runtime; `available()` = it has a version. A
+search/download reads the path once when it starts. `YtDlp::detect()` /
+`detect_with(bin, ffmpeg)` (tests, manual checks) probe one PATH executable; a missing or
+broken yt-dlp gives `available() == false`, a missing ffmpeg gives `has_ffmpeg() == false`
+(both logged at `warn`), never an error. `status()` reports source, version, JS runtime,
+ffmpeg and the message.
 All yt-dlp calls pass `--ignore-config` so a user config can't change formats or output.
 - `ytdlp/binary.rs` (spec 023, M2/M5): `BinarySetting` (`auto` default | `managed` |
   `path`, lowercase serde), `BinarySource` (`managed` | `path`), `Platform` (`current()`,
@@ -55,7 +60,20 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   `resolve(setting, platform, path_usable) -> Resolution { order, manage }`: `path` →
   `[path]`, no management; `managed` and Windows `auto` → `[managed, path]`, managed;
   Unix `auto` → `[path]` without management when PATH works, else `[managed, path]`.
-  `Resolution::select(usable)` picks the first usable source. Not yet wired into `detect`.
+  `Resolution::select(usable)` picks the first usable source.
+- `ytdlp/startup.rs` (M4–M8): `Setup { setting, platform, path_bin, managed_bin, ffmpeg,
+  js_runtimes, updater }`; `Setup::new(setting, data_dir)` = real commands (`yt-dlp`,
+  `ffmpeg`, `JS_RUNTIMES` = deno, node, bun) and `Updater::new`. `YtDlp::start(setup) ->
+  (Arc<YtDlp>, Option<JoinHandle>)`: probes PATH yt-dlp, the managed copy (only if it exists
+  and the setting isn't `path`) and ffmpeg in parallel, JS runtimes in order (first that
+  runs `--version` wins; detection only, nothing passed to yt-dlp), applies `resolve` and
+  selects. With nothing usable: message `downloading yt-dlp` (an update will run), `yt-dlp
+  not found on PATH`, or `... (no managed build for this platform)`. If `manage`, the
+  update runs on a task holding a `Weak`: on success it re-probes the managed copy and
+  selects it (managed is first whenever yamp manages it); on failure (or a copy that
+  doesn't run) the current executable stays and the message gets the error plus `(using
+  yt-dlp from PATH)` / `(keeping the installed copy)`. Tests: `startup_tests.rs` (fake
+  scripts, fake release server; Unix only).
 - `ytdlp/managed.rs` (M1–M4, M9): `Updater` keeps the managed copy at the latest stable
   release (`RELEASE_BASE_URL` = GitHub `releases/latest/download`). `asset_name(os, arch,
   musl)` / `current_asset()` map the platform to the standalone asset (`yt-dlp_linux`,
@@ -67,7 +85,8 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   renames it over the target → `Installed` / `Updated`. Any failure removes the temp file
   and keeps the old copy. Windows: the old `.exe` is first renamed to `<name>.old`
   (restored on failure, removed when possible) since a running exe can't be overwritten.
-  `spawn()` runs it on a background task and logs the outcome. HTTP: 15 s connect, 60 s
+  `spawn()` runs it on a background task and logs the outcome (the daemon uses
+  `YtDlp::start` instead). HTTP: 15 s connect, 60 s
   per-read timeout. Tests: `managed_tests.rs` (axum fake release); `cargo test -p
   yamp-provider real_managed -- --ignored --nocapture` installs the real release.
 - `ytdlp/mod.rs`: `YtDlp`, `run()` helper (child with `kill_on_drop`, timeout; non-zero exit

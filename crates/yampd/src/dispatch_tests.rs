@@ -564,7 +564,11 @@ async fn provider_methods() {
         list,
         vec![proto::ProviderInfo {
             name: "fake".into(),
-            available: true
+            available: true,
+            source: Some("path".into()),
+            ffmpeg: Some(false),
+            message: Some("note".into()),
+            ..Default::default()
         }]
     );
     let tracks: Vec<proto::RemoteTrack> = f

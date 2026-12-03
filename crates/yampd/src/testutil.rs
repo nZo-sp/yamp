@@ -154,6 +154,14 @@ impl Provider for FakeProvider {
     fn available(&self) -> bool {
         true
     }
+    fn status(&self) -> yamp_provider::ProviderStatus {
+        yamp_provider::ProviderStatus {
+            source: Some("path".into()),
+            ffmpeg: Some(false),
+            message: Some("note".into()),
+            ..Default::default()
+        }
+    }
     fn search<'a>(
         &'a self,
         query: &'a str,

@@ -16,6 +16,20 @@ use tokio::sync::watch;
 
 pub use manager::{DownloadJob, Event, JobId, JobState, ProviderInfo, ProviderManager};
 
+/// Provider-specific details for `providers.list`; every field is optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProviderStatus {
+    /// Where the executable comes from (yt-dlp: `managed` or `path`).
+    pub source: Option<String>,
+    pub version: Option<String>,
+    /// The JavaScript runtime found for the provider (yt-dlp: `deno`, `node`, `bun`).
+    pub js_runtime: Option<String>,
+    /// Whether ffmpeg works (`None`: the provider doesn't use it).
+    pub ffmpeg: Option<bool>,
+    /// A human-readable note: a failed update, a download in progress, a missing binary.
+    pub message: Option<String>,
+}
+
 /// A boxed, `Send` future (keeps [`Provider`] dyn-compatible).
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -91,6 +105,10 @@ pub trait Provider: Send + Sync + 'static {
     fn name(&self) -> &str;
     /// Whether the provider can work at all (e.g. its binary was found).
     fn available(&self) -> bool;
+    /// Details for status displays; may change while the daemon runs.
+    fn status(&self) -> ProviderStatus {
+        ProviderStatus::default()
+    }
     fn search<'a>(
         &'a self,
         query: &'a str,

@@ -4,24 +4,27 @@ mod binary;
 mod download;
 mod managed;
 mod meta;
+mod startup;
 
 pub use binary::{BinarySetting, BinarySource, Platform, Resolution, managed_path, resolve};
 pub use managed::{
     RELEASE_BASE_URL, SUMS_FILE, UpdateOutcome, Updater, asset_name, current_asset, parse_sums,
 };
 pub use meta::{RawMeta, resolve_meta};
+pub use startup::Setup;
 mod progress;
 mod search;
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::RwLock;
 use std::time::Duration;
 
 use tokio::process::Command;
 use tokio::sync::watch;
 
-use crate::{BoxFuture, Error, Progress, Provider, RemoteTrack};
+use crate::{BoxFuture, Error, Progress, Provider, ProviderStatus, RemoteTrack};
 
 pub const NAME: &str = "ytdlp";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
@@ -30,54 +33,55 @@ const SEARCH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_SEARCH: usize = 50;
 
 pub struct YtDlp {
-    bin: PathBuf,
-    version: Option<String>,
+    current: RwLock<Current>,
     /// `ffmpeg` works: non-m4a audio can be converted to mp3.
     ffmpeg: bool,
+    /// The first JavaScript runtime found (M7); detection only.
+    js_runtime: Option<String>,
+}
+
+/// The executable in use; replaced when a managed copy is installed (see `startup`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Current {
+    pub bin: PathBuf,
+    /// `None`: no usable executable.
+    pub source: Option<BinarySource>,
+    /// The `--version` output; `Some` iff the executable works.
+    pub version: Option<String>,
+    pub message: Option<String>,
 }
 
 impl YtDlp {
     /// Looks for `yt-dlp` and `ffmpeg` on `PATH`. Never fails: a missing yt-dlp gives an
-    /// unavailable provider, a missing ffmpeg limits downloads to m4a.
+    /// unavailable provider, a missing ffmpeg limits downloads to m4a. The daemon uses
+    /// [`YtDlp::start`] instead, which also handles the managed copy.
     pub async fn detect() -> Self {
         Self::detect_with("yt-dlp", "ffmpeg").await
     }
 
     pub async fn detect_with(bin: impl Into<PathBuf>, ffmpeg: impl AsRef<Path>) -> Self {
         let bin = bin.into();
-        let ffmpeg = ffmpeg.as_ref();
         // Both in parallel: yt-dlp alone takes a few hundred ms to start.
-        let (version, ffmpeg) = tokio::join!(
-            run(&bin, ["--version"], VERSION_TIMEOUT),
-            run(ffmpeg, ["-version"], VERSION_TIMEOUT)
-        );
-        let version = match version {
-            Ok(out) => {
-                let v = String::from_utf8_lossy(&out).trim().to_owned();
-                (!v.is_empty()).then_some(v)
-            }
-            Err(e) => {
-                tracing::warn!(bin = %bin.display(), "yt-dlp not usable, provider disabled: {e}");
-                None
-            }
-        };
-        if let Some(v) = &version {
-            tracing::info!(bin = %bin.display(), version = %v, "yt-dlp found");
-        }
-        let ffmpeg = match ffmpeg {
-            Ok(_) => {
-                tracing::info!("ffmpeg found (non-m4a downloads are converted to mp3)");
-                true
-            }
-            Err(e) => {
-                tracing::warn!("ffmpeg not usable, downloads limited to m4a: {e}");
-                false
-            }
-        };
-        Self {
+        let (version, ffmpeg) = tokio::join!(version_of(&bin), works(ffmpeg.as_ref(), "-version"));
+        let current = Current {
+            source: version.as_ref().map(|_| BinarySource::Path),
+            message: version.is_none().then(|| "yt-dlp not found".to_owned()),
             bin,
             version,
+        };
+        Self::new(current, ffmpeg, None)
+    }
+
+    fn new(current: Current, ffmpeg: bool, js_runtime: Option<String>) -> Self {
+        if ffmpeg {
+            tracing::info!("ffmpeg found (non-m4a downloads are converted to mp3)");
+        } else {
+            tracing::warn!("ffmpeg not usable, downloads limited to m4a");
+        }
+        Self {
+            current: RwLock::new(current),
             ffmpeg,
+            js_runtime,
         }
     }
 
@@ -87,8 +91,25 @@ impl YtDlp {
     }
 
     /// The `yt-dlp --version` output, if the binary works.
-    pub fn version(&self) -> Option<&str> {
-        self.version.as_deref()
+    pub fn version(&self) -> Option<String> {
+        self.current().version
+    }
+
+    /// The executable in use and where it comes from (`None` if none works).
+    pub fn executable(&self) -> (PathBuf, Option<BinarySource>) {
+        let c = self.current();
+        (c.bin, c.source)
+    }
+
+    pub(crate) fn current(&self) -> Current {
+        self.current
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn update_current(&self, f: impl FnOnce(&mut Current)) {
+        f(&mut self.current.write().unwrap_or_else(|e| e.into_inner()));
     }
 }
 
@@ -98,7 +119,18 @@ impl Provider for YtDlp {
     }
 
     fn available(&self) -> bool {
-        self.version.is_some()
+        self.current().version.is_some()
+    }
+
+    fn status(&self) -> ProviderStatus {
+        let c = self.current();
+        ProviderStatus {
+            source: c.source.map(|s| s.as_str().to_owned()),
+            version: c.version,
+            js_runtime: self.js_runtime.clone(),
+            ffmpeg: Some(self.ffmpeg),
+            message: c.message,
+        }
     }
 
     fn search<'a>(
@@ -113,7 +145,7 @@ impl Provider for YtDlp {
             }
             let target = format!("ytsearch{}:{query}", limit.clamp(1, MAX_SEARCH));
             let out = run(
-                &self.bin,
+                &self.current().bin,
                 [
                     "--ignore-config",
                     "--no-warnings",
@@ -135,14 +167,35 @@ impl Provider for YtDlp {
         dest_dir: &'a Path,
         progress: &'a watch::Sender<Progress>,
     ) -> BoxFuture<'a, Result<crate::Download, Error>> {
-        Box::pin(download::download(
-            &self.bin,
-            self.ffmpeg,
-            track,
-            dest_dir,
-            progress,
-        ))
+        // A download keeps the executable it started with, even if a newer one is selected.
+        let bin = self.current().bin;
+        let ffmpeg = self.ffmpeg;
+        Box::pin(async move { download::download(&bin, ffmpeg, track, dest_dir, progress).await })
     }
+}
+
+/// `bin --version`, trimmed, if it runs and prints something (warns otherwise).
+async fn version_of(bin: &Path) -> Option<String> {
+    match run(bin, ["--version"], VERSION_TIMEOUT).await {
+        Ok(out) => {
+            let v = String::from_utf8_lossy(&out).trim().to_owned();
+            if v.is_empty() {
+                tracing::warn!(bin = %bin.display(), "yt-dlp printed no version");
+                return None;
+            }
+            tracing::info!(bin = %bin.display(), version = %v, "yt-dlp found");
+            Some(v)
+        }
+        Err(e) => {
+            tracing::warn!(bin = %bin.display(), "yt-dlp not usable: {e}");
+            None
+        }
+    }
+}
+
+/// Whether `bin arg` runs and exits successfully.
+async fn works(bin: &Path, arg: &str) -> bool {
+    run(bin, [arg], VERSION_TIMEOUT).await.is_ok()
 }
 
 /// Runs `bin args...` and returns its stdout. Non-zero exit → the last stderr line. The
@@ -230,11 +283,16 @@ mod tests {
 
     #[tokio::test]
     async fn empty_query_is_rejected_without_running() {
-        let p = YtDlp {
-            bin: "/nonexistent".into(),
-            version: Some("x".into()),
-            ffmpeg: false,
-        };
+        let p = YtDlp::new(
+            Current {
+                bin: "/nonexistent".into(),
+                source: Some(BinarySource::Path),
+                version: Some("x".into()),
+                message: None,
+            },
+            false,
+            None,
+        );
         assert_eq!(
             p.search("  ", 5).await,
             Err(Error::Failed("empty search query".into()))

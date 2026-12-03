@@ -657,10 +657,12 @@ mod tests {
             ProviderInfo {
                 name: "ytdlp".into(),
                 available: true,
+                ..Default::default()
             },
             ProviderInfo {
                 name: "other".into(),
                 available: false,
+                ..Default::default()
             },
         ]);
         for c in q.chars() {

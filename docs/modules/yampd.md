@@ -19,7 +19,9 @@ hosts the services and the dispatcher that every API call goes through.
 
 ## Startup
 1. Open the DB at `db_path`, move it to the library thread (`LibraryHandle`).
-2. Build the LRCLIB client (`Lrclib::default()`); detect yt-dlp/ffmpeg (`YtDlp::detect`) and build the `ProviderManager` with the
+2. Build the LRCLIB client (`Lrclib::default()`); start yt-dlp (`YtDlp::start(Setup::new(binary,
+   Paths::data_dir))`: picks the PATH/managed executable, detects ffmpeg and a JS runtime,
+   updates the managed copy in the background) and build the `ProviderManager` with the
    downloads folder (`Config::downloads_dir()` = `library_path/providers.ytdlp.subdir`).
 3. Start the player on cpal; if no device opens, warn and use a null output (48 kHz stereo).
 4. Build the `Dispatcher`, bind `bind:port` (fails fast if busy) and spawn the HTTP server
@@ -55,7 +57,8 @@ manager at `Config::downloads_dir()`.
   `invalid_params`), then `write_meta` on a blocking thread (a missing song counts as a
   failed write), then `apply_edit` with the file state or, on failure, as overrides
   (logged at `warn`). Returns `SongEdit`; emits `song_updated`.
-- `providers.list` → `[ProviderInfo]`; `providers.search` (limit default 10) →
+- `providers.list` → `[ProviderInfo]` (with the provider's `ProviderStatus`: source,
+  version, js_runtime, ffmpeg, message); `providers.search` (limit default 10) →
   `[RemoteTrack]`; `downloads.list` → `[DownloadJob]`; `downloads.add` → the `DownloadJob`.
   With `enqueue` (M6): a reused `Done` job's song is enqueued at once (rescan first if it
   isn't in the library; still missing → `internal`); otherwise `job id → position` goes
@@ -126,6 +129,7 @@ first run. Fields (all optional):
 | `db_path` | `$XDG_DATA_HOME/yamp/library.db` (fallback `~/.local/share`) |
 | `volume` | `70` (0..=100) |
 | `providers.ytdlp.subdir` | `downloads` (relative to `library_path`) |
+| `providers.ytdlp.binary` | `auto` (`managed` / `path`; read at startup) |
 | `lyrics.auto_fetch` | `true` (setting `lyrics_auto_fetch`) |
 
 ## Invariants / gotchas

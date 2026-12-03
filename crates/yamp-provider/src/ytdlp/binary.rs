@@ -26,6 +26,15 @@ pub enum BinarySource {
     Path,
 }
 
+impl BinarySource {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Managed => "managed",
+            Self::Path => "path",
+        }
+    }
+}
+
 /// Platform family; decides the `auto` precedence and the executable name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {

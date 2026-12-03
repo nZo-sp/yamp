@@ -9,15 +9,13 @@ mod settings;
 #[cfg(test)]
 mod testutil;
 
-use std::sync::Arc;
-
 use anyhow::{Context, Result};
 use tracing_subscriber::EnvFilter;
 use yamp_audio::StreamSpec;
 use yamp_library::{Library, LibraryHandle};
 use yamp_player::{Command, Event, OutputKind, PlayerConfig, PlayerHandle};
 use yamp_provider::ProviderManager;
-use yamp_provider::ytdlp::YtDlp;
+use yamp_provider::ytdlp::{Setup, YtDlp};
 
 use crate::config::{Config, Paths};
 use crate::dispatch::Dispatcher;
@@ -75,7 +73,9 @@ async fn run(config: Config, paths: Paths, dev_play: bool) -> Result<()> {
     let settings = SettingsStore::new(config.clone(), paths.config_file.clone(), paths.home);
     let player = start_player(&settings.config(), library.clone())?;
     tokio::spawn(log_events(player.clone()));
-    let ytdlp = Arc::new(YtDlp::detect().await);
+    // Picks the PATH or managed yt-dlp; a managed install/update continues in the background.
+    let (ytdlp, _update) =
+        YtDlp::start(Setup::new(config.providers.ytdlp.binary, &paths.data_dir)).await;
     let providers = ProviderManager::new(vec![ytdlp], config.downloads_dir());
     let lyrics = yamp_provider::lyrics::Lrclib::default();
     let daemon = Dispatcher::new(player.clone(), library, settings, providers, lyrics);

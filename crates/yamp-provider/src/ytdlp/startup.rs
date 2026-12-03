@@ -1,0 +1,184 @@
+//! Daemon startup (spec 023, M4–M8): picks the yt-dlp executable from the setting,
+//! detects the JavaScript runtime and ffmpeg, and keeps the managed copy up to date in the
+//! background, switching to it once it works.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+
+use tokio::task::JoinHandle;
+
+use super::binary::{BinarySetting, BinarySource, Platform, managed_path, resolve};
+use super::managed::{UpdateOutcome, Updater};
+use super::{Current, YtDlp, version_of, works};
+
+/// JavaScript runtimes yt-dlp can use, in its order of preference (M7).
+pub const JS_RUNTIMES: [&str; 3] = ["deno", "node", "bun"];
+
+/// What [`YtDlp::start`] looks at. [`Setup::new`] gives the real locations; tests swap in
+/// fake executables and a fake release server.
+#[derive(Debug, Clone)]
+pub struct Setup {
+    pub setting: BinarySetting,
+    pub platform: Platform,
+    /// The yt-dlp command looked up on `PATH`.
+    pub path_bin: PathBuf,
+    /// The managed copy (`<data_dir>/bin/yt-dlp[.exe]`).
+    pub managed_bin: PathBuf,
+    pub ffmpeg: PathBuf,
+    /// `(name, command)`, most preferred first.
+    pub js_runtimes: Vec<(String, PathBuf)>,
+    /// Installs/updates `managed_bin`; `None` if yt-dlp ships no binary for this platform.
+    pub updater: Option<Updater>,
+}
+
+impl Setup {
+    pub fn new(setting: BinarySetting, data_dir: &Path) -> Self {
+        let platform = Platform::current();
+        Self {
+            setting,
+            platform,
+            path_bin: PathBuf::from("yt-dlp"),
+            managed_bin: managed_path(data_dir, platform),
+            ffmpeg: PathBuf::from("ffmpeg"),
+            js_runtimes: JS_RUNTIMES
+                .iter()
+                .map(|n| ((*n).to_owned(), PathBuf::from(n)))
+                .collect(),
+            updater: Updater::new(data_dir),
+        }
+    }
+}
+
+impl YtDlp {
+    /// Probes the PATH and managed executables, ffmpeg and the JS runtimes in parallel and
+    /// selects an executable (M5). When the setting manages a copy, an update runs in the
+    /// background (M4); its handle is returned so tests can wait for it. Never fails: with
+    /// no usable executable the provider is unavailable and its status says why (M6).
+    pub async fn start(setup: Setup) -> (Arc<Self>, Option<JoinHandle<()>>) {
+        let Setup {
+            setting,
+            platform,
+            path_bin,
+            managed_bin,
+            ffmpeg,
+            js_runtimes,
+            updater,
+        } = setup;
+        let probe_managed = setting != BinarySetting::Path
+            && tokio::fs::try_exists(&managed_bin).await.unwrap_or(false);
+        let (path_version, managed_version, ffmpeg, js_runtime) = tokio::join!(
+            version_of(&path_bin),
+            async {
+                match probe_managed {
+                    true => version_of(&managed_bin).await,
+                    false => None,
+                }
+            },
+            works(&ffmpeg, "-version"),
+            detect_js(&js_runtimes),
+        );
+        match &js_runtime {
+            Some(js) => tracing::info!("JavaScript runtime for yt-dlp: {js}"),
+            None => tracing::warn!(
+                "no JavaScript runtime ({}) found; some YouTube downloads may fail",
+                JS_RUNTIMES.join(", ")
+            ),
+        }
+
+        let resolution = resolve(setting, platform, path_version.is_some());
+        let version = |s| match s {
+            BinarySource::Managed => managed_version.clone(),
+            BinarySource::Path => path_version.clone(),
+        };
+        let updater = updater.filter(|_| resolution.manage);
+        let current = match resolution.select(|s| version(s).is_some()) {
+            Some(source) => Current {
+                bin: match source {
+                    BinarySource::Managed => managed_bin.clone(),
+                    BinarySource::Path => path_bin.clone(),
+                },
+                source: Some(source),
+                version: version(source),
+                message: None,
+            },
+            None => Current {
+                bin: path_bin.clone(),
+                source: None,
+                version: None,
+                message: Some(
+                    match (&updater, resolution.manage) {
+                        (Some(_), _) => "downloading yt-dlp",
+                        (None, true) => "yt-dlp not found (no managed build for this platform)",
+                        (None, false) => "yt-dlp not found on PATH",
+                    }
+                    .to_owned(),
+                ),
+            },
+        };
+        if current.source == Some(BinarySource::Path)
+            && resolution.order[0] == BinarySource::Managed
+        {
+            tracing::warn!("managed yt-dlp not usable yet; using the one on PATH");
+        }
+        let this = Arc::new(Self::new(current, ffmpeg, js_runtime));
+        let handle = updater.map(|u| tokio::spawn(update(Arc::downgrade(&this), u)));
+        (this, handle)
+    }
+}
+
+/// The first runtime in `candidates` whose `--version` works. Sequential: a missing
+/// command fails at once, and the first hit ends the search.
+async fn detect_js(candidates: &[(String, PathBuf)]) -> Option<String> {
+    for (name, cmd) in candidates {
+        if works(cmd, "--version").await {
+            return Some(name.clone());
+        }
+    }
+    None
+}
+
+/// Installs or updates the managed copy, then selects it if it runs (managed always comes
+/// first when yamp manages it). A failure keeps the current executable (M6).
+async fn update(this: Weak<YtDlp>, updater: Updater) {
+    let result = updater.ensure_latest().await;
+    let dest = updater.dest().to_path_buf();
+    let error = match result {
+        Ok(outcome) => {
+            tracing::info!(path = %dest.display(), ?outcome, "managed yt-dlp checked");
+            let Some(this) = this.upgrade() else { return };
+            let current = this.current();
+            if outcome == UpdateOutcome::UpToDate && current.source == Some(BinarySource::Managed) {
+                return;
+            }
+            match version_of(&dest).await {
+                Some(v) => {
+                    this.update_current(|c| {
+                        *c = Current {
+                            bin: dest,
+                            source: Some(BinarySource::Managed),
+                            version: Some(v),
+                            message: None,
+                        }
+                    });
+                    return;
+                }
+                None => "the managed yt-dlp does not run".to_owned(),
+            }
+        }
+        Err(e) => e.to_string(),
+    };
+    tracing::warn!(path = %dest.display(), "managed yt-dlp: {error}");
+    let Some(this) = this.upgrade() else { return };
+    this.update_current(|c| {
+        c.message = Some(match c.source {
+            Some(BinarySource::Path) => format!("{error} (using yt-dlp from PATH)"),
+            Some(BinarySource::Managed) => format!("{error} (keeping the installed copy)"),
+            None => error,
+        })
+    });
+}
+
+// Fake executables are shell scripts.
+#[cfg(all(test, unix))]
+#[path = "startup_tests.rs"]
+mod tests;

@@ -68,6 +68,7 @@ pub enum Event {
 pub struct ProviderInfo {
     pub name: String,
     pub available: bool,
+    pub status: crate::ProviderStatus,
 }
 
 /// Cloneable handle; all clones share the registry and jobs.
@@ -122,6 +123,7 @@ impl ProviderManager {
             .map(|p| ProviderInfo {
                 name: p.name().to_owned(),
                 available: p.available(),
+                status: p.status(),
             })
             .collect()
     }

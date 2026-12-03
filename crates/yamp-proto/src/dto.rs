@@ -266,12 +266,27 @@ pub struct DaemonInfo {
 /// `DaemonInfo::name` of a yamp daemon.
 pub const DAEMON_NAME: &str = "yamp";
 
-/// A download provider (`providers.list`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A download provider (`providers.list`). The optional fields are provider-specific
+/// and omitted when unknown.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderInfo {
     pub name: String,
     /// False if the provider can't work (e.g. `yt-dlp` is not installed).
     pub available: bool,
+    /// Where the executable in use comes from (yt-dlp: `managed` or `path`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The JavaScript runtime found (yt-dlp: `deno`, `node` or `bun`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub js_runtime: Option<String>,
+    /// Whether ffmpeg works (absent: the provider doesn't use it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ffmpeg: Option<bool>,
+    /// A note for the user: a failed update, a download in progress, a missing binary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// A provider search result (`providers.search`).
