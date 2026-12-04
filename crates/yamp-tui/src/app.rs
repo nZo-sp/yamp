@@ -1073,7 +1073,6 @@ impl App {
             .request(self.library.page_method(0), Tag::LibraryPage(generation, 0));
     }
 
-    /// Keys that work in every view (unless a text input has focus).
     /// Main, bubble: the player and global keys, for keys nothing below handled.
     fn global_key(&self, key: KeyEvent) -> Flow<Action> {
         if self.view == View::NowPlaying && key.code == KeyCode::Char('o') {

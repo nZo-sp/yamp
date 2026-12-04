@@ -100,10 +100,10 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: `docs/plans/024-key-routing-part1.md`. Paused: none.
+Active: none. Paused: none.
 Draft: `docs/plans/018-ytmusic-cookies.md`, `docs/plans/024-key-routing-part2.md`.
 (spec 012). Parked ideas are in `docs/intent/`.
-Plans 001–017, 019–023 are `done` (archived).
+Plans 001–017, 019–023 and 024 part 1 are `done` (archived).
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -117,7 +117,7 @@ doc is deleted.
 | `docs/specs/023-managed-ytdlp.md` | Managed yt-dlp, configurable executable source, dependency detection and opt-in ffmpeg |
 | `docs/specs/021-bugs.md` | TUI editor configuration and ownership-aware quit behavior |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
-| `docs/plans/024-key-routing-part1.md` | Active: spec 024 dispatch (path, phases, layer trait) |
+| `docs/plans/archive/024-key-routing-part1.md` | Done: spec 024 dispatch (path, phases, layer trait) |
 | `docs/plans/024-key-routing-part2.md` | Draft: spec 024 binding tables (after part 1) |
 | `docs/plans/archive/022-windows.md` | Done: Windows 11+/x86_64 support and release artifacts |
 | `docs/plans/archive/023-managed-ytdlp.md` | Done: tasks for spec 023 |

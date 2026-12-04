@@ -1,7 +1,7 @@
 ---
 status: draft
 spec: docs/specs/024-key-routing.md
-depends_on: [docs/plans/024-key-routing-part1.md]
+depends_on: [docs/plans/archive/024-key-routing-part1.md]
 ---
 # Plan 024 part 2: declarative binding tables
 

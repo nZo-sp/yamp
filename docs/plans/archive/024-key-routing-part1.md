@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/024-key-routing.md
 depends_on: []
 ---
@@ -49,3 +49,7 @@ match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
   the quit prompt and help but not the delete confirm, and `on_list` is gated while the
   Output popup is the target (so device-row clicks do nothing). The hits popup layer is
   still `modals.len()` (a count, not on the path).
+- Review: diff matches spec K1–K5/K7; `has_focus`, `filter_row_focused` and the
+  `match (modal, pane)` copies are gone; matrix, help and key bar goldens unchanged.
+  `KEYMAP` and the binding-table test are K6 (part 2). Removed a stale doc line on
+  `global_key`.
