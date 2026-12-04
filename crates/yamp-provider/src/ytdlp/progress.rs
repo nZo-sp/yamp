@@ -4,8 +4,6 @@
 //! [`TEMPLATE`]) and one line with the final path (`--print after_move:...`). Fields
 //! yt-dlp doesn't know print as `NA`; anything unparsable becomes `None`.
 
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 
 use crate::Progress;
@@ -40,7 +38,9 @@ pub(super) fn parse_line(line: &[u8]) -> Line {
         if path.is_empty() {
             return Line::Other;
         }
-        return Line::File(PathBuf::from(OsString::from_vec(path.to_vec())));
+        // yt-dlp is instructed to emit UTF-8 on Windows. Lossy decoding keeps a malformed
+        // third-party line from aborting the download parser.
+        return Line::File(PathBuf::from(String::from_utf8_lossy(path).as_ref()));
     }
     if let Some(json) = line.strip_prefix(META_PREFIX) {
         return Line::Meta(json.to_vec());

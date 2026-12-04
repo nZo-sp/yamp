@@ -58,6 +58,10 @@ pub(super) fn args(id: &str, dest_dir: &Path, ffmpeg: &Ffmpeg) -> Vec<OsString> 
         "--no-playlist",
         "--no-warnings",
         "--newline",
+        #[cfg(windows)]
+        "--encoding",
+        #[cfg(windows)]
+        "utf-8",
         "--progress",
         "--progress-template",
         progress::TEMPLATE,

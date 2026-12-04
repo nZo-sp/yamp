@@ -1,11 +1,11 @@
-//! Runs `$VISUAL` / `$EDITOR` (default `vi`) on a temporary file. The caller must hand the
+//! Runs `$VISUAL` / `$EDITOR` (default `vi`, or `notepad` on Windows) on a temporary file. The caller must hand the
 //! terminal over first (leave raw mode and the alternate screen, stop reading input).
 
 use anyhow::Context;
 
 /// Lets the user edit `text`; returns the saved contents. `ext` picks the temp file's
 /// extension (for editor syntax highlighting). An empty `configured` value uses
-/// `VISUAL`, `EDITOR`, then `vi`.
+/// `VISUAL`, `EDITOR`, then the platform default.
 pub async fn edit(text: &str, ext: &str, configured: &str) -> anyhow::Result<String> {
     let path = std::env::temp_dir().join(format!(
         "yamp-{}-{}.{ext}",
@@ -29,10 +29,18 @@ pub async fn edit(text: &str, ext: &str, configured: &str) -> anyhow::Result<Str
 }
 
 async fn run_editor(path: &std::path::Path, configured: &str) -> anyhow::Result<()> {
-    // Through `sh` so editor values with arguments (`code -w`) work; the path is passed as
-    // `$1`, never spliced into the script.
     let command = selected_command(configured, |name| std::env::var(name).ok());
+    #[cfg(windows)]
+    let status = tokio::process::Command::new("cmd")
+        .arg("/C")
+        .arg(format!(r#"{command} "{}""#, path.display()))
+        .status()
+        .await
+        .context("starting the editor")?;
+    #[cfg(unix)]
     let status = tokio::process::Command::new("sh")
+        // Through `sh` so editor values with arguments (`code -w`) work; the path is passed as
+        // `$1`, never spliced into the script.
         .arg("-c")
         .arg(r#"eval "$1 \"\$2\"""#)
         .arg("yamp-editor")
@@ -52,7 +60,16 @@ fn selected_command(configured: &str, mut env: impl FnMut(&str) -> Option<String
     env("VISUAL")
         .filter(|s| !s.trim().is_empty())
         .or_else(|| env("EDITOR").filter(|s| !s.trim().is_empty()))
-        .unwrap_or_else(|| "vi".into())
+        .unwrap_or_else(|| {
+            #[cfg(windows)]
+            {
+                "notepad".into()
+            }
+            #[cfg(unix)]
+            {
+                "vi".into()
+            }
+        })
 }
 
 #[cfg(test)]
@@ -67,6 +84,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn environment_fallback_order() {
         assert_eq!(
@@ -82,5 +100,11 @@ mod tests {
             "nano"
         );
         assert_eq!(selected_command("", |_| None), "vi");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_default_editor() {
+        assert_eq!(selected_command("", |_| None), "notepad");
     }
 }

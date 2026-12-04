@@ -33,7 +33,7 @@ release artifacts.
 - [x] 2. [M] Port auto-start and daemon shutdown: Windows process creation
   flags, Ctrl+C/console close handling, and compile/test coverage while
   preserving Unix signal behavior.
-- [ ] 3. [M] Port TUI editing and yt-dlp progress: `notepad`/`cmd /C` editor
+- [x] 3. [M] Port TUI editing and yt-dlp progress: `notepad`/`cmd /C` editor
   selection and UTF-8 progress decoding plus Windows encoding argument.
 - [ ] 4. [M] Make downloaded filenames valid and stable on Windows, including
   invalid characters, trailing dots/spaces and reserved device names; add

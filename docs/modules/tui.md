@@ -33,7 +33,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   output-device popups over the view), `Tag` (what a reply is for).
 - `crates/yamp-tui/src/settings.rs`: `TuiSettings` (S6: `spectrum_fps`, one of
   `FPS_CHOICES` 10/20/30, default 10; `editor`, blank by default), TOML at `path_from_env()` =
-  `$XDG_CONFIG_HOME/yamp/tui.toml` (else `~/.config/…`). `load` → defaults when missing
+  `$XDG_CONFIG_HOME/yamp/tui.toml` (else `~/.config/…`; `%APPDATA%\yamp\tui.toml` on Windows). `load` → defaults when missing
   (no warning) or unreadable/invalid/out of range (with a warning); `save` creates the
   folder. `lib::run` calls `App::load_settings` (a warning → error toast); nothing is
   written until a setting changes (`App::save_settings`, errors → toast).
@@ -43,7 +43,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   line, `[offset:±ms]` with positive = earlier; gap tags `[+T]`/`[-T]` (`T` = `mm:ss(.f)` or
   `hh:mm:ss(.f)`) on their own line shift every later line's stamps, adding up (spec 008 S5);
   tag lines and unstamped lines dropped; sorted, stable) and `line_at(position_ms)` (last line whose time has come, `None` before the first).
-- `crates/yamp-tui/src/editor.rs`: `edit(text, ext, configured)` runs the configured editor,
+- `crates/yamp-tui/src/editor.rs`: `edit(text, ext, configured)` runs the configured editor
+  through `sh -c` on Unix or `cmd /C` on Windows (default `vi`/`notepad`),
   else `$VISUAL`/`$EDITOR` (default `vi`, through `sh -c` with the path as a positional
   argument), on a temp file and returns its contents. Commands may include arguments.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
