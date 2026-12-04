@@ -209,7 +209,9 @@ impl Provider for FakeProvider {
             wav(dest_dir, &name);
             let path = dest_dir.join(name);
             if track.id == "tagged-ro" {
+                #[cfg(unix)]
                 use std::os::unix::fs::PermissionsExt;
+                #[cfg(unix)]
                 std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
             }
             let meta = track.id.starts_with("tagged").then(fake_meta);

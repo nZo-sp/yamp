@@ -99,11 +99,12 @@ fn only_plain_video_ids_are_accepted() {
 #[tokio::test]
 async fn bad_id_fails_without_running() {
     let (tx, _rx) = watch::channel(Progress::default());
+    let dir = tempfile::tempdir().unwrap();
     let r = download(
         Path::new("/nonexistent"),
         &Ffmpeg::OnPath,
         &RemoteTrack::from_id("--exec rm"),
-        Path::new("/tmp"),
+        dir.path(),
         &tx,
     )
     .await;

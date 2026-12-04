@@ -38,7 +38,7 @@ release artifacts.
 - [x] 4. [M] Make downloaded filenames valid and stable on Windows, including
   invalid characters, trailing dots/spaces and reserved device names; add
   focused tests.
-- [ ] 5. [S] Gate Unix-only test helpers and assumptions (`symlink`,
+- [x] 5. [S] Gate Unix-only test helpers and assumptions (`symlink`,
   `PermissionsExt`, `/tmp`) and make the remaining tests compile on Windows.
 - [ ] 6. [M] Add Windows CI for x86_64 MSVC, configure static CRT, and produce
   tagged zip/checksum artifacts; document local `cargo-xwin`/MSVC builds.

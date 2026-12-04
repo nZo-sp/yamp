@@ -349,6 +349,7 @@ fn remove_partials(dir: &Path, id: &str) {
     }
 }
 
-#[cfg(test)]
+// The fixtures use POSIX shell scripts as fake yt-dlp processes.
+#[cfg(all(test, unix))]
 #[path = "download_tests.rs"]
 mod tests;
