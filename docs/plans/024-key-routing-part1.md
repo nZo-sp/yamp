@@ -24,7 +24,7 @@ match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
 - [x] 1. [M] Safety net first: golden tests for the help overlay and the key bar in every
       context, and a routing-matrix test (each target layer × representative keys:
       chars, Esc, Tab, ←/→, Alt-1, Ctrl-C, `q`, `?`) asserting today's outcomes.
-- [ ] 2. [M] `route.rs`: types and the capture/bubble walk, unit-tested on a toy tree
+- [x] 2. [M] `route.rs`: types and the capture/bubble walk, unit-tested on a toy tree
       (Pass/Handled/Block, path fixed during dispatch, target runs once).
 - [ ] 3. [M] `App::path()` + Root, Main and overlay layers (quit, help, delete); `on_key`
       dispatches through the walk, panes/modals still called via one adapter layer.

@@ -25,6 +25,11 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `Fuzzy` (`nucleo-matcher`, smart case and normalization; `filter(query, lines)` →
   indices best first, ties in input order, blank query = all; `highlights` → matched
   `char` indices).
+- `crates/yamp-tui/src/route.rs`: key routing (spec 024): `LayerId` (`Root`, `Overlay`,
+  `Main`, `Modal`, `Song(SongLayer)`, `Pane`, `Filter`, `SettingsEdit`), `Path` (root
+  first, last = target), `Phase`, `Flow` (`Pass`/`Handled`/`Block`), `Ctx`, `KeyLayer`,
+  `Layers` (resolves an id to its handler) and `dispatch` (capture root → parent of the
+  target, then bubble target → root; first non-`Pass` ends it).
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror, including audio devices and
   active output) and `Conn`.

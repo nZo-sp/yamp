@@ -7,6 +7,7 @@ mod fuzzy;
 mod lrc;
 mod mouse;
 mod notice;
+mod route;
 mod settings;
 mod state;
 mod tag_filter;

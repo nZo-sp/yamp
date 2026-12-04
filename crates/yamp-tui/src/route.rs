@@ -1,0 +1,258 @@
+//! DOM-style key routing (spec 024): a key travels a [`Path`] of layers, root first.
+//! Capture runs root → parent of the target, then bubble runs target → root; the target
+//! runs once, in bubble. Each handler returns a [`Flow`]: go on, act and stop, or stop.
+//!
+//! The path is derived from the app state when the key arrives (`App::path`) and stays
+//! fixed for the whole dispatch, so a handler that closes a layer doesn't change who
+//! sees the rest of this key.
+
+// Until `App::on_key` dispatches through here (plan 024 part 1, tasks 3–4).
+#![allow(dead_code)]
+
+use crossterm::event::KeyEvent;
+
+use crate::app::{Modal, Pane};
+use crate::settings::TuiSettings;
+use crate::state::Store;
+use crate::views::Action;
+
+/// An overlay over everything (`App` fields, not modals; K5). At most one is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overlay {
+    Quit,
+    Help,
+    Delete,
+}
+
+/// A sub-layer of the song modal: each takes every key while open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SongLayer {
+    Form,
+    Prompt,
+    LyricsFormat,
+    ResetConfirm,
+}
+
+/// One node of the layer tree (spec 024, *Layer tree*).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerId {
+    /// Ctrl-C (capture).
+    Root,
+    Overlay(Overlay),
+    /// Section navigation (capture), player and global keys (bubble).
+    Main,
+    Modal(Modal),
+    Song(SongLayer),
+    Pane(Pane),
+    /// A pane's filter row (or the Download search field).
+    Filter(Pane),
+    /// The Settings pane's open text edit.
+    SettingsEdit,
+}
+
+/// The propagation path, root first; the last entry is the target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Path(pub Vec<LayerId>);
+
+impl Path {
+    /// The deepest layer (`Root` for an empty path).
+    pub fn target(&self) -> LayerId {
+        self.0.last().copied().unwrap_or(LayerId::Root)
+    }
+
+    pub fn contains(&self, id: LayerId) -> bool {
+        self.0.contains(&id)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// Root → parent of the target.
+    Capture,
+    /// Target → root.
+    Bubble,
+}
+
+/// What a handler does with a key (K3).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Flow<A> {
+    /// Not mine: the key goes on.
+    Pass,
+    /// Handled: run this, stop.
+    Handled(A),
+    /// Stop here, do nothing.
+    Block,
+}
+
+/// How a dispatch ended.
+#[derive(Debug, PartialEq)]
+pub enum Outcome<A> {
+    /// Every layer passed.
+    Unhandled,
+    Handled(A),
+    Blocked,
+}
+
+/// Shared state a layer may read (and the TUI settings, which the Settings pane edits).
+/// Effects that need the `App` are returned as an [`Action`].
+pub struct Ctx<'a> {
+    pub store: &'a Store,
+    pub settings: &'a mut TuiSettings,
+    pub daemon: Option<&'a yamp_proto::Settings>,
+}
+
+/// A layer's key handler (K4).
+pub trait KeyLayer {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action>;
+}
+
+/// Resolves a path entry to its handler and runs it; the app borrows one layer at a time.
+pub trait Layers<A> {
+    fn on_key(&mut self, id: LayerId, key: KeyEvent, phase: Phase) -> Flow<A>;
+}
+
+/// Walks `path`: capture root → parent of the target, then bubble target → root. The
+/// first handler that doesn't pass ends the walk.
+pub fn dispatch<A>(layers: &mut impl Layers<A>, path: &Path, key: KeyEvent) -> Outcome<A> {
+    let Some((_, ancestors)) = path.0.split_last() else {
+        return Outcome::Unhandled;
+    };
+    let capture = ancestors.iter().map(|id| (*id, Phase::Capture));
+    let bubble = path.0.iter().rev().map(|id| (*id, Phase::Bubble));
+    for (id, phase) in capture.chain(bubble) {
+        match layers.on_key(id, key, phase) {
+            Flow::Pass => {}
+            Flow::Handled(a) => return Outcome::Handled(a),
+            Flow::Block => return Outcome::Blocked,
+        }
+    }
+    Outcome::Unhandled
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::{KeyCode, KeyModifiers};
+
+    /// A toy tree: each layer answers keys from a fixed list; every call is logged.
+    struct Toy {
+        rules: Vec<(LayerId, Phase, char, Flow<&'static str>)>,
+        log: Vec<(LayerId, Phase)>,
+        /// `Root` closing the song modal while handling `c` in capture.
+        closed: bool,
+    }
+
+    impl Layers<&'static str> for Toy {
+        fn on_key(&mut self, id: LayerId, key: KeyEvent, phase: Phase) -> Flow<&'static str> {
+            self.log.push((id, phase));
+            let KeyCode::Char(c) = key.code else {
+                return Flow::Pass;
+            };
+            if (id, phase, c) == (LayerId::Root, Phase::Capture, 'c') {
+                self.closed = true;
+            }
+            for (rid, rphase, rc, flow) in &self.rules {
+                if (*rid, *rphase, *rc) == (id, phase, c) {
+                    return flow.clone();
+                }
+            }
+            Flow::Pass
+        }
+    }
+
+    fn k(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
+    }
+
+    const SONG: LayerId = LayerId::Modal(Modal::Song);
+    const FORM: LayerId = LayerId::Song(SongLayer::Form);
+
+    fn path() -> Path {
+        Path(vec![LayerId::Root, LayerId::Main, SONG, FORM])
+    }
+
+    fn toy(rules: Vec<(LayerId, Phase, char, Flow<&'static str>)>) -> Toy {
+        Toy {
+            rules,
+            log: Vec::new(),
+            closed: false,
+        }
+    }
+
+    #[test]
+    fn capture_then_bubble_target_once() {
+        use Phase::*;
+        let mut t = toy(vec![]);
+        assert_eq!(dispatch(&mut t, &path(), k('x')), Outcome::Unhandled);
+        assert_eq!(
+            t.log,
+            [
+                (LayerId::Root, Capture),
+                (LayerId::Main, Capture),
+                (SONG, Capture),
+                (FORM, Bubble),
+                (SONG, Bubble),
+                (LayerId::Main, Bubble),
+                (LayerId::Root, Bubble),
+            ]
+        );
+    }
+
+    #[test]
+    fn handled_and_block_stop_the_walk() {
+        use Phase::*;
+        // Capture on an ancestor wins over the target.
+        let mut t = toy(vec![
+            (LayerId::Main, Capture, 'a', Flow::Handled("nav")),
+            (FORM, Bubble, 'a', Flow::Handled("form")),
+        ]);
+        assert_eq!(dispatch(&mut t, &path(), k('a')), Outcome::Handled("nav"));
+        assert_eq!(t.log.last(), Some(&(LayerId::Main, Capture)));
+
+        // A blocking target: ancestors' bubble handlers never see the key.
+        let mut t = toy(vec![
+            (FORM, Bubble, 'q', Flow::Block),
+            (LayerId::Main, Bubble, 'q', Flow::Handled("quit")),
+        ]);
+        assert_eq!(dispatch(&mut t, &path(), k('q')), Outcome::Blocked);
+        assert_eq!(t.log.last(), Some(&(FORM, Bubble)));
+
+        // Pass goes on to the next ancestor's bubble.
+        let mut t = toy(vec![
+            (FORM, Bubble, 'n', Flow::Pass),
+            (LayerId::Main, Bubble, 'n', Flow::Handled("next")),
+        ]);
+        assert_eq!(dispatch(&mut t, &path(), k('n')), Outcome::Handled("next"));
+    }
+
+    #[test]
+    fn path_is_fixed_during_dispatch() {
+        // `Root` closes the modal in capture; the rest of the walk still visits it.
+        let mut t = toy(vec![]);
+        let p = path();
+        dispatch(&mut t, &p, k('c'));
+        assert!(t.closed);
+        assert_eq!(t.log.len(), 7);
+        assert!(t.log.contains(&(FORM, Phase::Bubble)));
+    }
+
+    #[test]
+    fn root_only_and_empty_paths() {
+        let mut t = toy(vec![(
+            LayerId::Root,
+            Phase::Bubble,
+            'x',
+            Flow::Handled("x"),
+        )]);
+        let p = Path(vec![LayerId::Root]);
+        assert_eq!(dispatch(&mut t, &p, k('x')), Outcome::Handled("x"));
+        assert_eq!(t.log, [(LayerId::Root, Phase::Bubble)]);
+        assert_eq!(p.target(), LayerId::Root);
+        assert_eq!(
+            dispatch(&mut toy(vec![]), &Path(vec![]), k('x')),
+            Outcome::<&str>::Unhandled
+        );
+        assert!(path().contains(SONG));
+        assert_eq!(path().target(), FORM);
+    }
+}
