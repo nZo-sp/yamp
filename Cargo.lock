@@ -4227,6 +4227,7 @@ dependencies = [
  "tracing-subscriber",
  "yamp-audio",
  "yamp-library",
+ "yamp-media",
  "yamp-player",
  "yamp-proto",
  "yamp-provider",

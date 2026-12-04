@@ -5,6 +5,7 @@ mod dispatch;
 #[cfg(test)]
 mod e2e_tests;
 mod http;
+mod media;
 mod settings;
 #[cfg(test)]
 mod testutil;
@@ -126,6 +127,8 @@ async fn run(
         YtDlp::start(Setup::new(config.providers.ytdlp.binary, &paths.data_dir)).await;
     let providers = ProviderManager::new(vec![ytdlp], config.downloads_dir());
     let lyrics = yamp_provider::lyrics::Lrclib::default();
+    // Media keys and OS playback metadata (spec 028); optional.
+    let media = media::start(player.clone(), library.clone());
     let daemon = Dispatcher::new(player.clone(), library, settings, providers, lyrics);
 
     // Bind before the scan so a busy port fails fast.
@@ -164,6 +167,10 @@ async fn run(
     }
     tracing::info!("shutting down");
     let _ = stop_server.send(());
+    // Clear the OS session before the final stop, so it doesn't show a stale track.
+    if let Some(media) = media {
+        media.shutdown().await;
+    }
     // Kills running yt-dlp processes and removes their partial files.
     daemon.providers().shutdown();
     // Bounded: shutdown must not hang on a busy actor. Dropping the engine stops audio anyway.

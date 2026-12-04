@@ -101,6 +101,11 @@ impl Dispatcher {
         &self.0.player
     }
 
+    #[cfg(test)]
+    pub fn library(&self) -> &LibraryHandle {
+        &self.0.library
+    }
+
     pub fn settings(&self) -> &SettingsStore {
         &self.0.settings
     }

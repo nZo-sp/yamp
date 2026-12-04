@@ -34,6 +34,8 @@ Platform dependencies are target-gated (`[target.'cfg(...)'.dependencies]`). mac
 supported.
 
 ## Invariants / gotchas
+- `Backend` methods run on the daemon's runtime and must not block.
+- The daemon side (bridge, command forwarding) is in `yampd.md`, *Media session*.
 - Backends publish whole snapshots and normalize them again; an empty snapshot clears the
   shown track.
 - `shutdown` clears/unregisters; later calls are no-ops.

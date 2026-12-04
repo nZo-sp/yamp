@@ -36,6 +36,8 @@ pub enum Error {
 
 /// One registered OS media session. Dropping it without [`Backend::shutdown`] may leave
 /// the OS session in place until the process exits.
+/// Called from the daemon's async runtime: methods must not block (hand slow OS calls to
+/// a backend thread).
 pub trait Backend: Send {
     /// Shows `snapshot` (already [`Snapshot::normalized`] by the caller or not: backends
     /// normalize again). An empty snapshot clears the shown track.

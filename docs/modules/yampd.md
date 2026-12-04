@@ -16,6 +16,8 @@ hosts the services and the dispatcher that every API call goes through.
 - `crates/yampd/src/http/`: HTTP server (see `api.md`).
 - `crates/yampd/src/dispatch.rs`: `Dispatcher` (D2) and player/library → proto conversions;
   tests in `dispatch_tests.rs`.
+- `crates/yampd/src/media.rs`: OS media session bridge (spec 028, see *Media session*);
+  tests in `media_tests.rs`.
 - `crates/yampd/src/lyrics.rs`: lyrics lookups (child module of `dispatch`, see *Lyrics*).
 
 ## Startup
@@ -25,14 +27,16 @@ hosts the services and the dispatcher that every API call goes through.
    updates the managed copy in the background) and build the `ProviderManager` with the
    downloads folder (`Config::downloads_dir()` = `library_path/providers.ytdlp.subdir`).
 3. Start the player on cpal; if no device opens, warn and use a null output (48 kHz stereo).
-4. Build the `Dispatcher`, bind `bind:port` (fails fast if busy) and spawn the HTTP server
+4. Start the media session (`media::start`; unavailable → warning, daemon goes on).
+   Build the `Dispatcher`, bind `bind:port` (fails fast if busy) and spawn the HTTP server
    (see `api.md`), then run `Dispatcher::rescan` in the background.
 5. `--dev-play`: once the scan is done, send `Play` (whole library shuffled). Player events are logged at `debug`,
    errors at `warn` (`RUST_LOG=debug` to follow playback).
 6. On SIGINT/SIGTERM, Windows console events, `daemon.shutdown`, or (with `watch_parent`,
    spec 025) EOF/error on stdin: a `parent-watch` thread reads stdin and discards data;
    the parent `yamp` holds the pipe's write end, so the OS closes it however the parent
-   ends (logged `parent process gone`). Then: stop accepting HTTP, cancel downloads (`ProviderManager::shutdown`), send `Stop` (2 s timeout), wait ≤ 1 s for open
+   ends (logged `parent process gone`). Then: stop accepting HTTP, clear/unregister the
+   media session (≤ 1 s), cancel downloads (`ProviderManager::shutdown`), send `Stop` (2 s timeout), wait ≤ 1 s for open
    connections, save a changed volume (`flush`), exit.
 
 ## Dispatcher
@@ -90,6 +94,20 @@ manager at `Config::downloads_dir()`.
   if it fired before the call).
 - Error mapping: `InvalidTag`/`InvalidEdit` → `invalid_params`, `Meta` → `internal`, `SongNotFound` → `not_found`,
   `NoMatch` → `no_match`, `EmptyLibrary` → `empty_library`, closed services → `unavailable`.
+
+## Media session (spec 028)
+`media::start(player, library)` = `start_with(.., yamp_media::connect)` (tests pass the
+fake). The backend's `CommandHandler` only queues OS commands on an unbounded channel; a
+forwarder task sends them to the player in order (`Toggle`, `Next`, `Prev`, `Stop`; errors
+logged). Player semantics apply: toggle with nothing loaded plays the library.
+One bridge task subscribes to player events **before** reading `player.state()` for the
+initial snapshot, then applies events in order: `TrackChanged` → track (title, artist,
+album from the library; duration from the event, else the song; a lookup failure keeps a
+`Song <id>` placeholder) and position 0; `StatusChanged` → state; `Position` → position;
+`QueueChanged` with no current → empty. After each, it publishes the normalized snapshot
+if it differs from the last successful one (failures: warn once until one succeeds;
+playback unaffected). A lag resyncs from `player.state()`. `MediaSession::shutdown` stops
+the task, which calls `Backend::shutdown`.
 
 ## Lyrics (spec 005)
 `lookup_lyrics(id, Mode)`: reads song, lyrics and check on the library thread; lyrics with

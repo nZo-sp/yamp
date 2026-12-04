@@ -25,7 +25,7 @@ the public API or TUI protocol.
 - [x] 1. [L] Select and validate the cross-platform backend strategy and add the
   platform-neutral adapter model with a fake backend. Verify with focused daemon
   tests and target compilation.
-- [ ] 2. [L] Connect player events and OS commands to the daemon/player lifecycle.
+- [x] 2. [L] Connect player events and OS commands to the daemon/player lifecycle.
   Verify command mapping, ordered state publication, empty transitions, and
   non-fatal backend failures.
 - [ ] 3. [L] Implement and validate the Linux MPRIS backend. Verify with fake
@@ -40,3 +40,5 @@ the public API or TUI protocol.
 - Task 1: direct backends (`mpris-server` on Linux, `windows` SMTC via `MediaPlayer` on
   Windows) instead of `souvlaki`, which needs an HWND on Windows; both validated in a
   scratch crate (Linux build, Windows `cargo check`, no `unsafe`).
+- Task 2: OS commands go through one forwarder task so they reach the player in order.
+  `Toggle` with nothing loaded plays the library (existing player semantics).
