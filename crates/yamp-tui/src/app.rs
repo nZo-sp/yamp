@@ -14,6 +14,7 @@ use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
 use crate::mouse::{self, Clicks, Hits, ListId, MouseAction};
 use crate::notice::{Level, Notice};
+use crate::route::{self, Flow, LayerId, Layers, Outcome, Overlay, Path, Phase};
 use crate::settings::TuiSettings;
 use crate::state::{Conn, CurrentLyrics, LyricsBody, Store};
 use crate::views::download::Downloads;
@@ -562,65 +563,98 @@ impl App {
         }
     }
 
+    /// The propagation path for the next key (spec 024 K1), from the state now:
+    /// `Root → Overlay` while one is shown, else `Root → Main → top modal | focused pane`.
+    pub fn path(&self) -> Path {
+        let overlay = if self.quit_prompt.shown() {
+            Some(Overlay::Quit)
+        } else if self.help {
+            Some(Overlay::Help)
+        } else if self.delete_prompt.is_some() {
+            Some(Overlay::Delete)
+        } else {
+            None
+        };
+        if let Some(o) = overlay {
+            return Path(vec![LayerId::Root, LayerId::Overlay(o)]);
+        }
+        let target = match self.modals.last() {
+            Some(m) => LayerId::Modal(*m),
+            None => LayerId::Pane(self.pane()),
+        };
+        Path(vec![LayerId::Root, LayerId::Main, target])
+    }
+
+    /// Dispatches `key` along [`App::path`], then runs the action. Returns whether to
+    /// redraw.
     fn on_key(&mut self, key: KeyEvent) -> bool {
-        let ctrl_c =
-            key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c');
-        match self.quit_prompt {
-            // A second C-c while asking/stopping quits at once, leaving the daemon.
-            QuitPrompt::Asking { .. } | QuitPrompt::Stopping if ctrl_c => {
-                self.quit = true;
-                return false;
-            }
-            QuitPrompt::Asking { owned } => return self.answer_quit(quit::answer(key, owned)),
-            QuitPrompt::Stopping => return false,
-            QuitPrompt::Hidden if ctrl_c => return self.request_quit(),
-            QuitPrompt::Hidden => {}
-        }
-        if self.help {
-            self.help = false;
-            return true;
-        }
-        if let Some(ids) = self.delete_prompt.take() {
-            match key.code {
-                KeyCode::Char('y') | KeyCode::Enter => {
-                    self.library.clear_marked();
-                    self.client
-                        .request(Method::DeleteSongs { ids }, Tag::DeleteSongs);
-                }
-                KeyCode::Char('n') | KeyCode::Esc => {}
-                _ => self.delete_prompt = Some(ids),
-            }
-            return true;
-        }
-        // `Alt+N` / `Alt+←/→` switch sections from anywhere, even over a prompt (N1).
-        if let Some(view) = self.nav_key(key) {
-            self.switch_view(view);
-            return true;
-        }
         let modal = self.modals.last().copied();
-        let action = match (modal, self.pane()) {
-            (Some(Modal::Song), _) => self.song.on_key(key),
-            (Some(Modal::Output), _) => self.output_key(key),
-            (None, Pane::Queue) => self.queue_view.on_key(key, &self.store.queue),
-            (None, Pane::Lyrics) => self.lyrics_key(key),
-            (None, Pane::Library) => self.library.on_key(key),
-            (None, Pane::Search) => self.search.on_key(key),
-            (None, Pane::Jobs) => self.downloads.on_key(key, &self.store),
-            (None, Pane::Logs) => self.logs.on_key(key),
-            (None, Pane::Settings) => {
+        let path = self.path();
+        match route::dispatch(self, &path, key) {
+            Outcome::Handled(action) => self.run_action(action, modal),
+            Outcome::Unhandled | Outcome::Blocked => false,
+        }
+    }
+
+    /// Root, capture: Ctrl-C asks to quit, or quits at once while the prompt is shown.
+    fn root_capture(&self, key: KeyEvent) -> Flow<Action> {
+        if !(key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')) {
+            return Flow::Pass;
+        }
+        Flow::Handled(if self.quit_prompt.shown() {
+            Action::QuitNow
+        } else {
+            Action::RequestQuit
+        })
+    }
+
+    /// An overlay (the target): it takes every key.
+    fn overlay_key(&self, overlay: Overlay, key: KeyEvent) -> Flow<Action> {
+        match overlay {
+            Overlay::Quit => match self.quit_prompt {
+                QuitPrompt::Asking { owned } => {
+                    Flow::Handled(Action::AnswerQuit(quit::answer(key, owned)))
+                }
+                // Under `Stopping` every other key is dropped.
+                QuitPrompt::Stopping | QuitPrompt::Hidden => Flow::Block,
+            },
+            // Any key only closes the help.
+            Overlay::Help => Flow::Handled(Action::CloseHelp),
+            Overlay::Delete => Flow::Handled(match key.code {
+                KeyCode::Char('y') | KeyCode::Enter => Action::ConfirmDelete(true),
+                KeyCode::Char('n') | KeyCode::Esc => Action::ConfirmDelete(false),
+                // Kept open.
+                _ => Action::Redraw,
+            }),
+        }
+    }
+
+    /// The top modal's or the focused pane's keys (the target). Keys it ignores go on to
+    /// the global keys, unless a prompt has the focus; an ignored `Esc` closes a modal.
+    fn view_key(&mut self, id: LayerId, key: KeyEvent) -> Flow<Action> {
+        let action = match id {
+            LayerId::Modal(Modal::Song) => self.song.on_key(key),
+            LayerId::Modal(Modal::Output) => self.output_key(key),
+            LayerId::Pane(Pane::Queue) => self.queue_view.on_key(key, &self.store.queue),
+            LayerId::Pane(Pane::Lyrics) => self.lyrics_key(key),
+            LayerId::Pane(Pane::Library) => self.library.on_key(key),
+            LayerId::Pane(Pane::Search) => self.search.on_key(key),
+            LayerId::Pane(Pane::Jobs) => self.downloads.on_key(key, &self.store),
+            LayerId::Pane(Pane::Logs) => self.logs.on_key(key),
+            LayerId::Pane(Pane::Settings) => {
                 self.settings_view.set_audio(&self.store.audio);
                 let daemon = settings_rows(&self.store.conn, self.daemon_settings.as_ref());
                 self.settings_view.on_key(key, &mut self.settings, daemon)
             }
+            _ => Action::Ignored,
         };
         match action {
-            Action::Ignored if self.has_focus() => false,
-            Action::Ignored if modal.is_some() && key.code == KeyCode::Esc => {
-                self.modals.pop();
-                true
+            Action::Ignored if self.has_focus() => Flow::Block,
+            Action::Ignored if matches!(id, LayerId::Modal(_)) && key.code == KeyCode::Esc => {
+                Flow::Handled(Action::CloseModal)
             }
-            Action::Ignored => self.global_key(key),
-            action => self.run_action(action, modal),
+            Action::Ignored => Flow::Pass,
+            action => Flow::Handled(action),
         }
     }
 
@@ -701,6 +735,58 @@ impl App {
             Action::DaemonSetting(m) => {
                 self.clear_info();
                 self.client.request(m, Tag::SettingsSet);
+                true
+            }
+            Action::QuitNow => {
+                self.quit = true;
+                false
+            }
+            Action::RequestQuit => self.request_quit(),
+            Action::AnswerQuit(answer) => self.answer_quit(answer),
+            Action::OpenHelp => {
+                self.help = true;
+                true
+            }
+            Action::CloseHelp => {
+                self.help = false;
+                true
+            }
+            Action::ConfirmDelete(yes) => {
+                if let Some(ids) = self.delete_prompt.take()
+                    && yes
+                {
+                    self.library.clear_marked();
+                    self.client
+                        .request(Method::DeleteSongs { ids }, Tag::DeleteSongs);
+                }
+                true
+            }
+            Action::SwitchView(view) => {
+                self.switch_view(view);
+                true
+            }
+            Action::CloseModal => {
+                self.modals.pop();
+                true
+            }
+            Action::OpenOutput => {
+                self.open_output();
+                true
+            }
+            Action::Press(b, method) => {
+                self.press(b, method);
+                true
+            }
+            Action::Volume(delta) => {
+                self.change_volume(delta);
+                true
+            }
+            Action::Seek(delta_ms) => {
+                self.seek_by(delta_ms);
+                true
+            }
+            Action::CycleFocus(step) => {
+                self.cycle_focus(step);
                 true
             }
         }
@@ -1046,14 +1132,14 @@ impl App {
     }
 
     /// Keys that work in every view (unless a text input has focus).
-    fn global_key(&mut self, key: KeyEvent) -> bool {
+    /// Main, bubble: the player and global keys, for keys nothing below handled.
+    fn global_key(&self, key: KeyEvent) -> Flow<Action> {
         if self.view == View::NowPlaying && key.code == KeyCode::Char('o') {
-            self.open_output();
-            return true;
+            return Flow::Handled(Action::OpenOutput);
         }
-        match key.code {
-            KeyCode::Char('q') => return self.request_quit(),
-            KeyCode::Char('?') => self.help = true,
+        let action = match key.code {
+            KeyCode::Char('q') => Action::RequestQuit,
+            KeyCode::Char('?') => Action::OpenHelp,
             KeyCode::Char(' ') => {
                 // Flash the key space switches to.
                 let playing = self
@@ -1062,23 +1148,23 @@ impl App {
                     .as_ref()
                     .is_some_and(|s| s.state == yamp_proto::PlaybackState::Playing);
                 let b = if playing { Button::Pause } else { Button::Play };
-                self.press(b, Method::Toggle {});
+                Action::Press(b, Method::Toggle {})
             }
-            KeyCode::Char('n') => self.press(Button::Next, Method::Next {}),
-            KeyCode::Char('p') => self.press(Button::Prev, Method::Prev {}),
-            KeyCode::Char('s') => self.press(Button::Stop, Method::Stop {}),
-            KeyCode::Char('L') => self.press(Button::Loop, Method::Loop { enabled: None }),
-            KeyCode::Char('+' | '=') => self.change_volume(VOLUME_STEP as i16),
-            KeyCode::Char('-') => self.change_volume(-(VOLUME_STEP as i16)),
-            KeyCode::Right => self.seek_by(SEEK_STEP_MS as i64),
-            KeyCode::Left => self.seek_by(-(SEEK_STEP_MS as i64)),
+            KeyCode::Char('n') => Action::Press(Button::Next, Method::Next {}),
+            KeyCode::Char('p') => Action::Press(Button::Prev, Method::Prev {}),
+            KeyCode::Char('s') => Action::Press(Button::Stop, Method::Stop {}),
+            KeyCode::Char('L') => Action::Press(Button::Loop, Method::Loop { enabled: None }),
+            KeyCode::Char('+' | '=') => Action::Volume(VOLUME_STEP as i16),
+            KeyCode::Char('-') => Action::Volume(-(VOLUME_STEP as i16)),
+            KeyCode::Right => Action::Seek(SEEK_STEP_MS as i64),
+            KeyCode::Left => Action::Seek(-(SEEK_STEP_MS as i64)),
             // Popups hold the focus while open (F1).
-            KeyCode::Tab | KeyCode::BackTab if !self.modals.is_empty() => return false,
-            KeyCode::Tab => self.cycle_focus(1),
-            KeyCode::BackTab => self.cycle_focus(-1),
-            _ => return false,
-        }
-        true
+            KeyCode::Tab | KeyCode::BackTab if !self.modals.is_empty() => return Flow::Pass,
+            KeyCode::Tab => Action::CycleFocus(1),
+            KeyCode::BackTab => Action::CycleFocus(-1),
+            _ => return Flow::Pass,
+        };
+        Flow::Handled(action)
     }
 
     fn output_choices(&self) -> Vec<Option<String>> {
@@ -1606,6 +1692,23 @@ fn fetch_message(r: &yamp_proto::LyricsFetch) -> &'static str {
         FetchResult::NotFound => "no lyrics found",
         FetchResult::Instrumental => "instrumental",
         FetchResult::Kept => "kept your lyrics",
+    }
+}
+
+/// The app resolves each path entry to its handler (spec 024 K4).
+impl Layers<Action> for App {
+    fn handle(&mut self, id: LayerId, key: KeyEvent, phase: Phase) -> Flow<Action> {
+        match (id, phase) {
+            (LayerId::Root, Phase::Capture) => self.root_capture(key),
+            (LayerId::Overlay(o), Phase::Bubble) => self.overlay_key(o, key),
+            // `Alt+N` / `Alt+←/→` switch sections from anywhere, even over a prompt (N1).
+            (LayerId::Main, Phase::Capture) => self
+                .nav_key(key)
+                .map_or(Flow::Pass, |v| Flow::Handled(Action::SwitchView(v))),
+            (LayerId::Main, Phase::Bubble) => self.global_key(key),
+            (LayerId::Modal(_) | LayerId::Pane(_), Phase::Bubble) => self.view_key(id, key),
+            _ => Flow::Pass,
+        }
     }
 }
 

@@ -26,7 +26,7 @@ match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
       chars, Esc, Tab, ←/→, Alt-1, Ctrl-C, `q`, `?`) asserting today's outcomes.
 - [x] 2. [M] `route.rs`: types and the capture/bubble walk, unit-tested on a toy tree
       (Pass/Handled/Block, path fixed during dispatch, target runs once).
-- [ ] 3. [M] `App::path()` + Root, Main and overlay layers (quit, help, delete); `on_key`
+- [x] 3. [M] `App::path()` + Root, Main and overlay layers (quit, help, delete); `on_key`
       dispatches through the walk, panes/modals still called via one adapter layer.
       Matrix + existing tests pass.
 - [ ] 4. [L] Panes and modals as `KeyLayer` impls with their sub-layers (Filter,

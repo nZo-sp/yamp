@@ -28,7 +28,8 @@ use crate::app::{App, Modal, Pane, View};
 use crate::mouse::Hit;
 use crate::notice::Level;
 use crate::state::Conn;
-use crate::views::quit::QuitPrompt;
+use crate::views::now_playing::Button;
+use crate::views::quit::{Answer, QuitPrompt};
 
 /// What the app must do after a view handled a key.
 #[derive(Debug, PartialEq)]
@@ -60,6 +61,30 @@ pub enum Action {
     SettingsChanged,
     /// Send this `settings.set` patch to the daemon; the reply replaces the shown values.
     DaemonSetting(Method),
+    // The app's own layers (spec 024: Root, overlays, Main).
+    /// Quit at once, leaving the daemon (Ctrl-C while the quit prompt is shown).
+    QuitNow,
+    /// `q` / Ctrl-C: ask whether to stop the daemon (or stop / quit at once).
+    RequestQuit,
+    /// The quit prompt's answer.
+    AnswerQuit(Answer),
+    OpenHelp,
+    CloseHelp,
+    /// The delete confirm's answer: `true` deletes.
+    ConfirmDelete(bool),
+    /// Open a section (closes the modals).
+    SwitchView(View),
+    /// Close the top modal.
+    CloseModal,
+    OpenOutput,
+    /// Flash a transport key and send its command.
+    Press(Button, Method),
+    /// Change the volume by this much.
+    Volume(i16),
+    /// Seek by this many ms.
+    Seek(i64),
+    /// Focus the next (`1`) / previous (`-1`) pane.
+    CycleFocus(isize),
 }
 
 pub fn draw(f: &mut Frame, app: &App) {

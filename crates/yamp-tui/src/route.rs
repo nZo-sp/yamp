@@ -6,7 +6,7 @@
 //! fixed for the whole dispatch, so a handler that closes a layer doesn't change who
 //! sees the rest of this key.
 
-// Until `App::on_key` dispatches through here (plan 024 part 1, tasks 3–4).
+// `KeyLayer` / `Ctx` get their first impls in plan 024 part 1, task 4.
 #![allow(dead_code)]
 
 use crossterm::event::KeyEvent;
@@ -108,7 +108,7 @@ pub trait KeyLayer {
 
 /// Resolves a path entry to its handler and runs it; the app borrows one layer at a time.
 pub trait Layers<A> {
-    fn on_key(&mut self, id: LayerId, key: KeyEvent, phase: Phase) -> Flow<A>;
+    fn handle(&mut self, id: LayerId, key: KeyEvent, phase: Phase) -> Flow<A>;
 }
 
 /// Walks `path`: capture root → parent of the target, then bubble target → root. The
@@ -120,7 +120,7 @@ pub fn dispatch<A>(layers: &mut impl Layers<A>, path: &Path, key: KeyEvent) -> O
     let capture = ancestors.iter().map(|id| (*id, Phase::Capture));
     let bubble = path.0.iter().rev().map(|id| (*id, Phase::Bubble));
     for (id, phase) in capture.chain(bubble) {
-        match layers.on_key(id, key, phase) {
+        match layers.handle(id, key, phase) {
             Flow::Pass => {}
             Flow::Handled(a) => return Outcome::Handled(a),
             Flow::Block => return Outcome::Blocked,
@@ -143,7 +143,7 @@ mod tests {
     }
 
     impl Layers<&'static str> for Toy {
-        fn on_key(&mut self, id: LayerId, key: KeyEvent, phase: Phase) -> Flow<&'static str> {
+        fn handle(&mut self, id: LayerId, key: KeyEvent, phase: Phase) -> Flow<&'static str> {
             self.log.push((id, phase));
             let KeyCode::Char(c) = key.code else {
                 return Flow::Pass;

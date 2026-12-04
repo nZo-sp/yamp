@@ -336,3 +336,14 @@ async fn help_overlay() {
     }
     golden("help", &out);
 }
+
+#[tokio::test]
+async fn path_per_target() {
+    let mut out = String::new();
+    for (name, setup) in TARGETS {
+        let (mut app, _rx) = base();
+        setup(&mut app);
+        out.push_str(&format!("{name:20} {:?}\n", app.path().0));
+    }
+    golden("paths", &out);
+}

@@ -304,7 +304,18 @@ bold cyan border and title when focused, dim otherwise. `Pane::section()` names 
 `KEYMAP` section for the hints (`Lyrics` → `Now playing`).
 
 ## Keymap
-The top modal's keys (else the focused pane's) are tried first; keys it ignores fall through to
+Keys are dispatched along `App::path()` (`route::dispatch`, spec 024): `Root → Overlay`
+(quit prompt, help, delete confirm; at most one) while one is shown, else `Root → Main →
+top modal | focused pane`. `App` implements `route::Layers`: `Root` capture = Ctrl-C
+(`root_capture`), overlays take every key (`overlay_key`), `Main` capture = `Alt`-nav
+(`nav_key`), `Main` bubble = the global keys (`global_key`), and the modal/pane target goes
+through the `view_key` adapter (the view's `on_key`; an ignored key is blocked while
+`has_focus()`, an ignored `Esc` closes a modal, else passes). Handlers return
+`Flow<Action>`; `run_action` carries out the `Action` after the walk (App-level variants:
+`QuitNow`, `RequestQuit`, `AnswerQuit`, `OpenHelp`/`CloseHelp`, `ConfirmDelete`,
+`SwitchView`, `CloseModal`, `OpenOutput`, `Press`, `Volume`, `Seek`, `CycleFocus`).
+
+So the top modal's keys (else the focused pane's) are tried first; keys it ignores fall through to
 the global map, unless a prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
 `←`/`→`/`Home`/`End` move the text cursor, `Ctrl-U`/`Ctrl-W` delete).
 
@@ -317,7 +328,7 @@ Routing safety net (spec 024): `app_routing_tests.rs` (a child of `app`) records
 behavior in goldens under `crates/yamp-tui/testdata/`: `routing_matrix.txt` (each target
 layer × representative keys → redraw, state changes, requests sent via
 `Client::capture`), `key_bar.txt` (the bar in every context, at 200 and 60 columns, `^` =
-highlighted key cell) and `help.txt`. `UPDATE_GOLDEN=1 cargo test -p yamp-tui routing_tests`
+highlighted key cell), `help.txt` and `paths.txt` (`App::path()` per target). `UPDATE_GOLDEN=1 cargo test -p yamp-tui routing_tests`
 rewrites them; review the diff.
 
 ## Quit prompt
