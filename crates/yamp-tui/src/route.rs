@@ -51,8 +51,6 @@ pub enum LayerId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Path(pub Vec<LayerId>);
 
-// `target`/`contains` get their app callers in plan 024 part 1, task 5.
-#[allow(dead_code)]
 impl Path {
     /// The deepest layer (`Root` for an empty path).
     pub fn target(&self) -> LayerId {
@@ -103,6 +101,24 @@ pub struct Ctx<'a> {
 /// A layer's key handler (K4).
 pub trait KeyLayer {
     fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action>;
+
+    /// The open sub-layer below this one, if any; `App::path` puts it last (the target).
+    fn child(&self) -> Option<LayerId> {
+        None
+    }
+}
+
+/// Whether `id` blocks every key it doesn't handle (spec 024): overlays, the Output popup,
+/// the song sub-layers and the settings edit. Below the overlays, such a target also
+/// gates the mouse list ops.
+pub fn blocks(id: LayerId) -> bool {
+    matches!(
+        id,
+        LayerId::Overlay(_)
+            | LayerId::Modal(Modal::Output)
+            | LayerId::Song(_)
+            | LayerId::SettingsEdit
+    )
 }
 
 /// Resolves a path entry to its handler and runs it; the app borrows one layer at a time.

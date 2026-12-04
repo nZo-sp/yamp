@@ -14,7 +14,7 @@ use super::meta_form::{FormKey, MetaForm};
 use super::{Action, fmt_ago, fmt_ms, now_secs};
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
-use crate::route::{Ctx, Flow, KeyLayer, Phase, SongLayer};
+use crate::route::{Ctx, Flow, KeyLayer, LayerId, Phase, SongLayer};
 
 /// Edited lyrics waiting for the plain/lrc choice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,10 +62,6 @@ impl SongView {
             .selected_tag
             .min(detail.song.tags.len().saturating_sub(1));
         self.detail = Some(detail);
-    }
-
-    pub fn has_focus(&self) -> bool {
-        self.layer().is_some()
     }
 
     /// The open sub-layer that takes the keys, in [`Self::on_key`]'s order.
@@ -428,6 +424,10 @@ impl KeyLayer for SongView {
             a => a.or_pass(),
         }
     }
+
+    fn child(&self) -> Option<LayerId> {
+        self.layer().map(LayerId::Song)
+    }
 }
 
 /// The song modal's open sub-layer (spec 024 `Song(_)`: form, tag prompt, lyrics format,
@@ -501,9 +501,9 @@ mod tests {
 
         // Anything but `y` cancels, and the key is swallowed.
         assert_eq!(v.on_key(key(KeyCode::Char('X'))), Action::Redraw);
-        assert!(v.has_focus());
+        assert!(v.layer().is_some());
         assert_eq!(v.on_key(key(KeyCode::Enter)), Action::Redraw);
-        assert!(!v.has_focus());
+        assert!(!v.layer().is_some());
         v.on_key(key(KeyCode::Char('X')));
         assert_eq!(v.on_key(key(KeyCode::Char('Y'))), Action::Redraw);
         v.on_key(key(KeyCode::Char('X')));
@@ -582,7 +582,7 @@ mod tests {
         ));
         // Changed: ask for the format, guessing lrc.
         assert_eq!(v.edited(7, "[00:01.00] hi\n".into()), None);
-        assert!(v.has_focus());
+        assert!(v.layer().is_some());
         assert_eq!(v.on_key(key(KeyCode::Char('x'))), Action::Redraw);
         assert_eq!(
             v.on_key(key(KeyCode::Enter)),

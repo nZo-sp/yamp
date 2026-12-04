@@ -17,7 +17,7 @@ use super::Action;
 use super::input::{Prompt, PromptKey};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
-use crate::route::{Ctx, Flow, KeyLayer, Phase};
+use crate::route::{Ctx, Flow, KeyLayer, LayerId, Phase};
 use crate::settings::{FPS_CHOICES, TuiSettings};
 
 /// What the daemon rows show (D4).
@@ -311,11 +311,6 @@ impl Settings {
         Action::Redraw
     }
 
-    /// A path edit or the library confirm is open: it takes every key.
-    pub fn has_focus(&self) -> bool {
-        self.edit.is_some()
-    }
-
     fn edit_key(&mut self, key: KeyEvent, tui: &mut TuiSettings, daemon: Daemon) -> Action {
         let item = ITEMS[self.cursor];
         let patch = |path: String| {
@@ -555,10 +550,14 @@ impl Settings {
 /// keys.
 impl KeyLayer for Settings {
     fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action> {
-        if phase == Phase::Capture || self.edit.is_some() {
+        if phase == Phase::Capture || self.child().is_some() {
             return Flow::Pass;
         }
         self.ctx_key(key, ctx).or_pass()
+    }
+
+    fn child(&self) -> Option<LayerId> {
+        self.edit.is_some().then_some(LayerId::SettingsEdit)
     }
 }
 
@@ -739,10 +738,10 @@ mod tests {
         let d = Daemon::Loaded(&set);
         // ←/→ do nothing on a path row.
         assert_eq!(v.on_key(key(KeyCode::Left), &mut s, d), Action::Redraw);
-        assert!(!v.has_focus());
+        assert!(!v.child().is_some());
 
         assert_eq!(v.on_key(key(KeyCode::Enter), &mut s, d), Action::Redraw);
-        assert!(v.has_focus());
+        assert!(v.child().is_some());
         // Global keys are text now, ←/→ move the text cursor.
         assert!(!v.select(3), "no mouse row change while editing");
         type_str(&mut v, &mut s, d, "/new");
@@ -752,23 +751,23 @@ mod tests {
             v.on_key(key(KeyCode::Enter), &mut s, d),
             path_patch(None, Some("downloads/nesw"))
         );
-        assert!(!v.has_focus());
+        assert!(!v.child().is_some());
 
         // Unchanged → nothing; Esc cancels.
         v.on_key(key(KeyCode::Enter), &mut s, d);
         assert_eq!(v.on_key(key(KeyCode::Enter), &mut s, d), Action::Redraw);
-        assert!(!v.has_focus());
+        assert!(!v.child().is_some());
         v.on_key(key(KeyCode::Enter), &mut s, d);
         type_str(&mut v, &mut s, d, "x");
         assert_eq!(v.on_key(key(KeyCode::Esc), &mut s, d), Action::Redraw);
-        assert!(!v.has_focus());
+        assert!(!v.child().is_some());
 
         // No values: no edit.
         assert_eq!(
             v.on_key(key(KeyCode::Enter), &mut s, Daemon::Waiting),
             Action::Redraw
         );
-        assert!(!v.has_focus());
+        assert!(!v.child().is_some());
     }
 
     #[test]
@@ -785,9 +784,9 @@ mod tests {
         );
         type_str(&mut v, &mut s, d, "/other");
         assert_eq!(v.on_key(key(KeyCode::Enter), &mut s, d), Action::Redraw);
-        assert!(v.has_focus(), "asking");
+        assert!(v.child().is_some(), "asking");
         assert_eq!(v.on_key(key(KeyCode::Char('n')), &mut s, d), Action::Redraw);
-        assert!(!v.has_focus());
+        assert!(!v.child().is_some());
 
         v.on_key(key(KeyCode::Enter), &mut s, d);
         v.on_key(
@@ -814,7 +813,7 @@ mod tests {
             v.on_key(key(KeyCode::Char('y')), &mut s, d),
             path_patch(Some("/other"), None)
         );
-        assert!(!v.has_focus());
+        assert!(!v.child().is_some());
     }
 
     #[test]

@@ -32,7 +32,7 @@ match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
 - [x] 4. [L] Panes and modals as `KeyLayer` impls with their sub-layers (Filter,
       SettingsEdit, Song form/prompt/lyrics-format/reset-confirm); Esc-close moves into
       Modal; blocking replaces `has_focus`. Remove the adapter.
-- [ ] 5. [M] `hint_context`, mouse ignore/popup layer and `on_list` gating read the path;
+- [x] 5. [M] `hint_context`, mouse ignore/popup layer and `on_list` gating read the path;
       remove `has_focus`, `filter_row_focused` and the leftover `match (modal, pane)`s.
 - [ ] 6. [S] Update `docs/modules/tui.md` (routing section).
 
@@ -45,3 +45,7 @@ match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
   sub-state itself (`ListPane` for filter rows); the views' own `on_key` stay whole (their
   unit tests use them), and a pane layer passes while its sub-layer is open. Output
   cursor and lyrics scroll moved into `OutputPicker` / `LyricsPane` so they can be layers.
+- Task 5: kept today's quirks the path now states explicitly: the mouse is ignored under
+  the quit prompt and help but not the delete confirm, and `on_list` is gated while the
+  Output popup is the target (so device-row clicks do nothing). The hits popup layer is
+  still `modals.len()` (a count, not on the path).

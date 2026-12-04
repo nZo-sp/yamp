@@ -14,7 +14,9 @@ use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
 use crate::mouse::{self, Clicks, Hits, ListId, MouseAction};
 use crate::notice::{Level, Notice};
-use crate::route::{self, Ctx, Flow, KeyLayer, LayerId, Layers, Outcome, Overlay, Path, Phase};
+use crate::route::{
+    self, Ctx, Flow, KeyLayer, LayerId, Layers, Outcome, Overlay, Path, Phase, SongLayer,
+};
 use crate::settings::TuiSettings;
 use crate::state::{Conn, CurrentLyrics, LyricsBody, Store};
 use crate::views::download::{Downloads, RemoteSearch, SearchField};
@@ -439,9 +441,14 @@ impl App {
     /// Mouse over the areas of the last frame: only the topmost popup's areas react
     /// (spec 009, M4); ignored under the help and the quit prompt.
     fn on_mouse(&mut self, ev: crossterm::event::MouseEvent) -> bool {
-        if self.help || self.quit_prompt.shown() {
+        // The quit prompt and the help ignore the mouse; the delete confirm doesn't.
+        if matches!(
+            self.path().target(),
+            LayerId::Overlay(Overlay::Quit | Overlay::Help)
+        ) {
             return false;
         }
+        // Popup `n` of the hits = the n-th open modal.
         let layer = self.modals.len();
         // A click inside a pane focuses it (F1), then acts on what is under it.
         let mut focused = false;
@@ -486,9 +493,10 @@ impl App {
 
     /// A mouse operation on a list (spec 009): select = move the cursor; activate =
     /// select, then `Enter`; scroll = `↑`/`↓` repeated, so it does what the keys do there.
-    /// Ignored while a prompt takes the keys. Returns whether to redraw.
+    /// Ignored while a blocking layer below the overlays (a prompt, the Output popup) takes
+    /// the keys. Returns whether to redraw.
     fn on_list(&mut self, list: ListId, op: ListOp) -> bool {
-        if self.has_focus() {
+        if route::blocks(self.main_path().target()) {
             return false;
         }
         match op {
@@ -575,39 +583,46 @@ impl App {
         } else {
             None
         };
-        if let Some(o) = overlay {
-            return Path(vec![LayerId::Root, LayerId::Overlay(o)]);
+        match overlay {
+            Some(o) => Path(vec![LayerId::Root, LayerId::Overlay(o)]),
+            None => self.main_path(),
         }
-        let mut path = vec![LayerId::Root, LayerId::Main];
-        match self.modals.last() {
-            Some(m) => {
-                path.push(LayerId::Modal(*m));
-                if *m == Modal::Song
-                    && let Some(l) = self.song.layer()
-                {
-                    path.push(LayerId::Song(l));
-                }
-            }
-            None => {
-                let p = self.pane();
-                path.push(LayerId::Pane(p));
-                if self.filter_row_focused() {
-                    path.push(LayerId::Filter(p));
-                } else if p == Pane::Settings && self.settings_view.has_focus() {
-                    path.push(LayerId::SettingsEdit);
-                }
-            }
-        }
+    }
+
+    /// The path below the overlays: `Root → Main → top modal | focused pane`, then its
+    /// open sub-layer ([`KeyLayer::child`]).
+    fn main_path(&self) -> Path {
+        let top = match self.modals.last() {
+            Some(m) => LayerId::Modal(*m),
+            None => LayerId::Pane(self.pane()),
+        };
+        let mut path = vec![LayerId::Root, LayerId::Main, top];
+        path.extend(self.view(top).and_then(KeyLayer::child));
         Path(path)
+    }
+
+    /// A modal's or pane's layer, for reading (sub-layers have no children).
+    fn view(&self, id: LayerId) -> Option<&dyn KeyLayer> {
+        Some(match id {
+            LayerId::Modal(Modal::Song) => &self.song,
+            LayerId::Modal(Modal::Output) => &self.output,
+            LayerId::Pane(Pane::Queue) => &self.queue_view,
+            LayerId::Pane(Pane::Lyrics) => &self.lyrics_pane,
+            LayerId::Pane(Pane::Library) => &self.library,
+            LayerId::Pane(Pane::Search) => &self.search,
+            LayerId::Pane(Pane::Jobs) => &self.downloads,
+            LayerId::Pane(Pane::Logs) => &self.logs,
+            LayerId::Pane(Pane::Settings) => &self.settings_view,
+            _ => return None,
+        })
     }
 
     /// Dispatches `key` along [`App::path`], then runs the action. Returns whether to
     /// redraw.
     fn on_key(&mut self, key: KeyEvent) -> bool {
-        let modal = self.modals.last().copied();
         let path = self.path();
         match route::dispatch(self, &path, key) {
-            Outcome::Handled(action) => self.run_action(action, modal),
+            Outcome::Handled(action) => self.run_action(action, &path),
             Outcome::Unhandled | Outcome::Blocked => false,
         }
     }
@@ -645,22 +660,20 @@ impl App {
         }
     }
 
-    /// Carries out what a pane or modal asked for (not [`Action::Ignored`]); `modal` is the
-    /// topmost one when it was asked.
-    fn run_action(&mut self, action: Action, modal: Option<Modal>) -> bool {
+    /// Carries out what a layer asked for (not [`Action::Ignored`]); `path` is the one the
+    /// key was dispatched along.
+    fn run_action(&mut self, action: Action, path: &Path) -> bool {
         match action {
             Action::Ignored => false,
             Action::Redraw => true,
             Action::Fetch => {
-                match (modal, self.pane()) {
-                    (Some(Modal::Song), _) => self.fetch_song(),
-                    (None, Pane::Search) => self.find(),
-                    (None, Pane::Library) => self.fetch_library(),
-                    (
-                        None,
-                        Pane::Queue | Pane::Lyrics | Pane::Jobs | Pane::Logs | Pane::Settings,
-                    ) => {}
-                    (Some(Modal::Output), _) => {}
+                // The view that asked (only these fetch).
+                if path.contains(LayerId::Modal(Modal::Song)) {
+                    self.fetch_song();
+                } else if path.contains(LayerId::Pane(Pane::Search)) {
+                    self.find();
+                } else if path.contains(LayerId::Pane(Pane::Library)) {
+                    self.fetch_library();
                 }
                 true
             }
@@ -890,46 +903,18 @@ impl App {
         self.stop_deadline = Some(tokio::time::Instant::now() + SHUTDOWN_WAIT);
     }
 
-    /// The `KEYMAP` section whose keys the key bar shows.
+    /// The `KEYMAP` section whose keys the key bar shows: the target layer's below the
+    /// overlays.
     pub fn hint_context(&self) -> &'static str {
-        if self.modals.last() == Some(&Modal::Song) && self.song.form.is_some() {
-            "Song form"
-        } else if self.has_focus() {
-            "Prompts"
-        } else if self.modals.is_empty() && self.pane() == Pane::Search && self.filter_row_focused()
-        {
-            "Search field"
-        } else if self.modals.is_empty() && self.filter_row_focused() {
-            "Filter"
-        } else {
-            match self.modals.last() {
-                Some(Modal::Song) => "Song",
-                Some(Modal::Output) => "Output",
-                None => self.pane().section(),
-            }
-        }
-    }
-
-    /// The focused pane's cursor is on its filter row (L2).
-    fn filter_row_focused(&self) -> bool {
-        match self.pane() {
-            Pane::Logs => self.logs.pane.on_filter(),
-            Pane::Queue => self.queue_view.pane.on_filter(),
-            Pane::Library => self.library.pane.on_filter(),
-            Pane::Jobs => self.downloads.pane.on_filter(),
-            Pane::Search => self.search.pane.on_filter(),
-            Pane::Lyrics | Pane::Settings => false,
-        }
-    }
-
-    /// A text prompt (of the top modal, else the view) is open: keys must not fall
-    /// through to the global keymap.
-    fn has_focus(&self) -> bool {
-        match (self.modals.last(), self.pane()) {
-            (Some(Modal::Song), _) => self.song.has_focus(),
-            (Some(Modal::Output), _) => true,
-            (None, Pane::Settings) => self.settings_view.has_focus(),
-            (None, _) => false,
+        match self.main_path().target() {
+            LayerId::Song(SongLayer::Form) => "Song form",
+            // The Output popup blocks like a prompt, so it shows the prompt keys.
+            LayerId::Song(_) | LayerId::SettingsEdit | LayerId::Modal(Modal::Output) => "Prompts",
+            LayerId::Filter(Pane::Search) => "Search field",
+            LayerId::Filter(_) => "Filter",
+            LayerId::Modal(Modal::Song) => "Song",
+            LayerId::Pane(p) => p.section(),
+            LayerId::Root | LayerId::Main | LayerId::Overlay(_) => self.pane().section(),
         }
     }
 
@@ -3224,7 +3209,7 @@ mod tests {
             lyrics_auto_fetch: Some(false),
             output_device: None,
         };
-        assert!(app.run_action(Action::DaemonSetting(patch), None));
+        assert!(app.run_action(Action::DaemonSetting(patch), &app.path()));
         assert!(reply_tags(&mut rx).await.contains(&"SettingsSet".into()));
 
         app.on_reply(

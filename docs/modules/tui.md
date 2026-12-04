@@ -150,8 +150,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   over the value cell (scrolled to the text cursor); a trimmed, changed value is sent,
   except `Library folder`, which goes to `Edit::Confirm` (`rescan library at <path>?
   [y/N]`, only `y` sends). `Editor` is a text setting; `Address` and `Output` are read-only. Output choices use the
-  current device list and send `settings.set`; while `edit` is open `has_focus()` is
-  true (every key goes to it, no row clicks). Rows are `Hit::List(ListId::Settings)` with
+  current device list and send `settings.set`; while `edit` is open the path ends in
+  `SettingsEdit` (every key goes to it, no row clicks). Rows are `Hit::List(ListId::Settings)` with
   row = `ITEMS` index, so a double-click = `Enter`; no filter row);
   `logs.rs`: `Logs` (ring buffer of the last 500 entries, UTC `HH:MM:SS`, on a tail `ListPane`);
   `input.rs`: `Prompt`, the one-line text input with a text cursor (`cursor()`, in
@@ -190,13 +190,14 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `SpectrumBars.unsupported` (no more subscribes); `reset()` on every connect.
 - Mouse: `TermEvent::Mouse` → `App::on_mouse` → `mouse::action` over the last frame's
   `Hits` of the top layer (`modals.len()`), so only the top popup reacts and the player
-  box and nav pane don't react under a popup; ignored while the help or the quit prompt is
-  shown. Lists record `Hit::List` over their visible rows with `first` = the `TableState`
+  box and nav pane don't react under a popup; ignored while the path's target is the help
+  or the quit prompt (not the delete confirm). Lists record `Hit::List` over their visible rows with `first` = the `TableState`
   offset after rendering. A list click → `App::on_list` with `ListOp::Select`, a second
   one on the same row in time → `Activate` (select, then a synthetic `Enter`; on song
   tags select only), wheel → `Scroll(±3)` (list panes: `ListPane::scroll`; the song
-  popup's lyrics scroll; other lists get synthetic `↑`/`↓` keys). `on_list` does nothing while a
-  prompt has focus. A transport key
+  popup's lyrics scroll; other lists get synthetic `↑`/`↓` keys). `on_list` does nothing while the
+  target below the overlays (`App::main_path`) is a blocking layer (`route::blocks`: a
+  song sub-layer, `SettingsEdit`, the Output popup). A transport key
   click = the same `press` (flash + command) as its key; ▶ only when not playing
   (`player.toggle`), ⏸ only when playing (`player.pause`). Volume/seek go through the
   same optimistic `change_volume` / `seek_to` as the keys.
@@ -262,8 +263,8 @@ the row (also with no items, so the owner's keys stay reachable); other keys (`T
 `↑`/`↓`, `g`/`G`/`Home`/`End`, `PgUp`/`PgDn` (the height of the last draw); `↑` on the
 first item or `/` go to the filter row. Editing the query puts the cursor on the best
 match. The filter row shows ` / filter` (dim) or the query, and `shown/total` while
-filtered; the cursor row is reversed. `App::filter_row_focused` makes the key bar show the
-`Filter` section. `draw_with` adds an `info` text (dim, right of the filter row) and a
+filtered; the cursor row is reversed. While on it the pane's `KeyLayer::child` is `Filter(p)`, so the
+path ends there and the key bar shows the `Filter` section. `draw_with` adds an `info` text (dim, right of the filter row) and a
 `header` row above the items. Users: Logs, Queue, Library, Download jobs. No list uses `j`/`k` (F3).
 
 ## Logs
@@ -307,9 +308,10 @@ bold cyan border and title when focused, dim otherwise. `Pane::section()` names 
 ## Keymap
 Keys are dispatched along `App::path()` (`route::dispatch`, spec 024): `Root → Overlay`
 (quit prompt, help, delete confirm; at most one) while one is shown, else `Root → Main →
-top modal | focused pane → [sub-layer]`. Sub-layers: `Song(Form|Prompt|LyricsFormat|
-ResetConfirm)` (`SongView::layer()`, in that precedence), `Filter(p)` (cursor on the
-pane's filter row / the search field) and `SettingsEdit`. `App` implements
+top modal | focused pane → [sub-layer]` (`App::main_path`; the sub-layer is the
+modal's/pane's `KeyLayer::child`). Sub-layers: `Song(ResetConfirm|LyricsFormat|Form|
+Prompt)` (`SongView::layer()`, in that precedence), `Filter(p)` (cursor on the pane's
+filter row / the search field) and `SettingsEdit`. `App` implements
 `route::Layers`: `Root` capture = Ctrl-C (`root_capture`), overlays take every key
 (`overlay_key`), `Main` capture = `Alt`-nav (`nav_key`), `Main` bubble = the global keys
 (`global_key`); every other id goes to `view_layer`, which resolves it to a `KeyLayer` on
@@ -317,8 +319,9 @@ its view with a `Ctx` (store, TUI settings, daemon settings): `SongView` (`Modal
 an `Esc` it ignores → `CloseModal`), `SongSub`, `OutputPicker` (`Modal(Output)`),
 `LyricsPane`, `QueuePane`, `Library`, `RemoteSearch`, `Downloads`, `Logs`, `Settings`,
 `ListPane` (`Filter` of Queue/Library/Jobs/Logs), `SearchField` (`Filter(Search)`),
-`SettingsEdit`. A pane layer passes while its sub-layer is open (the sub-layer is the
-target and already ran). Blocking (`Action::or_block`: an ignored key stops): overlays,
+`SettingsEdit`. A pane layer passes while its child is open (the child is the target and
+already ran). `run_action` gets the dispatch path: `Fetch` goes to the song modal, Search
+or Library, whichever is on it. Blocking (`Action::or_block`: an ignored key stops): overlays,
 `OutputPicker`, `SongSub`, `SettingsEdit`; the rest use `Action::or_pass`. Handlers return
 `Flow<Action>`; `run_action` carries out the `Action` after the walk (App-level variants:
 `QuitNow`, `RequestQuit`, `AnswerQuit`, `OpenHelp`/`CloseHelp`, `ConfirmDelete`,
@@ -413,8 +416,10 @@ active one bold reversed; each button (with its padding) is a `Hit::Nav(View)`.
 
 ## Key bar
 The bottom row (K1, `draw_key_bar`): `help::bar_entries(App::hint_context())` (the
-`KEYMAP` entries with a hint label, then `? help`; the song form → `Song form`, a focused
-prompt → `Prompts`, else the top modal's section, else `Pane::section()`), as many whole
+`KEYMAP` entries with a hint label, then `? help`; the section comes from the target of
+`App::main_path` (below the overlays): `Song(Form)` → `Song form`, other song sub-layers,
+`SettingsEdit` and `Modal(Output)` → `Prompts`, `Filter(Search)` → `Search field`, other
+`Filter` → `Filter`, `Modal(Song)` → `Song`, `Pane(p)` → `Pane::section()`), as many whole
 entries as `help::fit` lets in. Key tokens are black on cyan, labels plain. Every token
 `help::parse_key` understands (`⏎`, `Esc`, `Del`, `Ins`, `A-↑`, `A-↓`, `Tab`, `S-Tab`, `PgUp`, `PgDn`, `↑`, `↓`,
 `space`, one printable char, `C-x`) is a `Hit::Key(KeyEvent)`; the label presses the

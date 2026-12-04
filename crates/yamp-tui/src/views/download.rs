@@ -17,7 +17,7 @@ use super::list_pane::{ListKey, ListPane, highlighted};
 use super::{Action, fit, fmt_ms};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
-use crate::route::{Ctx, Flow, KeyLayer, Phase};
+use crate::route::{Ctx, Flow, KeyLayer, LayerId, Phase};
 use crate::state::Store;
 
 #[derive(Debug, Default)]
@@ -589,10 +589,13 @@ fn progress_text(job: &DownloadJob) -> String {
 /// the keys.
 impl KeyLayer for Downloads {
     fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action> {
-        if phase == Phase::Capture || self.pane.on_filter() {
+        if phase == Phase::Capture || self.child().is_some() {
             return Flow::Pass;
         }
         Downloads::on_key(self, key, ctx.store).or_pass()
+    }
+    fn child(&self) -> Option<LayerId> {
+        self.pane.on_filter().then_some(LayerId::Filter(Pane::Jobs))
     }
 }
 
@@ -600,10 +603,15 @@ impl KeyLayer for Downloads {
 /// keys.
 impl KeyLayer for RemoteSearch {
     fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
-        if phase == Phase::Capture || self.pane.on_filter() {
+        if phase == Phase::Capture || self.child().is_some() {
             return Flow::Pass;
         }
         RemoteSearch::on_key(self, key).or_pass()
+    }
+    fn child(&self) -> Option<LayerId> {
+        self.pane
+            .on_filter()
+            .then_some(LayerId::Filter(Pane::Search))
     }
 }
 

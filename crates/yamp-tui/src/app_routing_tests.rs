@@ -229,7 +229,10 @@ fn snapshot(app: &App) -> Vec<(&'static str, String)> {
                 song.scroll
             ),
         ),
-        ("settings_edit", app.settings_view.has_focus().to_string()),
+        (
+            "settings_edit",
+            app.settings_view.child().is_some().to_string(),
+        ),
         ("settings", format!("{:?}", app.settings)),
         ("output_cursor", app.output.cursor.to_string()),
         ("lyrics_scroll", app.lyrics_pane.scroll.to_string()),
