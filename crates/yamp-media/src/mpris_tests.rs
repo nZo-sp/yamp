@@ -6,6 +6,7 @@ use mpris_server::zbus::names::InterfaceName;
 use mpris_server::zbus::{self, Connection, OwnedVariant};
 
 use super::*;
+use crate::Command;
 
 fn track(id: i64) -> Track {
     Track {
@@ -26,30 +27,6 @@ fn snap(state: PlaybackState, position_ms: u64) -> Snapshot {
 }
 
 #[test]
-fn play_and_pause_only_toggle_when_they_change_something() {
-    use PlaybackStatus::*;
-    assert_eq!(command_for(Method::Play, Paused), Some(Command::Toggle));
-    assert_eq!(command_for(Method::Play, Stopped), Some(Command::Toggle));
-    assert_eq!(command_for(Method::Play, Playing), None);
-    assert_eq!(command_for(Method::Pause, Playing), Some(Command::Toggle));
-    assert_eq!(command_for(Method::Pause, Paused), None);
-    assert_eq!(
-        command_for(Method::PlayPause, Playing),
-        Some(Command::Toggle)
-    );
-    assert_eq!(
-        command_for(Method::PlayPause, Stopped),
-        Some(Command::Toggle)
-    );
-    assert_eq!(command_for(Method::Next, Stopped), Some(Command::Next));
-    assert_eq!(
-        command_for(Method::Previous, Paused),
-        Some(Command::Previous)
-    );
-    assert_eq!(command_for(Method::Stop, Playing), Some(Command::Stop));
-}
-
-#[test]
 fn metadata_fields() {
     let m = metadata(Some(&track(7)));
     assert_eq!(m.trackid().unwrap().as_str(), "/org/yamp/track/7");
@@ -64,46 +41,6 @@ fn metadata_fields() {
     assert_eq!(empty.title(), None);
 
     assert_eq!(track_id(-3).as_str(), "/org/yamp/track/m3");
-}
-
-#[test]
-fn seeks_are_jumps_from_the_extrapolated_position() {
-    use PlaybackState::*;
-    let s = Duration::from_secs;
-    // Regular progress while playing.
-    assert!(!is_seek(
-        &snap(Playing, 10_000),
-        s(1),
-        &snap(Playing, 11_000)
-    ));
-    // Jump forward / back, restart of the same track.
-    assert!(is_seek(
-        &snap(Playing, 10_000),
-        s(1),
-        &snap(Playing, 30_000)
-    ));
-    assert!(is_seek(&snap(Playing, 10_000), s(1), &snap(Playing, 0)));
-    // Paused: the position doesn't advance.
-    assert!(!is_seek(
-        &snap(Paused, 10_000),
-        s(30),
-        &snap(Paused, 10_000)
-    ));
-    assert!(is_seek(&snap(Paused, 10_000), s(1), &snap(Paused, 20_000)));
-    // Extrapolation is clamped to the duration.
-    assert!(!is_seek(
-        &snap(Playing, 59_000),
-        s(10),
-        &snap(Playing, 60_000)
-    ));
-    // Track changes, stops and the first track are not seeks.
-    let other = Snapshot {
-        track: Some(track(8)),
-        ..snap(Playing, 0)
-    };
-    assert!(!is_seek(&snap(Playing, 30_000), s(1), &other));
-    assert!(!is_seek(&snap(Playing, 30_000), s(1), &snap(Stopped, 0)));
-    assert!(!is_seek(&Snapshot::empty(), s(1), &snap(Playing, 30_000)));
 }
 
 /// Smoke test against the real session bus; skipped when there is none (CI, containers).

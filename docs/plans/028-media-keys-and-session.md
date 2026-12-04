@@ -30,7 +30,7 @@ the public API or TUI protocol.
   non-fatal backend failures.
 - [x] 3. [L] Implement and validate the Linux MPRIS backend. Verify with fake
   session tests and a `playerctl` smoke test when D-Bus is available.
-- [ ] 4. [L] Implement and validate the Windows SMTC backend and packaging/build
+- [x] 4. [L] Implement and validate the Windows SMTC backend and packaging/build
   integration. Verify on the Windows CI target and with a media-flyout smoke
   test.
 - [ ] 5. [M] Update module documentation, run the full validation matrix, and
@@ -46,3 +46,6 @@ the public API or TUI protocol.
   `Play` while playing doesn't pause. Smoke-tested with `playerctl` (status, metadata,
   position, play/pause/next/previous/stop), graceful shutdown (name released), and a
   missing session bus (warning, daemon serves normally).
+- Task 4: verified by `cargo clippy -p yamp-media --all-targets --target
+  x86_64-pc-windows-msvc` and the shared `Button`/`is_seek` tests; the CI build needs no
+  change. **Pending:** the Windows media-key/flyout smoke test (user will run it later).

@@ -9,6 +9,10 @@ pub mod fake;
 mod model;
 #[cfg(target_os = "linux")]
 mod mpris;
+#[cfg(any(target_os = "linux", windows))]
+mod shared;
+#[cfg(windows)]
+mod smtc;
 
 pub use model::{PlaybackState, Snapshot, Track};
 
@@ -55,7 +59,13 @@ pub fn connect(handler: CommandHandler) -> Result<Box<dyn Backend>, Error> {
 }
 
 /// Registers the session for this OS. `handler` receives the OS commands.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub fn connect(handler: CommandHandler) -> Result<Box<dyn Backend>, Error> {
+    Ok(Box::new(smtc::connect(handler)?))
+}
+
+/// Registers the session for this OS. `handler` receives the OS commands.
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn connect(handler: CommandHandler) -> Result<Box<dyn Backend>, Error> {
     let _ = handler;
     Err(Error::Unavailable(format!(

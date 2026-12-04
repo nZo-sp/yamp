@@ -39,6 +39,8 @@ tokio-tungstenite = "0.29"
 toml = "1"
 tracing = "0.1"
 walkdir = "2"
+# Windows SMTC backend of yamp-media.
+windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback"] }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "ansi"] }
 

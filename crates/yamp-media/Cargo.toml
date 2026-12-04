@@ -11,6 +11,10 @@ mpris-server.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 
+[target.'cfg(windows)'.dependencies]
+tracing.workspace = true
+windows.workspace = true
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 

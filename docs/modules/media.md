@@ -21,7 +21,13 @@ Linux (the full workspace can't: bundled SQLite needs MSVC).
   the control records normalized published snapshots, sends commands (`press`), reports
   `is_shut_down`, and can make `publish` fail.
 
+- `crates/yamp-media/src/shared.rs`: backend-shared logic, tested on any host: `Button`
+  (`PlayPause`, `Play`, `Pause`, `Next`, `Previous`, `Stop`) → `Command` given whether the
+  session is shown as playing (`Play`/`Pause` toggle only when they change something), and
+  `is_seek` (position > 1.5 s from the one extrapolated from the last snapshot, same track,
+  not stopped).
 - `crates/yamp-media/src/mpris.rs`: Linux backend (tests in `mpris_tests.rs`).
+- `crates/yamp-media/src/smtc.rs`: Windows backend.
 
 ## Linux: MPRIS
 `mpris_server::Player` is `!Send`, so it lives on a `yamp-mpris` thread with a
@@ -31,17 +37,34 @@ only queue messages; the thread drains the queue to the latest snapshot (shutdow
 - Applying a snapshot: `Metadata` only when the track changed (`mpris:trackid`
   `/org/yamp/track/<id>`, `xesam:title`, `xesam:artist`, `xesam:album` and `mpris:length`
   when known; no track → only the `NoTrack` id); `PlaybackStatus` when changed; `Position`
-  always (no signal, clients poll); `Seeked` when the position is > 1.5 s from the one
-  extrapolated from the last snapshot (same track, not stopped). A failed update is logged
-  and the next publish re-applies everything.
+  always (no signal, clients poll); `Seeked` on `is_seek`. A failed update is logged and
+  the next publish re-applies everything.
 - Capabilities: `CanPlay`/`CanPause`/`CanGoNext`/`CanGoPrevious`/`CanControl` true,
   `CanSeek` false, no track list, identity `yamp`.
-- Methods: `PlayPause` → `Toggle`; `Play` → `Toggle` unless shown as playing; `Pause` →
-  `Toggle` only when shown as playing; `Next`, `Previous`, `Stop`. Others are ignored.
+- Methods: `PlayPause`, `Play`, `Pause`, `Next`, `Previous`, `Stop` via `Button`. Others
+  are ignored.
 - On shutdown (or backend drop) the thread publishes the empty snapshot and exits; the
   bus name goes away with its connection.
 - `session_bus_round_trip` test registers `org.mpris.MediaPlayer2.yamp.test_<pid>_<n>` on
   the real session bus; it skips without `DBUS_SESSION_BUS_ADDRESS`.
+
+## Windows: SMTC
+Same threading shape as MPRIS: a `yamp-smtc` thread creates a `MediaPlayer`, disables its
+command manager and uses its `SystemMediaTransportControls` (no HWND, no `unsafe`, no
+package identity needed); `connect` waits up to 3 s for setup; `publish`/`shutdown` only
+queue; the thread coalesces to the latest snapshot. `ButtonPressed` runs on a WinRT
+thread-pool thread and calls the handler directly (`Play`, `Pause`, `Next`, `Previous`,
+`Stop` via `Button`, using the SMTC's current status).
+- Applying a snapshot: display (`ClearAll`, then type Music, title, artist and album when
+  present, `Update`) when the track changed; status when changed; timeline (0..duration,
+  0 when unknown; empty seek range) on those changes, on `is_seek`, or every 5 s (Windows
+  extrapolates in between). A failed update is logged and the next publish re-applies
+  everything.
+- The empty snapshot is `Stopped` with a cleared display, not `Closed`, so media keys
+  still reach yamp (toggle plays the library). Shutdown removes the button handler, clears
+  the display, sets `Closed` and disables the controls.
+- Release build: CI's `cargo build --release --target x86_64-pc-windows-msvc`; no extra
+  packaging (no manifest, no app identity).
 
 ## Backends
 | OS | Facility | Crate |

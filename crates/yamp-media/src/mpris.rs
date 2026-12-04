@@ -13,15 +13,13 @@ use mpris_server::zbus;
 use mpris_server::{Metadata, PlaybackStatus, Player, Time, TrackId};
 use tokio::sync::mpsc;
 
-use crate::{Backend, Command, CommandHandler, Error, PlaybackState, Snapshot, Track};
+use crate::shared::{Button, is_seek};
+use crate::{Backend, CommandHandler, Error, PlaybackState, Snapshot, Track};
 
 /// Bus name: `org.mpris.MediaPlayer2.<suffix>`.
 const BUS_NAME_SUFFIX: &str = "yamp";
 /// How long [`connect`] waits for the bus name registration.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-/// A position further than this from the extrapolated one is reported as a seek
-/// (`Seeked` signal), so MPRIS clients resync their position.
-const SEEK_TOLERANCE_MS: u64 = 1_500;
 
 enum Msg {
     Publish(Snapshot),
@@ -130,46 +128,22 @@ async fn build(suffix: &str, handler: CommandHandler) -> zbus::Result<Player> {
         .build()
         .await?;
     let handler = Arc::new(handler);
-    let on = |method: Method| {
+    let on = |button: Button| {
         let handler = handler.clone();
         move |p: &Player| {
-            if let Some(c) = command_for(method, p.playback_status()) {
+            let playing = p.playback_status() == PlaybackStatus::Playing;
+            if let Some(c) = button.command(playing) {
                 handler(c);
             }
         }
     };
-    player.connect_play_pause(on(Method::PlayPause));
-    player.connect_play(on(Method::Play));
-    player.connect_pause(on(Method::Pause));
-    player.connect_next(on(Method::Next));
-    player.connect_previous(on(Method::Previous));
-    player.connect_stop(on(Method::Stop));
+    player.connect_play_pause(on(Button::PlayPause));
+    player.connect_play(on(Button::Play));
+    player.connect_pause(on(Button::Pause));
+    player.connect_next(on(Button::Next));
+    player.connect_previous(on(Button::Previous));
+    player.connect_stop(on(Button::Stop));
     Ok(player)
-}
-
-/// The MPRIS transport methods yamp supports.
-#[derive(Debug, Clone, Copy)]
-enum Method {
-    PlayPause,
-    Play,
-    Pause,
-    Next,
-    Previous,
-    Stop,
-}
-
-/// The command for an MPRIS method call, given the shown status. `Play` and `Pause` map to
-/// the player's toggle only when they change something.
-fn command_for(method: Method, status: PlaybackStatus) -> Option<Command> {
-    let playing = status == PlaybackStatus::Playing;
-    match method {
-        Method::PlayPause => Some(Command::Toggle),
-        Method::Play => (!playing).then_some(Command::Toggle),
-        Method::Pause => playing.then_some(Command::Toggle),
-        Method::Next => Some(Command::Next),
-        Method::Previous => Some(Command::Previous),
-        Method::Stop => Some(Command::Stop),
-    }
 }
 
 /// Shows `snapshot`: metadata when the track changed, status when it changed, the position
@@ -244,23 +218,6 @@ fn metadata(track: Option<&Track>) -> Metadata {
     m.set_album(t.album.clone());
     m.set_length(t.duration_ms.map(time));
     m
-}
-
-/// True when `next` jumped away from where `prev` would be after `elapsed` (seek, restart
-/// of the same track). Track changes and stops are not seeks.
-fn is_seek(prev: &Snapshot, elapsed: Duration, next: &Snapshot) -> bool {
-    if prev.track.is_none() || prev.track != next.track || next.state == PlaybackState::Stopped {
-        return false;
-    }
-    let advanced = match prev.state {
-        PlaybackState::Playing => u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
-        _ => 0,
-    };
-    let mut expected = prev.position_ms.saturating_add(advanced);
-    if let Some(d) = next.track.as_ref().and_then(|t| t.duration_ms) {
-        expected = expected.min(d);
-    }
-    next.position_ms.abs_diff(expected) > SEEK_TOLERANCE_MS
 }
 
 #[cfg(test)]
