@@ -12,14 +12,16 @@ cargo install --path crates/yamp
 
 | Command | What it does |
 |---|---|
-| `yamp` | Opens the TUI. If no daemon is running, starts one in the background first (log: `~/.local/state/yamp/daemon.log`). |
+| `yamp` | Opens the TUI. If no daemon is running, starts one first that stops when this `yamp` ends (log: `~/.local/state/yamp/daemon.log`). |
 | `yamp --daemon [--dev-play]` | Runs only the daemon, in the foreground (logs to stdout). |
 | `yamp --addr HOST:PORT` | Runs only the TUI, connected to `HOST:PORT`. Never starts a daemon. |
 | `yamp --stop [--addr HOST:PORT]` | Stops the running daemon (default address: the config's) and waits until it's gone. |
 
-A daemon started by `yamp` keeps running after you close the terminal. To stop it:
-`yamp --stop`, or answer `y` to `Stop the daemon too?` when quitting a TUI (the default
-is yes in the TUI that started the daemon, no in others), or
+A daemon started by `yamp` stops when that `yamp` ends: when you quit it, close its
+terminal or window (Linux and Windows), or it crashes, even if other TUIs are attached.
+For a player that keeps running without a terminal, run `yamp --daemon` (or the systemd
+unit below) and then `yamp` just attaches. To stop such a daemon: `yamp --stop`, or answer
+`y` to `Stop the daemon too?` when quitting a TUI attached to it, or
 `curl -X POST localhost:7373/daemon/shutdown`.
 
 ### Windows builds
@@ -90,9 +92,9 @@ yamp                                   # attach, or start a daemon and attach
 yamp --addr 127.0.0.1:7373             # attach only
 ```
 Plain `yamp` uses the address from the config file. The TUI reconnects by itself if the
-daemon restarts. Quitting it (`q`) asks `Stop the daemon too?` (`y` stop, `n` keep
-playing, `Esc` don't quit). `Enter` takes the default: stop (`[Y/n]`) if this `yamp`
-started the daemon, else keep playing (`[y/N]`).
+daemon restarts. Quitting (`q`) the `yamp` that started the daemon stops it without
+asking. Any other TUI asks `Stop the daemon too?` (`y` stop, `n` or `Enter` keep playing,
+`Esc` don't quit).
 
 The nav pane at the top lists the sections (`Alt+1…5`, `Alt+←`/`Alt+→`, or click) and shows
 the connection state in its title colour. A section has one or more panes; `Tab` /

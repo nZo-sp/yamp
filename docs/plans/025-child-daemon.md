@@ -23,7 +23,7 @@ on Unix and Windows.
   until EOF/error and resolves a oneshot that `run` selects on next to the signals and
   `daemon.shutdown` (log `parent process gone`). Watcher is a function over `impl Read`,
   unit-tested (EOF fires, error fires, data ignored). Update `yampd.md`.
-- [ ] 2. [M] yamp: parse `--child` (only with `--daemon`, hidden from usage);
+- [x] 2. [M] yamp: parse `--child` (only with `--daemon`, hidden from usage);
   `attach_or_start` spawns `--daemon --child` with piped stdin, no `DETACHED_PROCESS`;
   returns the child + stdin in `Daemon` when we spawned it; `main` keeps it for the TUI's
   lifetime, then drops stdin and waits ≤ 5 s (warn if still running). Parse tests.

@@ -1,13 +1,14 @@
 //! `yamp`: the single yamp executable. With no arguments it attaches the TUI to a running
-//! daemon, or starts one in the background first; `--daemon` runs only the daemon,
-//! `--addr` only the TUI, `--stop` stops a running daemon.
+//! daemon, or first starts one that stops when this process ends; `--daemon` runs only the
+//! daemon, `--addr` only the TUI, `--stop` stops a running daemon.
 
 mod auto;
 
 use anyhow::{Context, Result, bail};
 
 const USAGE: &str = "\
-usage: yamp                      start the TUI (and a background daemon if none is running)
+usage: yamp                      start the TUI (and, if none is running, a daemon that
+                                  stops with it)
        yamp --daemon [--dev-play] run only the daemon, in the foreground
        yamp --addr HOST:PORT      run only the TUI, connected to HOST:PORT
        yamp --stop [--addr HOST:PORT]
@@ -18,9 +19,11 @@ usage: yamp                      start the TUI (and a background daemon if none 
 enum Mode {
     /// Attach to a running daemon, or start one first.
     Auto,
-    /// Only the daemon, in the foreground.
+    /// Only the daemon, in the foreground. `child` (internal `--child`, spec 025): stop
+    /// when stdin closes, i.e. when the `yamp` that started it ends.
     Daemon {
         dev_play: bool,
+        child: bool,
     },
     /// Only the TUI, at the given address.
     Tui {
@@ -34,12 +37,15 @@ enum Mode {
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Mode> {
-    let (mut daemon, mut dev_play, mut stop, mut addr) = (false, false, false, None);
+    let (mut daemon, mut dev_play, mut child, mut stop, mut addr) =
+        (false, false, false, false, None);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--daemon" => daemon = true,
             "--dev-play" => dev_play = true,
+            // Internal (spec 025 C2): set by auto mode on the daemon it starts.
+            "--child" => child = true,
             "--stop" => stop = true,
             "--addr" => match args.next() {
                 Some(a) => addr = Some(a),
@@ -49,6 +55,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Mode> {
             other => bail!("unknown argument {other:?}\n{USAGE}"),
         }
     }
+    if child && !daemon {
+        bail!("--child needs --daemon\n{USAGE}");
+    }
     if stop {
         if daemon || dev_play {
             bail!("--stop can't be used with --daemon or --dev-play\n{USAGE}");
@@ -57,7 +66,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Mode> {
     }
     match (daemon, dev_play, addr) {
         (true, _, Some(_)) => bail!("--addr can't be used with --daemon\n{USAGE}"),
-        (true, dev_play, None) => Ok(Mode::Daemon { dev_play }),
+        (true, dev_play, None) => Ok(Mode::Daemon { dev_play, child }),
         (false, true, _) => bail!("--dev-play needs --daemon\n{USAGE}"),
         (false, false, Some(addr)) => Ok(Mode::Tui { addr }),
         (false, false, None) => Ok(Mode::Auto),
@@ -70,7 +79,7 @@ fn main() -> Result<()> {
             println!("{USAGE}");
             Ok(())
         }
-        Mode::Daemon { dev_play } => yampd::run_daemon(dev_play, false),
+        Mode::Daemon { dev_play, child } => yampd::run_daemon(dev_play, child),
         Mode::Tui { addr } => yamp_tui::run(&addr, None),
         Mode::Stop { addr } => {
             let addr = match addr {
@@ -87,8 +96,18 @@ fn main() -> Result<()> {
             let addr = yampd::client_addr()?;
             let exe = std::env::current_exe().context("locating the yamp executable")?;
             let daemon = auto::attach_or_start(addr, &exe, &yampd::daemon_log_path()?)?;
-            let owned = daemon.owned.then_some(daemon.info.pid);
-            yamp_tui::run(&addr.to_string(), owned)
+            let owned = daemon.child.as_ref().map(|c| c.pid());
+            let result = yamp_tui::run(&addr.to_string(), owned);
+            // Spec 025 C6: the prompt comes back once the music has stopped.
+            if let Some(child) = daemon.child
+                && child.release(auto::RELEASE_TIMEOUT).is_none()
+            {
+                eprintln!(
+                    "the yamp daemon (pid {}) is still shutting down",
+                    daemon.info.pid
+                );
+            }
+            result
         }
     }
 }
@@ -119,10 +138,13 @@ mod tests {
     #[test]
     fn modes() {
         assert_eq!(p(&[]).unwrap(), Mode::Auto);
-        assert_eq!(p(&["--daemon"]).unwrap(), Mode::Daemon { dev_play: false });
+        let daemon = |dev_play, child| Mode::Daemon { dev_play, child };
+        assert_eq!(p(&["--daemon"]).unwrap(), daemon(false, false));
+        assert_eq!(p(&["--dev-play", "--daemon"]).unwrap(), daemon(true, false));
+        assert_eq!(p(&["--child", "--daemon"]).unwrap(), daemon(false, true));
         assert_eq!(
-            p(&["--dev-play", "--daemon"]).unwrap(),
-            Mode::Daemon { dev_play: true }
+            p(&["--daemon", "--child", "--dev-play"]).unwrap(),
+            daemon(true, true)
         );
         assert_eq!(
             p(&["--addr", "h:1"]).unwrap(),
@@ -148,6 +170,9 @@ mod tests {
             &["--dev-play", "--addr", "h:1"],
             &["--stop", "--daemon"],
             &["--stop", "--dev-play"],
+            &["--child"],
+            &["--child", "--addr", "h:1"],
+            &["--child", "--stop"],
         ] {
             assert!(p(args).is_err(), "{args:?}");
         }

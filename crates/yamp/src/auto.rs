@@ -1,10 +1,10 @@
-//! Auto mode (spec 002 S3, S6, S8, S9): find a running daemon or start one in the
-//! background. Also `--stop` (spec 007 T2).
+//! Auto mode (spec 002 S3, S6, S8, S9; spec 025): find a running daemon or start one as
+//! a child that lives as long as this process. Also `--stop` (spec 007 T2).
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -16,6 +16,8 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_millis(500);
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a daemon asked to stop has to go away.
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long [`OwnedChild::release`] waits for the child daemon to exit (spec 025 C6).
+pub const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL_EVERY: Duration = Duration::from_millis(100);
 /// Log lines shown when the daemon fails to start.
 const LOG_TAIL: usize = 15;
@@ -88,25 +90,56 @@ pub fn stop(addr: SocketAddr) -> Result<Stopped> {
 /// A daemon ready to talk to.
 pub struct Daemon {
     pub info: DaemonInfo,
-    /// True if this process started it (spec S9: the answering pid is our child's).
-    pub owned: bool,
+    /// The daemon is the child this process started (spec S9: the answering pid is our
+    /// child's). Holding it keeps the daemon alive (spec 025).
+    pub child: Option<OwnedChild>,
 }
 
-/// Returns the daemon at `addr`, starting `exe --daemon` in the background first if none
-/// answers. The child's output is appended to `log`.
+/// A daemon started by this process as `--daemon --child`. It shuts down when its stdin
+/// pipe closes: on [`OwnedChild::release`], or by the OS when this process ends.
+pub struct OwnedChild {
+    child: Child,
+    stdin: Option<ChildStdin>,
+}
+
+impl OwnedChild {
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Closes the pipe, then waits up to `timeout` for the daemon to exit. `None`: still
+    /// running (it is not killed).
+    pub fn release(mut self, timeout: Duration) -> Option<ExitStatus> {
+        drop(self.stdin.take());
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => return Some(status),
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(POLL_EVERY),
+                _ => return None,
+            }
+        }
+    }
+}
+
+/// Returns the daemon at `addr`, first starting `exe --daemon --child` if none answers.
+/// The child's output is appended to `log`.
 pub fn attach_or_start(addr: SocketAddr, exe: &Path, log: &Path) -> Result<Daemon> {
     if let Some(info) = probe(addr, PROBE_TIMEOUT) {
-        return Ok(Daemon { info, owned: false });
+        return Ok(Daemon { info, child: None });
     }
-    let mut child = spawn_detached(exe, log)?;
+    let mut child = spawn_child(exe, log)?;
     let pid = child.id();
     let deadline = Instant::now() + START_TIMEOUT;
     loop {
         if let Some(info) = probe(addr, PROBE_TIMEOUT) {
-            return Ok(Daemon {
-                owned: info.pid == pid,
-                info,
+            // Lost the race to a concurrent `yamp`: dropping the pipe ends our child (it
+            // is failing to bind anyway).
+            let child = (info.pid == pid).then(|| OwnedChild {
+                stdin: child.stdin.take(),
+                child,
             });
+            return Ok(Daemon { info, child });
         }
         if let Some(status) = child.try_wait()? {
             bail!(
@@ -125,10 +158,11 @@ pub fn attach_or_start(addr: SocketAddr, exe: &Path, log: &Path) -> Result<Daemo
     }
 }
 
-/// Starts `exe --daemon` in its own process group (Ctrl-C in this terminal doesn't reach
-/// it), with stdin closed and stdout/stderr appended to `log`. Windows also gets a detached,
-/// no-console-window process.
-fn spawn_detached(exe: &Path, log: &Path) -> Result<std::process::Child> {
+/// Starts `exe --daemon --child` with stdin piped from this process and stdout/stderr
+/// appended to `log`. Its own process group (Unix) / new process group with no console
+/// window (Windows): terminal Ctrl-C and console events don't reach it; the pipe is its
+/// only lifetime link (spec 025 C5).
+fn spawn_child(exe: &Path, log: &Path) -> Result<Child> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt;
     #[cfg(windows)]
@@ -143,21 +177,20 @@ fn spawn_detached(exe: &Path, log: &Path) -> Result<std::process::Child> {
         .with_context(|| format!("opening {}", log.display()))?;
     let mut command = Command::new(exe);
     command
-        .arg("--daemon")
-        .stdin(Stdio::null())
+        .args(["--daemon", "--child"])
+        .stdin(Stdio::piped())
         .stdout(out.try_clone()?)
         .stderr(out);
     #[cfg(unix)]
     command.process_group(0);
     #[cfg(windows)]
     command.creation_flags(
-        0x0000_0008 // DETACHED_PROCESS
-            | 0x0000_0200 // CREATE_NEW_PROCESS_GROUP
+        0x0000_0200 // CREATE_NEW_PROCESS_GROUP
             | 0x0800_0000, // CREATE_NO_WINDOW
     );
     command
         .spawn()
-        .with_context(|| format!("starting {} --daemon", exe.display()))
+        .with_context(|| format!("starting {} --daemon --child", exe.display()))
 }
 
 /// The last lines of the log, for error messages.
