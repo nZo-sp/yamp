@@ -171,22 +171,27 @@ artist, album and duration to lrclib.net. Turn `lyrics_auto_fetch` off (or set
 
 ## Downloads (yt-dlp)
 Requirements:
-- yt-dlp is managed automatically in `auto` mode: Unix prefers a usable **`yt-dlp`** on
-  `PATH`, while Windows prefers a per-user managed copy in `<data_dir>/bin`. Set
+- **`yt-dlp`**. In `auto` mode (the default, every platform) a usable `yt-dlp` on `PATH`
+  wins, else a per-user managed copy in `<data_dir>/bin`. Set
   `[providers.ytdlp] binary = "managed" | "path" | "auto"` to choose the source.
-  If management fails, a working PATH executable remains the fallback; otherwise the
-  daemon still runs and `GET /providers` lists `ytdlp` as unavailable. Keep yt-dlp
-  current, since YouTube changes often break old versions.
-- **`ffmpeg`** on `PATH` (optional, recommended). yamp plays AAC (m4a) but not Opus/WebM.
-  With ffmpeg, tracks without an m4a stream are converted to mp3. Without it, such tracks
-  fail with a clear "no m4a" error. The Download view offers an explicit `f` action to
-  install the platform's yt-dlp FFmpeg-Builds archive; `c` cancels it. No ffmpeg build is
-  offered on macOS. The static build is GPL-licensed; review redistribution obligations
-  before packaging it with a distribution.
+  yamp never downloads yt-dlp on its own: with none usable the daemon still runs,
+  `GET /providers` lists `ytdlp` as unavailable with `installable: ["ytdlp"]`, and the
+  first search in the TUI asks whether to download a managed copy (`Enter` download,
+  `Esc` cancel); the search then runs. `POST /providers/ytdlp/install` does the same over
+  the API. A managed copy in use is updated in the background at startup; PATH copies are
+  never touched. Keep yt-dlp current, since YouTube changes often break old versions.
+- **`ffmpeg`** (optional, recommended). yamp plays AAC (m4a) but not Opus/WebM. With
+  ffmpeg, tracks without an m4a stream are converted to mp3 and yt-dlp embeds its
+  metadata. Without it, only m4a streams are downloaded (no embedded yt-dlp tags) and
+  tracks without one fail with a clear "no m4a" error; starting that download again in
+  the TUI offers to install ffmpeg and then retries it. The Download view also has an
+  explicit `f` action to install the platform's yt-dlp FFmpeg-Builds archive; `c` cancels
+  it. Managed ffmpeg is never updated automatically. No ffmpeg build is offered on macOS.
+  The static build is GPL-licensed; review redistribution obligations before packaging it
+  with a distribution.
 
-yt-dlp dependencies are checked at startup; managed yt-dlp updates run in the background.
-Your yt-dlp config file is ignored (`--ignore-config`). The managed ffmpeg archive is
-downloaded only after the explicit TUI/API install action.
+Your yt-dlp config file is ignored (`--ignore-config`). On Windows, yt-dlp and ffmpeg run
+without console windows.
 
 ```sh
 curl -s localhost:7373/providers

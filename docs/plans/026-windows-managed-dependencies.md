@@ -44,7 +44,7 @@ dependency modal. Spec 026, all decisions.
 - [x] 7. [S] TUI ffmpeg modal: starting a download of a track whose last job failed with
   `needs: "ffmpeg"` opens the modal; on success the download is queued once. Verify: TUI
   tests.
-- [ ] 8. [S] Docs: `provider.md`, `tui.md`, `proto.md`, README (Downloads/Windows), note
+- [x] 8. [S] Docs: `provider.md`, `tui.md`, `proto.md`, README (Downloads/Windows), note
   in spec 023 that 026 supersedes M4–M6 for first install and Windows `auto`.
 
 Total: 12 points (two sessions: 1–5 = 8, then 6–8).

@@ -119,6 +119,19 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   The search pane displays provider availability, ffmpeg installability and install
   progress; `f` explicitly starts ffmpeg installation and `c` cancels it. Provider
   status is replaced from `provider_changed` events.
+  `dependency.rs` (spec 026 WMD9): `DependencyModal { provider, component, retry, error }`
+  (state in `App.dependency`, drawn over the view as `Overlay::Dependency`, mouse
+  ignored), `Retry::{Search, Command(Method)}`, `DEPENDENCY_KEYS` (`⏎` download, `Esc`
+  close; other keys blocked; `⏎` is blocked while its install runs). It shows the question,
+  the install's progress or its error (a `cancelled` install is no error) from the
+  provider status. Opened by `App::find` (a search on an unavailable provider listing
+  `ytdlp` in `installable`) and by a `downloads.add` whose track's newest job failed with
+  `needs` that the provider lists in `installable` (`App::download_need`). `⏎` sends
+  `providers.install`; `Esc` closes it with an info notice (`<component> not installed`),
+  sending `providers.install_cancel` if the install runs. `App::sync_dependency` (after
+  each provider status) closes it once the component works (`ytdlp`: `available`,
+  `ffmpeg`: `ffmpeg == Some(true)`) and retries once (`find()` or the saved command).
+  While the modal is open, the install's errors show in it, not as toasts.
   `list_pane.rs`: `ListPane` (spec 011 L1/L2), the list component: the owner gives one
   display line per item (`set_lines(lines, keep)`: cursor to item `keep`, else same row,
   clamped; `ListPane::tail()` keeps a cursor on the last item there as items arrive;
@@ -313,7 +326,8 @@ help section for the hints (`Lyrics` → `Now playing`).
 ## Keymap
 Keys are dispatched along `App::path()` (`route::dispatch`, spec 024). The path is
 derived from the state when the key arrives and stays fixed for the dispatch:
-- `Root → Overlay` (quit prompt, help, delete confirm; at most one) while one is shown;
+- `Root → Overlay` (quit prompt, help, delete confirm, dependency modal; at most one)
+  while one is shown;
 - else `App::main_path`: `Root → Main → top modal | focused pane → [child]`, the child
   being the modal's/pane's `KeyLayer::child`: `Song(ResetConfirm|LyricsFormat|Form|
   Prompt)` (`SongView::layer()`, in that precedence), `Filter(p)` (cursor on the pane's
@@ -337,7 +351,7 @@ Handlers (`App` implements `route::Layers`):
 Handlers return `Flow<Action>`; `run_action(action, &path)` carries it out after the walk
 (`Fetch` goes to the song modal, Search or Library, whichever is on the path; App-level
 variants: `QuitNow`, `RequestQuit`, `AnswerQuit`, `OpenHelp`/`CloseHelp`,
-`ConfirmDelete`, `SwitchView`, `CloseModal`, `OpenOutput`, `SetOutput`, `Press`,
+`ConfirmDelete`, `AnswerDependency`, `SwitchView`, `CloseModal`, `OpenOutput`, `SetOutput`, `Press`,
 `Volume`, `Seek`, `CycleFocus`). A prompt takes every key: `Enter` submit, `Esc` cancel,
 `←`/`→`/`Home`/`End` move the text cursor, `Ctrl-U`/`Ctrl-W` delete.
 
@@ -382,10 +396,13 @@ missing ffmpeg dependency and `c` cancels its running install. On a job finished
 
 Download search pane (default focus of Download): the field (filter row, where it starts)
 takes every printable key, `Enter` searches, `↓` results, `Esc` clears then leaves (key
-bar section `Search field`). On the hits (list pane keys, then): `o` next provider
+bar section `Search field`); with yt-dlp missing and installable, `Enter` opens the
+dependency modal instead. On the hits (list pane keys, then): `o` next provider
 (searches again), `Enter`/`a`/`A` `downloads.add` with `enqueue` now/end/next, `d`
 download only; a `✓` hit: `Enter`/`a`/`A` enqueue the library song at once, `i` song
-modal, `d` an info toast (already in the library).
+modal, `d` an info toast (already in the library). A hit whose last job failed with
+`needs: "ffmpeg"` (and ffmpeg installable) opens the dependency modal for ffmpeg; the
+download is queued once ffmpeg works.
 
 Logs: list pane keys (`G` = last entry, follows again).
 

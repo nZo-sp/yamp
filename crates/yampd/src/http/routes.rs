@@ -609,9 +609,9 @@ pub static ROUTES: &[Route] = &[
         path: "/providers/{name}/install",
         method: "providers.install",
         summary: "Install a missing dependency the provider lists in `installable` (yt-dlp: \
-                  `ffmpeg`, downloaded from yt-dlp's FFmpeg builds into the data folder). Runs in \
-                  the background and returns the provider; watch `provider_changed` events or \
-                  poll `GET /providers`.",
+                  `ytdlp`, the managed yt-dlp release, or `ffmpeg`, from yt-dlp's FFmpeg \
+                  builds; both into the data folder). Runs in the background and returns the \
+                  provider; watch `provider_changed` events or poll `GET /providers`.",
         params: &[
             p(
                 "name",

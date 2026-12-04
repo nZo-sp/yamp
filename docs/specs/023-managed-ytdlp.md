@@ -2,6 +2,10 @@
 
 Status: **draft** (2026-12-03; interview answers).
 
+> Superseded in part by spec 026 (`026-windows-managed-dependencies.md`): the first
+> install of yt-dlp always needs consent (`providers.install ytdlp`), so M4–M6 apply only to
+> an existing, selected managed copy, and `auto` prefers PATH on Windows too (WMD3–WMD5).
+
 Touches `yamp-provider`, `yampd`, `yamp-tui`, configuration, and release
 documentation.
 
