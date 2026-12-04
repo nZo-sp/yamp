@@ -41,14 +41,18 @@ pub struct YtDlp {
     current: RwLock<Current>,
     /// Where ffmpeg is; with one, non-m4a audio is converted to mp3.
     ffmpeg: RwLock<Ffmpeg>,
+    /// Installs and updates the managed yt-dlp; `None` without a build for this platform or
+    /// with the `path` setting.
+    ytdlp_installer: Option<Updater>,
     /// Installs the managed ffmpeg on request (M8); `None` without a build for this platform.
     ffmpeg_installer: Option<FfmpegInstaller>,
     /// The first JavaScript runtime found (M7); detection only.
     js_runtime: Option<String>,
 }
 
-/// The only component [`YtDlp`] can install.
+/// Components [`YtDlp`] can install.
 pub const FFMPEG: &str = "ffmpeg";
+pub const YTDLP: &str = "ytdlp";
 
 /// The executable in use; replaced when a managed copy is installed (see `startup`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,12 +88,13 @@ impl YtDlp {
             bin,
             version,
         };
-        Self::new(current, ffmpeg, None, None)
+        Self::new(current, ffmpeg, None, None, None)
     }
 
     fn new(
         current: Current,
         ffmpeg: Ffmpeg,
+        ytdlp_installer: Option<Updater>,
         ffmpeg_installer: Option<FfmpegInstaller>,
         js_runtime: Option<String>,
     ) -> Self {
@@ -106,6 +111,7 @@ impl YtDlp {
         Self {
             current: RwLock::new(current),
             ffmpeg: RwLock::new(ffmpeg),
+            ytdlp_installer,
             ffmpeg_installer,
             js_runtime,
         }
@@ -182,17 +188,20 @@ impl Provider for YtDlp {
 
     fn status(&self) -> ProviderStatus {
         let c = self.current();
+        let mut installable = vec![];
+        if c.version.is_none() && self.ytdlp_installer.is_some() {
+            installable.push(YTDLP.to_owned());
+        }
+        if !self.has_ffmpeg() && self.ffmpeg_installer.is_some() {
+            installable.push(FFMPEG.to_owned());
+        }
         ProviderStatus {
             source: c.source.map(|s| s.as_str().to_owned()),
             version: c.version,
             js_runtime: self.js_runtime.clone(),
             ffmpeg: Some(self.has_ffmpeg()),
             message: c.message,
-            installable: if !self.has_ffmpeg() && self.ffmpeg_installer.is_some() {
-                vec![FFMPEG.to_owned()]
-            } else {
-                vec![]
-            },
+            installable,
         }
     }
 
@@ -400,6 +409,7 @@ mod tests {
                 message: None,
             },
             Ffmpeg::Missing,
+            None,
             None,
             None,
         );

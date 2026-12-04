@@ -1,5 +1,5 @@
-//! Which yt-dlp executable to run (spec 023, M2/M5): the managed copy in the data
-//! directory or the one on `PATH`.
+//! Which yt-dlp executable to run (spec 023 M2, spec 026 WMD3): the managed copy in the
+//! data directory or the one on `PATH`.
 
 use std::path::{Path, PathBuf};
 
@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BinarySetting {
-    /// Unix: PATH first, managed only without a usable PATH copy. Windows: managed first.
+    /// PATH first, then the managed copy (if installed).
     #[default]
     Auto,
-    /// The managed copy (downloaded and updated by yamp); PATH only as a fallback.
+    /// The managed copy (installed on request, updated by yamp); PATH as a fallback.
     Managed,
-    /// Only the executable found on `PATH`; never download.
+    /// Only the executable found on `PATH`; never install or update.
     Path,
 }
 
@@ -35,7 +35,7 @@ impl BinarySource {
     }
 }
 
-/// Platform family; decides the `auto` precedence and the executable name.
+/// Platform family; decides the executable name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
     Unix,
@@ -65,13 +65,11 @@ pub fn managed_path(data_dir: &Path, platform: Platform) -> PathBuf {
     data_dir.join("bin").join(platform.ytdlp_name())
 }
 
-/// The outcome of applying the setting to a platform.
+/// The outcome of applying the setting: the sources to try.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolution {
     /// Sources to try, most preferred first.
     pub order: Vec<BinarySource>,
-    /// Whether yamp downloads a missing managed copy and keeps it updated.
-    pub manage: bool,
 }
 
 impl Resolution {
@@ -81,19 +79,16 @@ impl Resolution {
     }
 }
 
-/// Applies `setting` (M5, M6). `path_usable`: a working yt-dlp is on `PATH`; on Unix in
-/// `auto` mode it suppresses the managed copy entirely.
-pub fn resolve(setting: BinarySetting, platform: Platform, path_usable: bool) -> Resolution {
+/// Applies `setting` (spec 026 WMD3, the same on every platform). Whether the managed
+/// copy is updated depends only on it being selected (WMD5), not on the setting.
+pub fn resolve(setting: BinarySetting) -> Resolution {
     use BinarySource::{Managed, Path};
-    let (order, manage) = match (setting, platform) {
-        (BinarySetting::Path, _) => (vec![Path], false),
-        (BinarySetting::Managed, _) | (BinarySetting::Auto, Platform::Windows) => {
-            (vec![Managed, Path], true)
-        }
-        (BinarySetting::Auto, Platform::Unix) if path_usable => (vec![Path], false),
-        (BinarySetting::Auto, Platform::Unix) => (vec![Managed, Path], true),
+    let order = match setting {
+        BinarySetting::Auto => vec![Path, Managed],
+        BinarySetting::Managed => vec![Managed, Path],
+        BinarySetting::Path => vec![Path],
     };
-    Resolution { order, manage }
+    Resolution { order }
 }
 
 #[cfg(test)]
@@ -136,34 +131,22 @@ mod tests {
     #[test]
     fn resolution_table() {
         use BinarySetting as S;
-        use Platform::{Unix, Windows};
-        let cases = [
-            (S::Path, Unix, true, vec![OnPath], false),
-            (S::Path, Windows, false, vec![OnPath], false),
-            (S::Managed, Unix, true, vec![Managed, OnPath], true),
-            (S::Managed, Windows, true, vec![Managed, OnPath], true),
-            (S::Auto, Windows, true, vec![Managed, OnPath], true),
-            (S::Auto, Windows, false, vec![Managed, OnPath], true),
-            // Unix auto: a usable PATH copy suppresses managed downloads.
-            (S::Auto, Unix, true, vec![OnPath], false),
-            (S::Auto, Unix, false, vec![Managed, OnPath], true),
-        ];
-        for (setting, platform, path_ok, order, manage) in cases {
-            assert_eq!(
-                resolve(setting, platform, path_ok),
-                Resolution { order, manage },
-                "{setting:?} {platform:?} path_usable={path_ok}"
-            );
+        for (setting, order) in [
+            (S::Auto, vec![OnPath, Managed]),
+            (S::Managed, vec![Managed, OnPath]),
+            (S::Path, vec![OnPath]),
+        ] {
+            assert_eq!(resolve(setting), Resolution { order }, "{setting:?}");
         }
     }
 
     #[test]
     fn select_first_usable() {
-        let r = resolve(BinarySetting::Managed, Platform::Unix, true);
+        let r = resolve(BinarySetting::Managed);
         assert_eq!(r.select(|_| true), Some(Managed));
         assert_eq!(r.select(|s| s == OnPath), Some(OnPath));
         assert_eq!(r.select(|_| false), None);
-        let p = resolve(BinarySetting::Path, Platform::Windows, false);
+        let p = resolve(BinarySetting::Path);
         assert_eq!(p.select(|s| s == Managed), None);
     }
 }

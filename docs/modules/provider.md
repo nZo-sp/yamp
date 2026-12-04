@@ -62,27 +62,28 @@ broken yt-dlp gives `available() == false`, a missing ffmpeg gives `has_ffmpeg()
 (both logged at `warn`), never an error. `status()` reports source, version, JS runtime,
 ffmpeg and the message.
 All yt-dlp calls pass `--ignore-config` so a user config can't change formats or output.
-- `ytdlp/binary.rs` (spec 023, M2/M5): `BinarySetting` (`auto` default | `managed` |
-  `path`, lowercase serde), `BinarySource` (`managed` | `path`), `Platform` (`current()`,
-  `ytdlp_name()`), `managed_path(data_dir, platform)` = `<data_dir>/bin/yt-dlp[.exe]`, and
-  `resolve(setting, platform, path_usable) -> Resolution { order, manage }`: `path` →
-  `[path]`, no management; `managed` and Windows `auto` → `[managed, path]`, managed;
-  Unix `auto` → `[path]` without management when PATH works, else `[managed, path]`.
-  `Resolution::select(usable)` picks the first usable source.
-- `ytdlp/startup.rs` (M4–M8): `Setup { setting, platform, path_bin, managed_bin, ffmpeg,
-  js_runtimes, updater }`; `Setup::new(setting, data_dir)` = real commands (`yt-dlp`,
-  `ffmpeg`, `JS_RUNTIMES` = deno, node, bun) and `Updater::new`. `YtDlp::start(setup) ->
-  (Arc<YtDlp>, Option<JoinHandle>)`: probes PATH yt-dlp, the managed copy (only if it exists
-  and the setting isn't `path`) and ffmpeg in parallel, JS runtimes in order (first that
-  runs `--version` wins; detection only, nothing passed to yt-dlp), applies `resolve` and
-  selects. With nothing usable: message `downloading yt-dlp` (an update will run), `yt-dlp
-  not found on PATH`, or `... (no managed build for this platform)`. If `manage`, the
-  update runs on a task holding a `Weak`: on success it re-probes the managed copy and
-  selects it (managed is first whenever yamp manages it); on failure (or a copy that
-  doesn't run) the current executable stays and the message gets the error plus `(using
-  yt-dlp from PATH)` / `(keeping the installed copy)`. Tests: `startup_tests.rs` (fake
-  scripts, fake release server; Unix only). Setup also carries `ffmpeg_installer`
-  (`FfmpegInstaller::new`); a working PATH ffmpeg wins, else a running managed copy gives
+- `ytdlp/binary.rs` (spec 023 M2, spec 026 WMD3): `BinarySetting` (`auto` default |
+  `managed` | `path`, lowercase serde), `BinarySource` (`managed` | `path`), `Platform`
+  (`current()`, `ytdlp_name()`), `managed_path(data_dir, platform)` =
+  `<data_dir>/bin/yt-dlp[.exe]`, and `resolve(setting) -> Resolution { order }`, the same
+  on every platform: `auto` → `[path, managed]`, `managed` → `[managed, path]`, `path` →
+  `[path]`. `Resolution::select(usable)` picks the first usable source.
+- `ytdlp/startup.rs` (spec 023 M7–M8, spec 026 WMD3–WMD5): `Setup { setting, path_bin,
+  managed_bin, ffmpeg, js_runtimes, updater, ffmpeg_installer }`; `Setup::new(setting,
+  data_dir)` = real commands (`yt-dlp`, `ffmpeg`, `JS_RUNTIMES` = deno, node, bun) and
+  `Updater::new`. `YtDlp::start(setup) -> (Arc<YtDlp>, Option<JoinHandle>)`: probes PATH
+  yt-dlp, the managed copy (only if it exists and the setting isn't `path`) and ffmpeg in
+  parallel, JS runtimes in order (first that runs `--version` wins; detection only,
+  nothing passed to yt-dlp), applies `resolve` and selects. **Startup never installs
+  yt-dlp.** With nothing usable: message `yt-dlp not installed` (and `installable` lists
+  `ytdlp`), `yt-dlp not installed (no managed build for this platform)`, or (setting
+  `path`) `yt-dlp not found on PATH`. The `updater` is kept on `YtDlp` unless the setting
+  is `path`. Only when the managed copy is **selected** does an update run, on a task
+  holding a `Weak`: on success it re-probes the copy and selects the new version; on
+  failure (or a copy that doesn't run) the current executable stays and the message gets
+  the error plus `(keeping the installed copy)`. An unselected managed copy (PATH wins
+  under `auto`) is left alone. Tests: `startup_tests.rs` (fake scripts, fake release
+  server; Unix only). A working PATH ffmpeg wins, else a running managed copy gives
   `Ffmpeg::Managed(dir)`.
 - `ytdlp/ffmpeg.rs` (M8, M10, M11): `ffmpeg_asset(os, arch)` (yt-dlp FFmpeg-Builds `latest`:
   linux64/linuxarm64 `.tar.xz`, win64/win32/winarm64 `.zip`; macOS → `None`).
@@ -94,8 +95,9 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   archive; unpacking, once started, runs to the end. `zip` (deflate via zlib-rs), `tar`,
   `lzma-rust2` (pure Rust). Tests: `ffmpeg_tests.rs` (archives built in the test).
 - `YtDlp` ffmpeg state: `Ffmpeg::{Missing, OnPath, Managed(dir)}` behind an `RwLock`;
-  `Managed` adds `--ffmpeg-location <dir>`. `status().installable = ["ffmpeg"]` when ffmpeg
-  is missing and an installer exists; `install("ffmpeg")` installs, checks `ffmpeg -version`
+  `Managed` adds `--ffmpeg-location <dir>`. `status().installable` lists `ytdlp` when no
+  yt-dlp is usable and a yt-dlp updater exists, and `ffmpeg` when ffmpeg is missing and an
+  installer exists; `install("ffmpeg")` installs, checks `ffmpeg -version`
   and switches to `Managed`.
 - `ytdlp/managed.rs` (M1–M4, M9): `Updater` keeps the managed copy at the latest stable
   release (`RELEASE_BASE_URL` = GitHub `releases/latest/download`). `asset_name(os, arch,

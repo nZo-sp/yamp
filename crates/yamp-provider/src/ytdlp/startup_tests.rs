@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::Provider;
-use crate::ytdlp::SUMS_FILE;
+use crate::ytdlp::{SUMS_FILE, YTDLP};
 
 const ASSET: &str = "yt-dlp_linux";
 
@@ -64,7 +64,6 @@ fn setup(setting: BinarySetting, dir: &Path, base: Option<&str>) -> Setup {
     let managed_bin = managed_path(dir, Platform::Unix);
     Setup {
         setting,
-        platform: Platform::Unix,
         path_bin: MISSING.into(),
         managed_bin: managed_bin.clone(),
         ffmpeg: MISSING.into(),
@@ -74,61 +73,79 @@ fn setup(setting: BinarySetting, dir: &Path, base: Option<&str>) -> Setup {
     }
 }
 
+/// A managed copy printing `v` in `dir/bin`.
+fn installed(dir: &Path, v: &str) -> PathBuf {
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    fake(&dir.join("bin"), "yt-dlp", v)
+}
+
 #[tokio::test]
-async fn unix_auto_uses_path_and_never_downloads() {
-    let (base, dir) = server(Some(&version_script("managed"))).await;
+async fn auto_prefers_path_and_leaves_the_managed_copy_alone() {
+    let (base, dir) = server(Some(&version_script("2026.03.03"))).await;
+    let managed = installed(dir.path(), "2025.06.06");
     let mut s = setup(BinarySetting::Auto, dir.path(), Some(&base));
     s.path_bin = fake(dir.path(), "yt-dlp", "2025.01.01");
     let (p, update) = YtDlp::start(s).await;
     assert!(update.is_none());
-    assert!(p.available());
     let st = p.status();
     assert_eq!(st.source.as_deref(), Some("path"));
     assert_eq!(st.version.as_deref(), Some("2025.01.01"));
     assert_eq!(st.message, None);
+    assert!(st.installable.is_empty());
+    assert_eq!(
+        std::fs::read(managed).unwrap(),
+        version_script("2025.06.06")
+    );
+}
+
+#[tokio::test]
+async fn missing_ytdlp_is_installable_and_never_downloaded() {
+    for setting in [BinarySetting::Auto, BinarySetting::Managed] {
+        let (base, dir) = server(Some(&version_script("2026.03.03"))).await;
+        let (p, update) = YtDlp::start(setup(setting, dir.path(), Some(&base))).await;
+        assert!(update.is_none(), "{setting:?}");
+        assert!(!p.available());
+        let st = p.status();
+        assert_eq!(st.source, None);
+        assert_eq!(st.message.as_deref(), Some("yt-dlp not installed"));
+        assert_eq!(st.installable, [YTDLP]);
+        assert!(!managed_path(dir.path(), Platform::Unix).exists());
+    }
+}
+
+#[tokio::test]
+async fn managed_setting_without_a_copy_uses_path_and_never_downloads() {
+    let (base, dir) = server(Some(&version_script("2026.03.03"))).await;
+    let mut s = setup(BinarySetting::Managed, dir.path(), Some(&base));
+    s.path_bin = fake(dir.path(), "yt-dlp", "2025.01.01");
+    let (p, update) = YtDlp::start(s).await;
+    assert!(update.is_none());
+    let st = p.status();
+    assert_eq!(st.source.as_deref(), Some("path"));
+    assert!(st.installable.is_empty());
     assert!(!managed_path(dir.path(), Platform::Unix).exists());
 }
 
 #[tokio::test]
-async fn unix_auto_without_path_installs_and_switches_to_managed() {
-    let (base, dir) = server(Some(&version_script("2026.03.03"))).await;
-    let s = setup(BinarySetting::Auto, dir.path(), Some(&base));
-    let (p, update) = YtDlp::start(s).await;
-    assert!(!p.available());
-    assert_eq!(p.status().message.as_deref(), Some("downloading yt-dlp"));
-    update.unwrap().await.unwrap();
-    assert!(p.available());
-    let st = p.status();
-    assert_eq!(st.source.as_deref(), Some("managed"));
-    assert_eq!(st.version.as_deref(), Some("2026.03.03"));
-    assert_eq!(st.message, None);
-    assert_eq!(p.executable().0, managed_path(dir.path(), Platform::Unix));
-}
-
-#[tokio::test]
-async fn managed_setting_falls_back_to_path_when_download_fails() {
-    let (base, dir) = server(None).await;
-    let mut s = setup(BinarySetting::Managed, dir.path(), Some(&base));
-    s.path_bin = fake(dir.path(), "yt-dlp", "2025.01.01");
-    let (p, update) = YtDlp::start(s).await;
-    assert_eq!(p.status().source.as_deref(), Some("path"));
-    update.unwrap().await.unwrap();
-    let st = p.status();
-    assert!(p.available());
-    assert_eq!(st.source.as_deref(), Some("path"));
-    let msg = st.message.unwrap();
-    assert!(
-        msg.contains("HTTP 500") && msg.contains("using yt-dlp from PATH"),
-        "{msg}"
-    );
+async fn selected_managed_copy_is_updated_in_the_background() {
+    for setting in [BinarySetting::Auto, BinarySetting::Managed] {
+        let (base, dir) = server(Some(&version_script("2026.03.03"))).await;
+        installed(dir.path(), "2025.06.06");
+        let (p, update) = YtDlp::start(setup(setting, dir.path(), Some(&base))).await;
+        assert_eq!(p.status().version.as_deref(), Some("2025.06.06"));
+        update.unwrap().await.unwrap();
+        let st = p.status();
+        assert_eq!(st.source.as_deref(), Some("managed"), "{setting:?}");
+        assert_eq!(st.version.as_deref(), Some("2026.03.03"));
+        assert_eq!(st.message, None);
+    }
 }
 
 #[tokio::test]
 async fn failed_update_keeps_the_installed_managed_copy() {
     let (base, dir) = server(None).await;
     let s = setup(BinarySetting::Managed, dir.path(), Some(&base));
-    std::fs::create_dir_all(dir.path().join("bin")).unwrap();
-    let managed = fake(&dir.path().join("bin"), "yt-dlp", "2025.06.06");
+    let managed = installed(dir.path(), "2025.06.06");
     let (p, update) = YtDlp::start(s).await;
     assert_eq!(p.status().source.as_deref(), Some("managed"));
     update.unwrap().await.unwrap();
@@ -143,18 +160,6 @@ async fn failed_update_keeps_the_installed_managed_copy() {
 }
 
 #[tokio::test]
-async fn failed_first_download_without_path_is_unavailable() {
-    let (base, dir) = server(None).await;
-    let s = setup(BinarySetting::Auto, dir.path(), Some(&base));
-    let (p, update) = YtDlp::start(s).await;
-    update.unwrap().await.unwrap();
-    assert!(!p.available());
-    let st = p.status();
-    assert_eq!(st.source, None);
-    assert!(st.message.unwrap().contains("HTTP 500"));
-}
-
-#[tokio::test]
 async fn path_setting_ignores_the_managed_copy() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("bin")).unwrap();
@@ -163,10 +168,9 @@ async fn path_setting_ignores_the_managed_copy() {
     let (p, update) = YtDlp::start(s).await;
     assert!(update.is_none());
     assert!(!p.available());
-    assert_eq!(
-        p.status().message.as_deref(),
-        Some("yt-dlp not found on PATH")
-    );
+    let st = p.status();
+    assert_eq!(st.message.as_deref(), Some("yt-dlp not found on PATH"));
+    assert!(st.installable.is_empty());
 }
 
 #[tokio::test]
@@ -174,12 +178,13 @@ async fn managed_without_platform_build_reports_it() {
     let dir = tempfile::tempdir().unwrap();
     let (p, update) = YtDlp::start(setup(BinarySetting::Managed, dir.path(), None)).await;
     assert!(update.is_none());
+    let st = p.status();
     assert!(
-        p.status()
-            .message
+        st.message
             .unwrap()
             .contains("no managed build for this platform")
     );
+    assert!(st.installable.is_empty());
 }
 
 #[tokio::test]

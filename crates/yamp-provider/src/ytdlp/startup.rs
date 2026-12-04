@@ -1,6 +1,7 @@
-//! Daemon startup (spec 023, M4–M8): picks the yt-dlp executable from the setting,
-//! detects the JavaScript runtime and ffmpeg, and keeps the managed copy up to date in the
-//! background, switching to it once it works.
+//! Daemon startup (spec 023 M7–M8, spec 026 WMD3–WMD5): picks the yt-dlp executable from
+//! the setting, detects the JavaScript runtime and ffmpeg, and keeps a selected managed
+//! copy up to date in the background. A missing yt-dlp is never downloaded here: the user
+//! installs it with `providers.install` (WMD4).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
@@ -20,7 +21,6 @@ pub const JS_RUNTIMES: [&str; 3] = ["deno", "node", "bun"];
 #[derive(Debug, Clone)]
 pub struct Setup {
     pub setting: BinarySetting,
-    pub platform: Platform,
     /// The yt-dlp command looked up on `PATH`.
     pub path_bin: PathBuf,
     /// The managed copy (`<data_dir>/bin/yt-dlp[.exe]`).
@@ -28,7 +28,8 @@ pub struct Setup {
     pub ffmpeg: PathBuf,
     /// `(name, command)`, most preferred first.
     pub js_runtimes: Vec<(String, PathBuf)>,
-    /// Installs/updates `managed_bin`; `None` if yt-dlp ships no binary for this platform.
+    /// Installs (on request) and updates `managed_bin`; `None` if yt-dlp ships no binary for
+    /// this platform.
     pub updater: Option<Updater>,
     /// The opt-in managed ffmpeg; its copy is used when `ffmpeg` doesn't run. `None`
     /// without a build for this platform.
@@ -40,7 +41,6 @@ impl Setup {
         let platform = Platform::current();
         Self {
             setting,
-            platform,
             path_bin: PathBuf::from("yt-dlp"),
             managed_bin: managed_path(data_dir, platform),
             ffmpeg: PathBuf::from("ffmpeg"),
@@ -56,13 +56,13 @@ impl Setup {
 
 impl YtDlp {
     /// Probes the PATH and managed executables, ffmpeg and the JS runtimes in parallel and
-    /// selects an executable (M5). When the setting manages a copy, an update runs in the
-    /// background (M4); its handle is returned so tests can wait for it. Never fails: with
-    /// no usable executable the provider is unavailable and its status says why (M6).
+    /// selects an executable (WMD3). When the managed copy is selected, an update runs in
+    /// the background (WMD5); its handle is returned so tests can wait for it. Never fails
+    /// and never installs: with no usable executable the provider is unavailable, its
+    /// status says why and lists `ytdlp` as installable when a managed build exists (WMD4).
     pub async fn start(setup: Setup) -> (Arc<Self>, Option<JoinHandle<()>>) {
         let Setup {
             setting,
-            platform,
             path_bin,
             managed_bin,
             ffmpeg,
@@ -99,12 +99,13 @@ impl YtDlp {
             ),
         }
 
-        let resolution = resolve(setting, platform, path_version.is_some());
+        let resolution = resolve(setting);
         let version = |s| match s {
             BinarySource::Managed => managed_version.clone(),
             BinarySource::Path => path_version.clone(),
         };
-        let updater = updater.filter(|_| resolution.manage);
+        // `path` never uses the managed copy, so there is nothing to install or update.
+        let updater = updater.filter(|_| setting != BinarySetting::Path);
         let current = match resolution.select(|s| version(s).is_some()) {
             Some(source) => Current {
                 bin: match source {
@@ -120,10 +121,10 @@ impl YtDlp {
                 source: None,
                 version: None,
                 message: Some(
-                    match (&updater, resolution.manage) {
-                        (Some(_), _) => "downloading yt-dlp",
-                        (None, true) => "yt-dlp not found (no managed build for this platform)",
-                        (None, false) => "yt-dlp not found on PATH",
+                    match (setting, &updater) {
+                        (BinarySetting::Path, _) => "yt-dlp not found on PATH",
+                        (_, Some(_)) => "yt-dlp not installed",
+                        (_, None) => "yt-dlp not installed (no managed build for this platform)",
                     }
                     .to_owned(),
                 ),
@@ -132,10 +133,18 @@ impl YtDlp {
         if current.source == Some(BinarySource::Path)
             && resolution.order[0] == BinarySource::Managed
         {
-            tracing::warn!("managed yt-dlp not usable yet; using the one on PATH");
+            tracing::warn!("managed yt-dlp not usable; using the one on PATH");
         }
-        let this = Arc::new(Self::new(current, ffmpeg, ffmpeg_installer, js_runtime));
-        let handle = updater.map(|u| tokio::spawn(update(Arc::downgrade(&this), u)));
+        let selected_managed = current.source == Some(BinarySource::Managed);
+        let background = updater.clone().filter(|_| selected_managed);
+        let this = Arc::new(Self::new(
+            current,
+            ffmpeg,
+            updater,
+            ffmpeg_installer,
+            js_runtime,
+        ));
+        let handle = background.map(|u| tokio::spawn(update(Arc::downgrade(&this), u)));
         (this, handle)
     }
 }
@@ -151,8 +160,8 @@ async fn detect_js(candidates: &[(String, PathBuf)]) -> Option<String> {
     None
 }
 
-/// Installs or updates the managed copy, then selects it if it runs (managed always comes
-/// first when yamp manages it). A failure keeps the current executable (M6).
+/// Updates the selected managed copy and switches to the new version once it runs. A
+/// failure keeps the current executable (WMD5).
 async fn update(this: Weak<YtDlp>, updater: Updater) {
     let result = updater.ensure_latest().await;
     let dest = updater.dest().to_path_buf();
