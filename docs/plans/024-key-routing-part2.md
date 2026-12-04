@@ -29,7 +29,7 @@ part 1).
 - [x] 3b. [M] Text inputs and the remaining panes dispatch through their tables: `Prompt`,
       `MetaForm`, the song form / tag prompt sub-layers, Settings and its edit, the
       lyrics pane.
-- [ ] 4. [S] Table consistency test (every entry has help text, no duplicate keys per
+- [x] 4. [S] Table consistency test (every entry has help text, no duplicate keys per
       layer); update `docs/modules/tui.md`.
 
 ## Review notes
@@ -61,3 +61,5 @@ part 1).
   `PROMPT_KEYS`, `MetaForm` looks up `FIELD_KEYS` then `FORM_TEXT_KEYS`. New
   `PATH_CONFIRM_KEYS` (Settings library path `[y/N]`, no help section). Settings and the
   lyrics pane look up their existing tables. No raw `KeyCode` match is left in dispatch.
+- Task 4: a "duplicate" = two patterns of one layer (all tables it looks up) with the
+  same code, phase and rank whose modifiers can both match; none found.

@@ -474,4 +474,90 @@ mod tests {
         );
         assert_eq!(h(k('x'), Phase::Capture), None);
     }
+
+    /// A layer's patterns (all the tables it looks up), with each entry's help row.
+    fn pats<A>(tables: &[&[Binding<A>]]) -> Vec<(KeyPat, Row)> {
+        tables
+            .iter()
+            .flat_map(|t| t.iter())
+            .flat_map(|b| b.pats.iter().map(move |(p, _)| (*p, b.row())))
+            .collect()
+    }
+
+    /// Two patterns tie in a lookup: same code and phase, same rank, and some modifiers
+    /// match both.
+    fn clash(a: &KeyPat, b: &KeyPat) -> bool {
+        a.code == b.code
+            && a.phase == b.phase
+            && a.rank() == b.rank()
+            && !(a.need | b.need).intersects(a.deny | b.deny)
+    }
+
+    /// Spec 024 acceptance: every table entry has a help line, and no two patterns of one
+    /// layer tie for a key.
+    #[test]
+    fn tables_have_help_and_no_duplicate_keys() {
+        use crate::app::*;
+        use crate::views::{
+            download, input, library, list_pane, logs, meta_form, now_playing, queue, quit,
+            settings, song,
+        };
+        let layers: Vec<(&str, Vec<(KeyPat, Row)>)> = vec![
+            ("root", pats(&[ROOT_KEYS])),
+            ("main", pats(&[MAIN_KEYS, NOW_PLAYING_KEYS])),
+            ("quit", pats(&[quit::QUIT_KEYS])),
+            ("help", pats(&[HELP_OVERLAY_KEYS])),
+            ("delete", pats(&[DELETE_KEYS])),
+            ("output", pats(&[now_playing::OUTPUT_KEYS])),
+            ("lyrics", pats(&[now_playing::LYRICS_KEYS])),
+            ("song", pats(&[song::SONG_KEYS])),
+            ("song reset", pats(&[song::RESET_KEYS])),
+            ("song format", pats(&[song::LYRICS_FORMAT_KEYS])),
+            (
+                "song form",
+                [
+                    pats(&[meta_form::FIELD_KEYS]),
+                    pats(&[input::FORM_TEXT_KEYS]),
+                ]
+                .concat(),
+            ),
+            ("prompt", pats(&[input::PROMPT_KEYS])),
+            ("queue", pats(&[queue::QUEUE_KEYS])),
+            ("library", pats(&[library::LIBRARY_KEYS])),
+            ("logs", pats(&[logs::LOGS_KEYS])),
+            ("jobs", pats(&[download::JOBS_KEYS])),
+            (
+                "search",
+                pats(&[download::SEARCH_KEYS, download::INSTALL_KEYS]),
+            ),
+            ("filter", pats(&[list_pane::FILTER_KEYS])),
+            ("search field", pats(&[list_pane::SEARCH_FIELD_KEYS])),
+            ("settings", pats(&[settings::SETTINGS_KEYS])),
+            ("path confirm", pats(&[settings::PATH_CONFIRM_KEYS])),
+        ];
+        // The check itself: same rank and overlapping modifiers tie; a needed modifier
+        // or another phase doesn't.
+        let up = KeyCode::Up;
+        assert!(clash(&KeyPat::plain(up), &KeyPat::any(up)));
+        assert!(!clash(&KeyPat::plain(up), &KeyPat::alt(up)));
+        assert!(!clash(&KeyPat::alt(up), &KeyPat::alt(up).capture()));
+        assert!(clash(
+            &KeyPat::text(KeyModifiers::CONTROL),
+            &KeyPat::text(KeyModifiers::ALT)
+        ));
+        for (layer, pats) in &layers {
+            for (i, (p, (keys, help, _))) in pats.iter().enumerate() {
+                assert!(
+                    !keys.is_empty() && !help.is_empty(),
+                    "{layer}: {p:?} has no help line"
+                );
+                for (q, (other, _, _)) in &pats[i + 1..] {
+                    assert!(
+                        !clash(p, q),
+                        "{layer}: {p:?} ({keys}) and {q:?} ({other}) share a key"
+                    );
+                }
+            }
+        }
+    }
 }

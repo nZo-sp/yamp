@@ -459,7 +459,9 @@ and the quit dialog. Connect (T2): the first connect gives no toast when `owned_
   Settings (`SETTINGS_KEYS`; its library path confirm `PATH_CONFIRM_KEYS`, `y`/`Y`, other
   keys cancel) and the lyrics pane (`LYRICS_KEYS`). Overlay and sub-layer tables have no
   help section. A key not in a layer's table does nothing there; only typed text reads
-  the char from the event. Help keys text is written out (not derived), and keys
+  the char from the event. Every table is listed per layer in
+  `route::tests::tables_have_help_and_no_duplicate_keys` (each entry has a help line, no
+  two patterns of one layer tie in `lookup`): add a new table there. Help keys text is written out (not derived), and keys
   without their own help row are grouped under a related row (e.g. `Backspace` under
   `C-u  C-w`). Every `Pane::section()` (and `Song`, `Song form`, `Search field`,
   `Prompts`, `Filter`) must name a help section (tested).
