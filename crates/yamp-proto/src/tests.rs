@@ -37,7 +37,19 @@ fn job(state: DownloadState) -> DownloadJob {
         },
         path: None,
         error: None,
+        needs: None,
     }
+}
+
+#[test]
+fn job_needs_is_absent_unless_set() {
+    let mut j = job(DownloadState::Failed);
+    assert!(serde_json::to_value(&j).unwrap().get("needs").is_none());
+    j.error = Some("no m4a".into());
+    j.needs = Some("ffmpeg".into());
+    let v = serde_json::to_value(&j).unwrap();
+    assert_eq!(v["needs"], "ffmpeg");
+    assert_eq!(serde_json::from_value::<DownloadJob>(v).unwrap(), j);
 }
 
 fn status() -> Status {

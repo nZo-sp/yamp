@@ -100,6 +100,10 @@ pub enum Error {
     Invalid(String),
     #[error("{0}")]
     Failed(String),
+    /// Failed because `component` is missing; installing it (one of the provider's
+    /// installable components) may fix it (spec 026 WMD8).
+    #[error("{message}")]
+    Needs { component: String, message: String },
 }
 
 /// A source of downloadable tracks.

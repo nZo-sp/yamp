@@ -233,8 +233,11 @@ async fn missing_m4a_without_ffmpeg_gives_a_clear_error() {
                   touch \"$DEST/x [abc].m4a.part\"\nexit 1\n";
     let dir = dest(script);
     let (r, _) = run_fake(dir.path(), "abc", false).await;
-    let Err(Error::Failed(m)) = r else { panic!() };
-    assert!(m.contains("ffmpeg"), "{m}");
+    let Err(Error::Needs { component, message }) = r else {
+        panic!("{r:?}")
+    };
+    assert_eq!(component, super::super::FFMPEG);
+    assert!(message.contains("ffmpeg"), "{message}");
     assert!(
         !dir.path().join("x [abc].m4a.part").exists(),
         "partial removed"

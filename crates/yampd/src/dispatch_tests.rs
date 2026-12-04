@@ -791,11 +791,19 @@ fn job_paths_are_library_relative() {
         path: Some(PathBuf::from("/m/dl/a b.m4a")),
         meta: None,
         error: None,
+        needs: None,
     };
     let root = std::path::Path::new("/m");
     assert_eq!(job_dto(j.clone(), root).path.as_deref(), Some("dl/a b.m4a"));
+    assert_eq!(job_dto(j.clone(), root).needs, None);
     j.path = Some(PathBuf::from("/elsewhere/a.m4a"));
-    assert_eq!(job_dto(j, root).path.as_deref(), Some("/elsewhere/a.m4a"));
+    assert_eq!(
+        job_dto(j.clone(), root).path.as_deref(),
+        Some("/elsewhere/a.m4a")
+    );
+    j.state = yamp_provider::JobState::Failed;
+    j.needs = Some("ffmpeg".into());
+    assert_eq!(job_dto(j, root).needs.as_deref(), Some("ffmpeg"));
 }
 
 #[tokio::test]

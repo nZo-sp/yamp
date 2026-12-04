@@ -2265,6 +2265,7 @@ mod tests {
             progress: Default::default(),
             path: None,
             error: None,
+            needs: None,
         };
         app.store.set_downloads(vec![job.clone()]);
         app.store.apply(Event::DownloadFinished {

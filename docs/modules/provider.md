@@ -25,6 +25,8 @@ Dropping a `download` future must clean up (kill the child process).
 `download(name, id) -> DownloadJob` (needs a runtime), `jobs()` (oldest first),
 `subscribe()`, `set_dest_dir`, `shutdown()`.
 - Jobs: `Queued → Running → Done | Failed`. At most 2 run at once (fair semaphore, FIFO).
+  A failed job has `error` (the message) and, when the provider returned
+  `Error::Needs { component, .. }`, `needs = Some(component)` (spec 026 WMD8).
 - `download` of a track that is already queued/running returns that job; so does one with
   a `Done` job whose file still exists (newest first, no event). Deleted file → new job.
 - Track metadata comes from a cache of the last 500 search results; an unknown id gets
@@ -51,7 +53,9 @@ mapping: `UnknownProvider` → `not_found`, `Unavailable` → `unavailable`, `Fa
 
 ## Errors
 `UnknownProvider(name)`, `Unavailable(name)` (provider not available or manager shut
-down), `Invalid(msg)` (request the provider can't act on → `invalid_params`), `Failed(msg)`.
+down), `Invalid(msg)` (request the provider can't act on → `invalid_params`), `Failed(msg)`,
+`Needs { component, message }` (failed for lack of an installable component; displays as
+`message`, → `provider_failed`).
 
 ## yt-dlp provider (`ytdlp/`)
 Name `ytdlp`. The executable in use (`Current { bin, source, version, message }`) sits
@@ -133,7 +137,7 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   %(title)s [%(id)s].%(ext)s"`. With ffmpeg: `-f "bestaudio[ext=m4a]/bestaudio" -x
   --audio-format "m4a>m4a/mp3"` (m4a kept, anything else → mp3). Without: `-f
   bestaudio[ext=m4a]`; yt-dlp's "Requested format is not available" becomes a clear
-  "no m4a ... ffmpeg not installed" error. Windows also passes `--encoding utf-8`. The final path comes from `--print
+  "no m4a ... ffmpeg not installed" `Error::Needs { component: "ffmpeg" }`. Windows also passes `--encoding utf-8`. The final path comes from `--print
   after_move:yamp-file %(filepath)s` and must exist. With ffmpeg only,
   `--embed-metadata` writes yt-dlp's own tags (it is a postprocessor; without ffmpeg the
   m4a carries none).

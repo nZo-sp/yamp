@@ -33,7 +33,7 @@ dependency modal. Spec 026, all decisions.
   `.part` on drop (cancel); on success probe + select managed, clear the message,
   `ProviderChanged`. Verify: `managed_tests`/`startup_tests` with the fake release server
   (progress, checksum failure, cancel, becomes available).
-- [ ] 5. [M] `needs` (WMD8): provider error carrying a component; manager stores it on
+- [x] 5. [M] `needs` (WMD8): provider error carrying a component; manager stores it on
   the job; `DownloadJob.needs` in proto + daemon mapping; set on the no-m4a failure.
   Verify: download, manager, proto and dispatch tests.
 - [ ] 6. [M] TUI dependency modal for yt-dlp (WMD9): overlay layer + keys (`⏎` download,

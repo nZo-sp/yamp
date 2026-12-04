@@ -12,7 +12,7 @@ use crate::{BoxFuture, Download, TrackMeta};
 #[derive(Default)]
 struct Fake {
     available: bool,
-    gates: Mutex<HashMap<String, oneshot::Receiver<Result<(), String>>>>,
+    gates: Mutex<HashMap<String, oneshot::Receiver<Result<(), Error>>>>,
     running: AtomicUsize,
     max_running: AtomicUsize,
     dropped: AtomicUsize,
@@ -30,7 +30,7 @@ impl Fake {
     }
 
     /// Registers a gate for `id`; send on it to end the download.
-    fn gate(&self, id: &str) -> oneshot::Sender<Result<(), String>> {
+    fn gate(&self, id: &str) -> oneshot::Sender<Result<(), Error>> {
         let (tx, rx) = oneshot::channel();
         self.gates.lock().unwrap().insert(id.to_owned(), rx);
         tx
@@ -80,8 +80,7 @@ impl Provider for Fake {
             });
             if let Some(g) = gate {
                 g.await
-                    .unwrap_or(Err("gate dropped".into()))
-                    .map_err(Error::Failed)?;
+                    .unwrap_or(Err(Error::Failed("gate dropped".into())))?;
             }
             self.installable.lock().unwrap().retain(|c| c != component);
             Ok(())
@@ -121,8 +120,7 @@ impl Provider for Fake {
             });
             if let Some(g) = gate {
                 g.await
-                    .unwrap_or(Err("gate dropped".into()))
-                    .map_err(Error::Failed)?;
+                    .unwrap_or(Err(Error::Failed("gate dropped".into())))?;
             }
             Ok(Download {
                 path: dest_dir.join(format!("{}.m4a", track.id)),
@@ -255,13 +253,34 @@ async fn failure_emits_failed_with_the_error() {
     let mut rx = m.subscribe();
     let gate = fake.gate("x");
     m.download("fake", "x").unwrap();
-    gate.send(Err("boom".into())).unwrap();
+    gate.send(Err(Error::Failed("boom".into()))).unwrap();
     let Event::Failed(j) = next_final(&mut rx).await else {
         panic!()
     };
     assert_eq!(j.state, JobState::Failed);
     assert_eq!(j.error.as_deref(), Some("boom"));
+    assert_eq!(j.needs, None);
     assert_eq!(j.path, None);
+}
+
+#[tokio::test]
+async fn a_missing_component_is_kept_on_the_failed_job() {
+    let fake = Fake::new(true);
+    let (m, _) = manager(&fake);
+    let mut rx = m.subscribe();
+    let gate = fake.gate("x");
+    m.download("fake", "x").unwrap();
+    gate.send(Err(Error::Needs {
+        component: "dep".into(),
+        message: "needs dep".into(),
+    }))
+    .unwrap();
+    let Event::Failed(j) = next_final(&mut rx).await else {
+        panic!()
+    };
+    assert_eq!(j.error.as_deref(), Some("needs dep"));
+    assert_eq!(j.needs.as_deref(), Some("dep"));
+    assert_eq!(m.jobs()[0].needs.as_deref(), Some("dep"));
 }
 
 #[tokio::test]
@@ -376,6 +395,7 @@ fn prune_keeps_active_and_newest_finished() {
             path: None,
             meta: None,
             error: None,
+            needs: None,
         },
         task: None,
     };
@@ -450,7 +470,7 @@ async fn failed_install_is_kept_until_the_next_one() {
     let (m, _) = manager(&fake);
     let mut rx = m.subscribe();
     m.install("fake", "dep").unwrap();
-    gate.send(Err("boom".into())).unwrap();
+    gate.send(Err(Error::Failed("boom".into()))).unwrap();
     let failed = loop {
         let i = next_changed(&mut rx).await.install.unwrap();
         if !i.running {

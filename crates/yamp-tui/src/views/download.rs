@@ -807,6 +807,7 @@ mod tests {
             progress: DownloadProgress::default(),
             path: None,
             error: None,
+            needs: None,
         }
     }
 

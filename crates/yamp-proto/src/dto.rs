@@ -351,6 +351,10 @@ pub struct DownloadJob {
     pub path: Option<String>,
     /// When `failed`.
     pub error: Option<String>,
+    /// When `failed` for lack of a component the provider can install (e.g. `ffmpeg`);
+    /// absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<String>,
 }
 
 fn yes() -> bool {

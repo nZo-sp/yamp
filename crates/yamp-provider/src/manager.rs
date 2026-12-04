@@ -54,6 +54,8 @@ pub struct DownloadJob {
     pub meta: Option<TrackMeta>,
     /// Set when `state == Failed`.
     pub error: Option<String>,
+    /// When failed for lack of a component ([`Error::Needs`]): that component.
+    pub needs: Option<String>,
 }
 
 /// A job changed. Each carries the job's full state.
@@ -300,6 +302,7 @@ impl ProviderManager {
             path: None,
             meta: None,
             error: None,
+            needs: None,
         };
         st.next_id += 1;
         let task = tokio::spawn(run_job(
@@ -427,6 +430,9 @@ impl Inner {
                 Err(e) => {
                     job.info.state = JobState::Failed;
                     job.info.error = Some(e.to_string());
+                    if let Error::Needs { component, .. } = e {
+                        job.info.needs = Some(component);
+                    }
                 }
             }
             let info = job.info.clone();

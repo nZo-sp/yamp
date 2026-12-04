@@ -157,11 +157,12 @@ pub(super) async fn download(
     if !status.success() {
         let text = String::from_utf8_lossy(&err);
         if !ffmpeg.works() && text.contains(NO_FORMAT) {
-            return Err(Error::Failed(
-                "no m4a audio for this track, and ffmpeg (needed to convert to mp3) is not \
-                 installed"
+            return Err(Error::Needs {
+                component: super::FFMPEG.into(),
+                message: "no m4a audio for this track, and ffmpeg (needed to convert to mp3) \
+                          is not installed"
                     .into(),
-            ));
+            });
         }
         return Err(Error::Failed(super::failure_message(&err, status)));
     }

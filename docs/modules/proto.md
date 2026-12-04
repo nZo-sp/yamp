@@ -56,6 +56,7 @@ yamp crates (the TUI links it without SQLite or audio).
   `40 · 400^(i/64)` to `40 · 400^((i+1)/64)` Hz) goes only to the WS connection that
   subscribed; never broadcast, never in a snapshot.
 - `DownloadJob.path` is library-relative (`/`-separated) when inside the library, else
-  absolute.
+  absolute. `DownloadJob.needs` (omitted unless set): on a failed job, the component whose
+  absence caused the failure (`ffmpeg`), so clients can offer to install it.
 - `provider_changed` carries the provider's current `ProviderInfo`, including install
   progress or the last install error.

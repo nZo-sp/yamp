@@ -1044,7 +1044,7 @@ fn provider_err(e: yamp_provider::Error) -> ApiError {
         E::UnknownProvider(_) => ErrorCode::NotFound,
         E::Unavailable(_) => ErrorCode::Unavailable,
         E::Invalid(_) => ErrorCode::InvalidParams,
-        E::Failed(_) => ErrorCode::ProviderFailed,
+        E::Failed(_) | E::Needs { .. } => ErrorCode::ProviderFailed,
     };
     ApiError::new(code, e.to_string())
 }
@@ -1112,6 +1112,7 @@ pub fn job_dto(j: yamp_provider::DownloadJob, root: &std::path::Path) -> proto::
         progress: progress_dto(j.progress),
         path,
         error: j.error,
+        needs: j.needs,
     }
 }
 
