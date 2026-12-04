@@ -11,7 +11,6 @@ use super::tests::{
 };
 use super::*;
 use crate::views::list_pane::ListPane;
-use crate::views::song::PendingLyrics;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 type Requests = UnboundedReceiver<(Method, Tag)>;
@@ -121,14 +120,6 @@ const TARGETS: &[(&str, Setup)] = &[
         open_song(a);
         a.on_key(key(KeyCode::Char('t')));
     }),
-    ("Song/LyricsFormat", |a| {
-        open_song(a);
-        a.song.pending = Some(PendingLyrics {
-            id: 1,
-            text: "x".into(),
-            guess: yamp_proto::LyricsFormat::Plain,
-        });
-    }),
     ("Song/ResetConfirm", |a| {
         open_song(a);
         a.on_key(key(KeyCode::Char('X')));
@@ -224,10 +215,9 @@ fn snapshot(app: &App) -> Vec<(&'static str, String)> {
         (
             "song",
             format!(
-                "form={} prompt={:?} pending={} reset={} tag={} scroll={}",
+                "form={} prompt={:?} reset={} tag={} scroll={}",
                 song.form.is_some(),
                 song.prompt.as_ref().map(|p| p.text.as_str()),
-                song.pending.is_some(),
                 song.confirm_reset,
                 song.selected_tag,
                 song.scroll

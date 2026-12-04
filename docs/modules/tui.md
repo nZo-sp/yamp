@@ -105,7 +105,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
     cursor's song); `Del` asks for confirmation, then submits a best-effort bulk deletion and
    reloads the pane;
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
-  prompt, lyrics format choice, metadata form, play stats line `plays: N · last: 3h ago`,
+  prompt, metadata form, play stats line `plays: N · last: 3h ago`,
    `confirm_reset`; `D` asks for confirmation before deleting the song and its file; lyrics header
    `(lrc|plain · yours|lrclib)`);
   `meta_form.rs`: `MetaForm` (title/artist/album/year/genre fields; submit → the
@@ -272,8 +272,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   thread doesn't steal the editor's keys), turns mouse capture off, calls
   `ratatui::restore()`, awaits the editor
   (the WS task keeps running), then `resume_terminal` (which turns mouse capture back on) and a new `EventStream`. Unchanged
-  text is ignored, blank text deletes the lyrics, otherwise the footer asks plain/lrc
-  (preselected: lrc if a line starts with a `[mm:ss` time tag).
+  text is ignored, blank text deletes the lyrics, otherwise it is saved at once as lrc
+  if a line starts with a `[mm:ss` time tag, else as plain (`SongView::edited`).
    The command comes from the TUI `Editor` setting, falling back through `VISUAL`, `EDITOR`,
    and `vi`.
 
@@ -341,7 +341,7 @@ derived from the state when the key arrives and stays fixed for the dispatch:
 - `Root → Overlay` (quit prompt, help, delete confirm, dependency modal; at most one)
   while one is shown;
 - else `App::main_path`: `Root → Main → top modal | focused pane → [child]`, the child
-  being the modal's/pane's `KeyLayer::child`: `Song(ResetConfirm|LyricsFormat|Form|
+  being the modal's/pane's `KeyLayer::child`: `Song(ResetConfirm|Form|
   Prompt)` (`SongView::layer()`, in that precedence), `Filter(p)` (cursor on the pane's
   filter row / the search field) or `SettingsEdit`.
 

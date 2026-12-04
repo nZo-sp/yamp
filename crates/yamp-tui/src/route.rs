@@ -28,7 +28,6 @@ pub enum Overlay {
 pub enum SongLayer {
     Form,
     Prompt,
-    LyricsFormat,
     ResetConfirm,
 }
 
@@ -515,7 +514,6 @@ mod tests {
             ("lyrics", pats(&[now_playing::LYRICS_KEYS])),
             ("song", pats(&[song::SONG_KEYS])),
             ("song reset", pats(&[song::RESET_KEYS])),
-            ("song format", pats(&[song::LYRICS_FORMAT_KEYS])),
             (
                 "song form",
                 [

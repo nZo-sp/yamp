@@ -560,10 +560,10 @@ o        redraw=true (nothing)
 space    redraw=true (nothing)
 Esc      redraw=true
     context: Song form -> Song
-    song: form=true prompt=None pending=false reset=false tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=true prompt=None reset=false tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 Enter    redraw=true
     context: Song form -> Song
-    song: form=true prompt=None pending=false reset=false tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=true prompt=None reset=false tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
     notice: None -> Some("no changes")
 Tab      redraw=true (nothing)
 S-Tab    redraw=true (nothing)
@@ -583,62 +583,29 @@ C-c      redraw=true
 
 ## Song/Prompt
 x        redraw=true
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=Some("x") pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=Some("x") reset=false tag=0 scroll=0
 a        redraw=true
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=Some("a") pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=Some("a") reset=false tag=0 scroll=0
 y        redraw=true
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=Some("y") pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=Some("y") reset=false tag=0 scroll=0
 n        redraw=true
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=Some("n") pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=Some("n") reset=false tag=0 scroll=0
 q        redraw=true
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=Some("q") pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=Some("q") reset=false tag=0 scroll=0
 ?        redraw=true
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=Some("?") pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=Some("?") reset=false tag=0 scroll=0
 o        redraw=true
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=Some("o") pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=Some("o") reset=false tag=0 scroll=0
 /        redraw=true
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=Some("/") pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=Some("/") reset=false tag=0 scroll=0
 space    redraw=true
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=Some(" ") pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=Some(" ") reset=false tag=0 scroll=0
 Esc      redraw=true
     context: Prompts -> Song
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 Enter    redraw=true
     context: Prompts -> Song
-    song: form=false prompt=Some("") pending=false reset=false tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
-Tab      redraw=true (nothing)
-S-Tab    redraw=true (nothing)
-Left     redraw=true (nothing)
-Right    redraw=true (nothing)
-Down     redraw=true (nothing)
-A-1      redraw=true
-    modals: [Song] -> []
-    context: Prompts -> Queue
-A-Right  redraw=true
-    view: NowPlaying -> Library
-    pane: Queue -> Library
-    modals: [Song] -> []
-    context: Prompts -> Library
-C-c      redraw=true
-    quit_prompt: Hidden -> Asking { owned: false }
-
-## Song/LyricsFormat
-x        redraw=true (nothing)
-a        redraw=true (nothing)
-y        redraw=true (nothing)
-n        redraw=true (nothing)
-q        redraw=true (nothing)
-?        redraw=true (nothing)
-o        redraw=true (nothing)
-/        redraw=true (nothing)
-space    redraw=true (nothing)
-Esc      redraw=true
-    context: Prompts -> Song
-    song: form=false prompt=None pending=true reset=false tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
-Enter    redraw=true
-    context: Prompts -> Song
-    song: form=false prompt=None pending=true reset=false tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
-    request Command("library.set_lyrics") SetLyrics { id: 1, text: "x", format: Plain }
+    song: form=false prompt=Some("") reset=false tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 Tab      redraw=true (nothing)
 S-Tab    redraw=true (nothing)
 Left     redraw=true (nothing)
@@ -658,53 +625,53 @@ C-c      redraw=true
 ## Song/ResetConfirm
 x        redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 a        redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 y        redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
     request PlaysReset ResetPlays { id: 1 }
 n        redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 q        redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 ?        redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 o        redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 /        redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 space    redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 Esc      redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 Enter    redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 Tab      redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 S-Tab    redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 Left     redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 Right    redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 Down     redraw=true
     context: Prompts -> Song
-    song: form=false prompt=None pending=false reset=true tag=0 scroll=0 -> form=false prompt=None pending=false reset=false tag=0 scroll=0
+    song: form=false prompt=None reset=true tag=0 scroll=0 -> form=false prompt=None reset=false tag=0 scroll=0
 A-1      redraw=true
     modals: [Song] -> []
     context: Prompts -> Queue

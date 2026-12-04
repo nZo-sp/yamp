@@ -82,12 +82,6 @@
  ⏎ Esc submit/cancel  ? help
 
 
-## Song/LyricsFormat (Prompts)
- ⏎ Esc submit/cancel  ? help
-
- ⏎ Esc submit/cancel  ? help
-
-
 ## Song/ResetConfirm (Prompts)
  ⏎ Esc submit/cancel  ? help
 

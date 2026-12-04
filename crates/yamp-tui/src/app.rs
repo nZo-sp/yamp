@@ -1131,17 +1131,15 @@ impl App {
         }
     }
 
-    /// Hands the terminal to `$EDITOR` for the song view's lyrics, then sends the result
-    /// (or asks for the format first).
+    /// Hands the terminal to `$EDITOR` for the song view's lyrics, then sends the result.
     async fn run_lyrics_editor(&mut self) {
         let Some((id, text, ext)) = self.song.lyrics_for_editing() else {
             return;
         };
         match editor::edit(&text, ext, &self.settings.editor).await {
             Ok(new) => match self.song.edited(id, new) {
-                Some(Some(method)) => self.command(method),
-                Some(None) => self.info("lyrics unchanged".into()),
-                None => {}
+                Some(method) => self.command(method),
+                None => self.info("lyrics unchanged".into()),
             },
             Err(e) => self.error(format!("editor: {e:#}")),
         }

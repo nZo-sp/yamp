@@ -16,15 +16,6 @@ use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, SongLayer, lookup};
 
-/// Edited lyrics waiting for the plain/lrc choice.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PendingLyrics {
-    pub id: SongId,
-    pub text: String,
-    /// Preselected format (`Enter`).
-    pub guess: LyricsFormat,
-}
-
 #[derive(Debug, Default)]
 pub struct SongView {
     /// The song shown; `None` until one is opened.
@@ -33,7 +24,6 @@ pub struct SongView {
     pub selected_tag: usize,
     pub scroll: u16,
     pub prompt: Option<Prompt>,
-    pub pending: Option<PendingLyrics>,
     /// The metadata form (`E`), drawn over the tags and lyrics.
     pub form: Option<MetaForm>,
     /// `X` asked "Reset play stats? [y/N]".
@@ -68,8 +58,6 @@ impl SongView {
     pub fn layer(&self) -> Option<SongLayer> {
         if self.confirm_reset {
             Some(SongLayer::ResetConfirm)
-        } else if self.pending.is_some() {
-            Some(SongLayer::LyricsFormat)
         } else if self.form.is_some() {
             Some(SongLayer::Form)
         } else if self.prompt.is_some() {
@@ -89,38 +77,36 @@ impl SongView {
         })
     }
 
-    /// Called with the editor's result. Returns the command to send at once (no change, or
-    /// blank text = delete), or `None` when the format must be chosen first.
-    pub fn edited(&mut self, id: SongId, text: String) -> Option<Option<Method>> {
+    /// Called with the editor's result: `None` when unchanged, else the `SetLyrics` to send
+    /// (blank text deletes; otherwise lrc if any line starts with a time tag, else plain).
+    pub fn edited(&self, id: SongId, text: String) -> Option<Method> {
         let before = self
             .detail
             .as_ref()
             .and_then(|d| d.lyrics.as_ref())
             .map(|l| l.text.as_str());
         if before.unwrap_or("").trim_end() == text.trim_end() {
-            return Some(None);
+            return None;
         }
         if text.trim().is_empty() {
-            return Some(Some(Method::SetLyrics {
+            return Some(Method::SetLyrics {
                 id,
                 text: String::new(),
                 format: LyricsFormat::Plain,
-            }));
+            });
         }
-        let guess = if looks_like_lrc(&text) {
+        let format = if looks_like_lrc(&text) {
             LyricsFormat::Lrc
         } else {
             LyricsFormat::Plain
         };
-        self.pending = Some(PendingLyrics { id, text, guess });
-        None
+        Some(Method::SetLyrics { id, text, format })
     }
 
     /// A key for the open sub-layer ([`Self::layer`]), else for the modal itself.
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
         match self.layer() {
             Some(SongLayer::ResetConfirm) => self.reset_key(key),
-            Some(SongLayer::LyricsFormat) => self.format_key(key),
             Some(SongLayer::Form) => self.form_key(key),
             Some(SongLayer::Prompt) => self.prompt_key(key),
             None => self.modal_key(key),
@@ -134,29 +120,6 @@ impl SongView {
             (Some(ResetKey::Yes), Some(d)) => Action::ResetPlays(d.song.id),
             _ => Action::Redraw,
         }
-    }
-
-    /// The lyrics format choice ([`LYRICS_FORMAT_KEYS`]); other keys keep it open.
-    fn format_key(&mut self, key: KeyEvent) -> Action {
-        let Some(p) = &self.pending else {
-            return Action::Ignored;
-        };
-        let format = match lookup(&[LYRICS_FORMAT_KEYS], key, Phase::Bubble) {
-            Some(FormatKey::Plain) => LyricsFormat::Plain,
-            Some(FormatKey::Lrc) => LyricsFormat::Lrc,
-            Some(FormatKey::Guess) => p.guess,
-            Some(FormatKey::Discard) => {
-                self.pending = None;
-                return Action::Redraw;
-            }
-            None => return Action::Redraw,
-        };
-        let p = self.pending.take().expect("checked above");
-        Action::Command(Method::SetLyrics {
-            id: p.id,
-            text: p.text,
-            format,
-        })
     }
 
     fn form_key(&mut self, key: KeyEvent) -> Action {
@@ -389,22 +352,6 @@ impl SongView {
             let mut line = Line::from(" Reset play stats?  ").bold();
             line.extend(super::hints(&[("y", "reset"), ("n/Esc", "keep")]).spans);
             f.render_widget(line, footer);
-        } else if let Some(p) = &self.pending {
-            let guess = match p.guess {
-                LyricsFormat::Plain => "plain",
-                LyricsFormat::Lrc => "lrc",
-            };
-            let mut line = Line::from(" Save lyrics as: ").bold();
-            line.extend(
-                super::hints(&[
-                    ("p", "plain"),
-                    ("l", "lrc"),
-                    ("⏎", guess),
-                    ("Esc", "discard"),
-                ])
-                .spans,
-            );
-            f.render_widget(line, footer);
         } else if let Some(p) = &self.prompt {
             p.draw(f, footer);
         } else {
@@ -490,44 +437,6 @@ pub const RESET_KEYS: &[Binding<ResetKey>] = &[Binding {
     help: "reset play stats (any other key cancels)",
     bar: None,
 }];
-
-/// The lyrics format choice's keys (spec 024 `Song(LyricsFormat)`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FormatKey {
-    Plain,
-    Lrc,
-    /// Enter: the guessed format.
-    Guess,
-    Discard,
-}
-
-/// The lyrics format choice's table (no help section: the footer says it).
-pub const LYRICS_FORMAT_KEYS: &[Binding<FormatKey>] = &[
-    Binding {
-        pats: &[(KeyPat::any(KeyCode::Char('p')), FormatKey::Plain)],
-        keys: "p",
-        help: "save as plain lyrics",
-        bar: None,
-    },
-    Binding {
-        pats: &[(KeyPat::any(KeyCode::Char('l')), FormatKey::Lrc)],
-        keys: "l",
-        help: "save as timed (lrc) lyrics",
-        bar: None,
-    },
-    Binding {
-        pats: &[(KeyPat::any(KeyCode::Enter), FormatKey::Guess)],
-        keys: "⏎",
-        help: "save in the guessed format",
-        bar: None,
-    },
-    Binding {
-        pats: &[(KeyPat::any(KeyCode::Esc), FormatKey::Discard)],
-        keys: "Esc",
-        help: "discard the edit",
-        bar: None,
-    },
-];
 
 /// The song modal's table (help section `Song`).
 pub const SONG_KEYS: &[Binding<SongKey>] = &[
@@ -770,31 +679,28 @@ mod tests {
         let mut v = view(&[], Some("old"));
         assert_eq!(v.on_key(key(KeyCode::Char('e'))), Action::EditLyrics);
         // Unchanged (modulo trailing newline): nothing to send.
-        assert_eq!(v.edited(7, "old\n".into()), Some(None));
+        assert_eq!(v.edited(7, "old\n".into()), None);
         // Blank: delete at once.
         assert!(matches!(
             v.edited(7, " \n".into()),
-            Some(Some(Method::SetLyrics { ref text, .. })) if text.is_empty()
+            Some(Method::SetLyrics { ref text, .. }) if text.is_empty()
         ));
-        // Changed: ask for the format, guessing lrc.
-        assert_eq!(v.edited(7, "[00:01.00] hi\n".into()), None);
-        assert!(v.layer().is_some());
-        assert_eq!(v.on_key(key(KeyCode::Char('x'))), Action::Redraw);
+        // Changed: saved at once, lrc when a line starts with a time tag.
         assert_eq!(
-            v.on_key(key(KeyCode::Enter)),
-            Action::Command(Method::SetLyrics {
+            v.edited(7, "[00:01.00] hi\n".into()),
+            Some(Method::SetLyrics {
                 id: 7,
                 text: "[00:01.00] hi\n".into(),
                 format: LyricsFormat::Lrc
             })
         );
-        assert_eq!(v.edited(7, "new words".into()), None);
-        assert!(matches!(
-            v.on_key(key(KeyCode::Char('l'))),
-            Action::Command(Method::SetLyrics {
-                format: LyricsFormat::Lrc,
-                ..
+        assert_eq!(
+            v.edited(7, "new words".into()),
+            Some(Method::SetLyrics {
+                id: 7,
+                text: "new words".into(),
+                format: LyricsFormat::Plain
             })
-        ));
+        );
     }
 }
