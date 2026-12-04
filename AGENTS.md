@@ -111,15 +111,8 @@ doc is deleted.
 
 | Doc | Read when |
 |---|---|
-| `docs/specs/025-child-daemon.md` | Auto-started daemon as a child of `yamp`: stdin-pipe lifetime link, `--child`, Unix + Windows |
-| `docs/specs/026-windows-managed-dependencies.md` | Windows yt-dlp/ffmpeg discovery, consented managed installs, startup updates, hidden subprocesses |
-| `docs/specs/027-agent-instruction.md` | User-editable daemon agent instruction in Settings |
 | `docs/specs/028-media-keys-and-session.md` | Cross-platform media keys and OS playback metadata |
-| `docs/specs/024-key-routing.md` | TUI key routing: DOM-style capture/bubble dispatch, layer path, binding tables |
 | `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
-| `docs/specs/022-windows.md` | Windows 11 support, native paths, process lifecycle, filename/editor portability, CI release |
-| `docs/specs/023-managed-ytdlp.md` | Managed yt-dlp, configurable executable source, dependency detection and opt-in ffmpeg |
-| `docs/specs/021-bugs.md` | TUI editor configuration and ownership-aware quit behavior |
 | `docs/plans/archive/025-child-daemon.md` | Done: tasks for spec 025 |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
 | `docs/plans/archive/027-agent-instruction.md` | Done: tasks for spec 027 |
@@ -131,13 +124,9 @@ doc is deleted.
 | `docs/plans/archive/023-managed-ytdlp.md` | Done: tasks for spec 023 |
 | `docs/plans/archive/021-bugs.md` | Done: TUI editor and quit-flow bug fixes |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
-| `docs/intent/openapi-agent-discovery.md` | Parked: link generated OpenAPI clients to `/llms.txt` agent instructions |
-| `docs/intent/managed-ytdlp.md` | Specced: auto-download + self-update yt-dlp; see spec 023 and plan 023 |
-| `docs/intent/key-routing.md` | Specced: layered TUI key routing; see spec 024 and plans 024 part 1/2 |
-| `docs/intent/daemon.md` | Specced: daemon stops with the terminal that auto-started it; see spec 025 |
 | `docs/intent/delete-song.md` | Parked: delete a song from library + disk (API, queue, TUI confirm); proposed approach, open questions |
 | `docs/intent/windows-auto-update.md` | Parked: startup GitHub release checks and confirmed Windows updates |
-| `docs/intent/media-keys-and-session.md` | Specced: cross-platform media keys and OS playback metadata; see spec 028 and plan 028 |
+| `docs/intent/media-keys-and-session.md` | Active: cross-platform media keys and OS playback metadata; see plan 028 |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |
 | `docs/modules/library.md` | Library DB schema, tags/lyrics queries, scanner, tag expressions |

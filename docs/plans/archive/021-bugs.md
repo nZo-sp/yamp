@@ -1,6 +1,6 @@
 ---
 status: done
-spec: docs/specs/021-bugs.md
+spec: removed; implemented behavior is documented in docs/modules/tui.md
 depends_on: []
 ---
 # Plan 021: editor and quit-flow bugs

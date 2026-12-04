@@ -46,6 +46,10 @@ operations carry `operationId` (`.` → `_`), an `externalDocs` link to `/llms.t
 `parameters`, a JSON `requestBody`
 built from body params, and `x-ws-method`; result schemas are left open (`{}`).
 
+The `/llms.txt` instruction override is read from the live daemon settings for every
+request. It is plain text supplied by the user; route and OpenAPI documentation remain
+generated from the route table.
+
 ## WebSocket (`GET /ws`)
 Per client: subscribe to `Dispatcher::subscribe()` **before** sending the `snapshot` event, then
 one `select!` loop over socket reads, a response mpsc (capacity 64) and the event broadcast.

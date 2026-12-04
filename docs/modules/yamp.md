@@ -46,6 +46,13 @@ keeps terminal Ctrl-C/console events away from it, and it ignores SIGHUP. A daem
 must outlive the terminal is `yamp --daemon` (or the systemd unit); auto mode then
 attaches without a pipe.
 
+## Windows support
+The supported Windows target is Windows 11+, x86_64, using the MSVC ABI with a statically
+linked CRT. Windows Terminal is the release-quality terminal. The release workflow emits
+a zip containing `yamp.exe`, the short README/license bundle, and a SHA-256 checksum; there
+is no installer or Windows service. Local cross-compilation may use `cargo-xwin` or an MSVC
+environment.
+
 ## Stop (spec 007 T2)
 `probe`; no daemon → `Stopped::NotRunning` (prints `no yamp daemon at ADDR`, exit 0).
 Else `POST /daemon/shutdown` (non-200 or no reply → error), then poll `probe` every 100 ms

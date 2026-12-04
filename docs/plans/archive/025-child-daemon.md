@@ -1,6 +1,6 @@
 ---
 status: done
-spec: docs/specs/025-child-daemon.md
+spec: removed; implemented behavior is documented in docs/modules/yamp.md and docs/modules/yampd.md
 depends_on: []
 ---
 # Plan 025: auto-started daemon lives with its TUI
@@ -16,7 +16,7 @@ on Unix and Windows.
 - `crates/yamp/src/auto.rs`: spawn with piped stdin, Windows flags, `Owned` child guard
   (close pipe + bounded wait).
 - `crates/yamp/tests/` (new): end-to-end test on the real binary.
-- Docs: `docs/modules/yamp.md`, `docs/modules/yampd.md`, `README.md`, `docs/intent/daemon.md`.
+- Docs: `docs/modules/yamp.md`, `docs/modules/yampd.md`, `README.md`.
 
 ## Tasks
 - [x] 1. [M] yampd: `run_daemon` takes `watch_stdin`; when set, a std thread reads stdin

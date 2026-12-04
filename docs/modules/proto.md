@@ -60,3 +60,7 @@ yamp crates (the TUI links it without SQLite or audio).
   absence caused the failure (`ffmpeg`), so clients can offer to install it.
 - `provider_changed` carries the provider's current `ProviderInfo`, including install
   progress or the last install error.
+
+`settings.get`/`settings.set` include the daemon-wide `agent_instruction` text. The empty
+value restores the built-in `/llms.txt` instruction; no per-client instruction is carried
+on the wire.

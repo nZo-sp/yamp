@@ -1,6 +1,6 @@
 ---
 status: done
-spec: docs/specs/027-agent-instruction.md
+spec: removed; implemented behavior is documented in docs/modules/api.md, docs/modules/proto.md, docs/modules/tui.md, and docs/modules/yampd.md
 depends_on: []
 ---
 # Plan 027: Editable agent instruction

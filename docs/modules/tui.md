@@ -386,6 +386,15 @@ rewrites them; review the diff.
   (`stop_deadline`, a `select!` branch in `run`). A disconnect while `Asking` hides the
   prompt.
 
+## Local settings and editor
+`TuiSettings` is stored in `tui.toml` under the platform's per-user config directory.
+The `editor` value is a shell command string and may include arguments; an empty value
+falls back to `VISUAL`, then `EDITOR`, then `vi` on Unix or `notepad` on Windows. Lyrics
+and agent-instruction editing write the current text to a temporary file, invoke the
+configured command with that file as its positional argument, and submit only after a
+successful exit and readable result. Unix uses `sh -c`; Windows uses `cmd /C`.
+Editor failures leave the existing value unchanged and show an error notice.
+
 Library pane (list pane keys, then): `Ins`/`*` mark songs, `Enter` enqueue now, `a` end,
 `A` next (the marked songs if any, then the marks are cleared), `i` song
 detail, `u` never played only (`played: false`), `o` sort default → recent → most played,

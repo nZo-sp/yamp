@@ -1,6 +1,6 @@
 ---
 status: done
-spec: docs/specs/023-managed-ytdlp.md
+spec: removed; implemented behavior is documented in docs/modules/provider.md
 depends_on: []
 ---
 # Plan 023: Managed yt-dlp

@@ -1,6 +1,6 @@
 ---
 status: done
-spec: docs/specs/026-windows-managed-dependencies.md
+spec: removed; implemented behavior is documented in docs/modules/provider.md, docs/modules/proto.md, and docs/modules/tui.md
 depends_on: [docs/plans/archive/023-managed-ytdlp.md, docs/plans/archive/022-windows.md]
 ---
 # Plan 026: Windows managed provider dependencies

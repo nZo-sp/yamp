@@ -1,6 +1,6 @@
 ---
 status: done
-spec: docs/specs/022-windows.md
+spec: removed; implemented behavior is documented in the module docs
 depends_on: [docs/plans/archive/023-managed-ytdlp.md]
 ---
 # Plan 022: Windows support

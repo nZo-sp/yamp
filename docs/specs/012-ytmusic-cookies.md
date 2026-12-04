@@ -49,7 +49,7 @@ often than they would with a signed-in browser session.
   unlocked. A daemon started before login, or without a session D-Bus, gets a cookie
   error; Y7 covers `auto`.
 - yt-dlp's current "signature / n challenge solving failed" warnings (no JS runtime) are
-  a separate problem; see `docs/intent/managed-ytdlp.md`.
+  a separate provider-management problem; see `docs/modules/provider.md`.
 - Signing in does not unlock Premium-only formats unless the account has Premium. That's
   a bonus, not a goal.
 

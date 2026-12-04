@@ -140,6 +140,18 @@ first run. Fields (all optional):
 | `lyrics.auto_fetch` | `true` (setting `lyrics_auto_fetch`) |
 | `agent_instruction` | empty; built-in `/llms.txt` instructions |
 
+On Windows, config uses `%APPDATA%\yamp\config.toml`, while data, state and daemon logs
+use `%LOCALAPPDATA%\yamp`; the default library is `%USERPROFILE%\Music`. The daemon
+handles Ctrl+C and console close/shutdown events on Windows as well as the portable
+`daemon.shutdown` request. Child-process creation for provider dependencies is hidden
+from the console.
+
+## Agent instruction
+`agent_instruction` is daemon-wide UTF-8 text served by `/llms.txt`. Empty or whitespace-only
+content selects the built-in instruction. `settings.get` returns it and `settings.set`
+normalizes an empty value back to the built-in behavior; the TUI edits it with its external
+editor. OpenAPI remains generated and links to `/llms.txt` rather than embedding the text.
+
 ## Invariants / gotchas
 - Unknown keys are rejected (`deny_unknown_fields`) so typos fail loudly.
 - Empty paths mean "use the default"; a leading `~` is expanded to `$HOME`.

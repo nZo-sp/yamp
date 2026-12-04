@@ -1,6 +1,6 @@
 ---
 status: done
-spec: docs/specs/024-key-routing.md
+spec: removed; implemented behavior is documented in docs/modules/tui.md
 depends_on: []
 ---
 # Plan 024 part 1: DOM-style dispatch (path, phases, layer trait)
