@@ -14,7 +14,7 @@ operating system shows the current track and playback state.
 | # | Decision | Why |
 |---|---|---|
 | M1 | Own the integration in the daemon, behind one platform-adapter interface. | The daemon owns playback and can continue serving controls without a TUI; an adapter keeps OS-specific code out of the player and protocol crates. |
-| M2 | Use the platform media-session facilities: MPRIS on Linux, System Media Transport Controls on Windows, and Now Playing / remote commands on macOS. | These facilities deliver media commands and publish playback metadata without raw keyboard interception or input-device permissions. |
+| M2 | Use the platform media-session facilities: MPRIS on Linux and System Media Transport Controls on Windows. macOS is not supported. | These facilities deliver media commands and publish playback metadata without raw keyboard interception or input-device permissions. |
 | M3 | Support play/pause, next, previous, and stop. | These are the standard transport commands needed for the first version. |
 | M4 | Derive commands from the player event stream and send them through `PlayerHandle`. | The OS must control the same queue and state as the TUI and API. |
 | M5 | Publish title, artist, album when present, duration, position, and playing/paused/stopped state. Clear the session when no track is loaded. | The session should reflect the current player without inventing metadata; album is available in the library model. |
@@ -96,8 +96,7 @@ others' native libraries.
 - Linux smoke testing covers MPRIS clients such as `playerctl` when a session
   D-Bus is available.
 - Windows smoke testing covers media keys and the system media flyout.
-- macOS smoke testing covers Control Center/Now Playing and media keys.
-- Builds for every supported desktop target compile with only that target's
+- Builds for Linux and Windows compile with only that target's
   backend enabled.
 - Failure to initialize the OS integration leaves daemon startup and normal
   playback functional.
@@ -107,13 +106,14 @@ others' native libraries.
 - Volume keys or OS volume synchronization.
 - Artwork acquisition, caching, or a new artwork provider.
 - Seek/fast-forward/rewind, shuffle, repeat, queue browsing, or quit actions.
+- macOS support (Now Playing / remote commands); dropped by the user on 2026-12-04.
 - Changes to the HTTP/WebSocket protocol or TUI key routing.
 - A separate helper process or OS service.
 - Controlling other applications' media sessions.
 
 ## Risks
 
-- macOS and Windows may require application identity or event-loop/platform
+- Windows may require application identity or event-loop/platform
   setup that a console daemon does not currently have; the adapter must fail
   gracefully and document any packaging requirements.
 - Linux session D-Bus availability differs between desktop, SSH, service, and

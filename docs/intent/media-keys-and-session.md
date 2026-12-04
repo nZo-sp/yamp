@@ -12,7 +12,7 @@ player.
 
 ## Already agreed (roadmap interview, 2026-12-04)
 
-- Support all desktop OSes supported by yamp, not Windows only.
+- Support Linux and Windows. macOS was dropped on 2026-12-04.
 - Handle standard media-key transport controls for the player.
 - Publish the current title and artist.
 - Publish playback position and play/pause state.

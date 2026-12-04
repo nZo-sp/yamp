@@ -7,7 +7,7 @@ depends_on: []
 
 ## Scope
 
-Add a daemon-owned, cross-platform OS media-session adapter that routes standard
+Add a daemon-owned OS media-session adapter (Linux and Windows; macOS dropped) that routes standard
 transport commands to the player and mirrors playback metadata without changing
 the public API or TUI protocol.
 
@@ -31,10 +31,7 @@ the public API or TUI protocol.
 - [ ] 4. [L] Implement and validate the Windows SMTC backend and packaging/build
   integration. Verify on the Windows CI target and with a media-flyout smoke
   test.
-- [ ] 5. [L] Implement and validate the macOS Now Playing backend and
-  packaging/build integration. Verify on the macOS target and with a
-  Control Center smoke test.
-- [ ] 6. [M] Update module documentation, run the full validation matrix, and
+- [ ] 5. [M] Update module documentation, run the full validation matrix, and
   review the implementation against Spec 028.
 
 ## Review notes
