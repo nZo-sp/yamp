@@ -396,6 +396,7 @@ x        redraw=false (nothing)
 a        redraw=false (nothing)
 y        redraw=false (nothing)
 n        redraw=true
+    list: filter=false query="" item=None marked=[] -> filter=false query="" item=Some(0) marked=[]
     flash: None -> Some(Next)
     request Command("player.next") Next
 q        redraw=true

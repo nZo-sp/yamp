@@ -291,9 +291,15 @@ path ends there and the key bar shows the `Filter` section. `draw_with` adds an 
 
 ## Logs
 `App.logs` records, in memory only: every notice (`notify` logs it), connect and the first
-disconnect of a retry series, queue edits / rescans / download requests sent by this TUI
-(`App::describe` on each command), and the events download queued (a `download_progress`
-for a job not yet in `Store`), download finished and `library_changed`. The pane's lines are `HH:MM:SS  text` (the filter
+disconnect of a retry series, commands sent by this TUI (`App::describe`: queue edits,
+rescans, download requests, `skip "…"` on Next, tag add/remove/set, lyrics saved/cleared;
+songs are named via `App::song_name`, else `song #id`), and the events download queued (a
+`download_progress` for a job not yet in `Store`), download finished, `library_changed` and
+playback (`App::log_event`, compared with the store before the event is applied, so any
+client or media key counts): `playing "…"` on a `track_changed` to another entry while not
+stopped, or on `status_changed` stopped → playing (the daemon sends `track_changed` first; a
+reload of the same entry is not logged), `paused`/`resumed "…"`, `stopped`. Metadata edits
+are logged through their `saved "…"` notice. The pane's lines are `HH:MM:SS  text` (the filter
 matches the time too). Its cursor starts on the last entry and follows the tail while it
 is there (title ` Log (UTC) `); moved up, it stays on its entry (title `· scrolled, G
 follows`), also when the oldest entry is dropped.

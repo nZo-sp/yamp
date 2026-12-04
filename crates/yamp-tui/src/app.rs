@@ -8,7 +8,7 @@ use crossterm::event::{
 use futures_util::StreamExt;
 use ratatui::DefaultTerminal;
 use tokio::sync::mpsc::UnboundedReceiver;
-use yamp_proto::{ApiError, EnqueuePosition, ErrorCode, Event, Method, SongId};
+use yamp_proto::{ApiError, EnqueuePosition, ErrorCode, Event, Method, PlaybackState, SongId};
 
 use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
@@ -1582,6 +1582,18 @@ impl App {
                 format!("queue: move {} to #{}", title(*from), to + 1)
             }
             Method::QueueShuffle {} => "queue: shuffled".into(),
+            Method::Next {} => format!("skip \"{}\"", self.store.current_song()?.title),
+            Method::AddTag { id, tag } => format!("tags: add `{tag}` to {}", self.song_name(*id)),
+            Method::RemoveTag { id, tag } => {
+                format!("tags: remove `{tag}` from {}", self.song_name(*id))
+            }
+            Method::SetTags { id, tags } => {
+                format!("tags: set `{}` on {}", tags.join(" "), self.song_name(*id))
+            }
+            Method::SetLyrics { id, text, .. } if text.trim().is_empty() => {
+                format!("lyrics: cleared for {}", self.song_name(*id))
+            }
+            Method::SetLyrics { id, .. } => format!("lyrics: saved for {}", self.song_name(*id)),
             Method::Rescan {} => "library: rescan".into(),
             Method::DownloadAdd {
                 provider,
@@ -1598,6 +1610,15 @@ impl App {
             }
             _ => return None,
         })
+    }
+
+    /// `"title"` of a song the TUI knows (open in the song popup or playing), else `song #id`.
+    fn song_name(&self, id: SongId) -> String {
+        let open = self.song.detail.as_ref().map(|d| &d.song);
+        open.into_iter()
+            .chain(self.store.current_song())
+            .find(|s| s.id == id)
+            .map_or_else(|| format!("song #{id}"), |s| format!("\"{}\"", s.title))
     }
 
     /// Sends a command whose result is only used to report errors.
@@ -1723,6 +1744,43 @@ impl App {
                 job.path.as_deref().unwrap_or("?")
             ),
             Event::LibraryChanged {} => "library changed".into(),
+            // A reload of the same entry (metadata change, restart) isn't a new play; a start
+            // from stopped is logged by the `status_changed` that follows.
+            Event::TrackChanged {
+                index,
+                song: Some(s),
+                ..
+            } => {
+                let Some(b) = self.store.status.as_ref() else {
+                    return;
+                };
+                let same = b.current == *index && b.song.as_ref().map(|c| c.id) == Some(s.id);
+                if same || b.state == PlaybackState::Stopped {
+                    return;
+                }
+                format!("playing \"{}\"", s.title)
+            }
+            Event::StatusChanged { state } => {
+                let Some(before) = self.store.status.as_ref() else {
+                    return;
+                };
+                let title = before
+                    .song
+                    .as_ref()
+                    .map_or_else(String::new, |s| format!(" \"{}\"", s.title));
+                // The `track_changed` before this one is already applied: `song` is current.
+                match (before.state, *state) {
+                    (PlaybackState::Stopped, PlaybackState::Playing) if before.song.is_some() => {
+                        format!("playing{title}")
+                    }
+                    (PlaybackState::Playing, PlaybackState::Paused) => format!("paused{title}"),
+                    (PlaybackState::Paused, PlaybackState::Playing) => format!("resumed{title}"),
+                    (PlaybackState::Playing | PlaybackState::Paused, PlaybackState::Stopped) => {
+                        "stopped".into()
+                    }
+                    _ => return,
+                }
+            }
             _ => return,
         };
         self.logs.push(Level::Info, text);
@@ -2089,6 +2147,63 @@ mod tests {
         let mut app = App::new(client, None);
         app.on_client(ClientMsg::Connected);
         assert_eq!(app.notice.as_ref().unwrap().text, "connected");
+    }
+
+    #[tokio::test]
+    async fn playback_and_edits_are_logged() {
+        use yamp_proto::PlaybackState as S;
+        let (mut app, _rx) = owning_app();
+        app.store.status = Some(playing_status(S::Playing, false));
+        let ev = |app: &mut App, e| app.on_client(ClientMsg::Event(e));
+        let track = |i: usize, id: i64| Event::TrackChanged {
+            index: Some(i),
+            song: Some(song(id)),
+            duration_ms: None,
+        };
+        let status = |state| Event::StatusChanged { state };
+        app.command(Method::Next {});
+        ev(&mut app, track(1, 2));
+        // A reload of the same entry isn't logged.
+        ev(&mut app, track(1, 2));
+        ev(&mut app, status(S::Paused));
+        ev(&mut app, status(S::Playing));
+        ev(&mut app, status(S::Stopped));
+        // Play again from stopped: the same entry reloads, then the status starts it.
+        ev(&mut app, track(1, 2));
+        ev(&mut app, status(S::Playing));
+        app.command(Method::AddTag {
+            id: 2,
+            tag: "live".into(),
+        });
+        app.command(Method::RemoveTag {
+            id: 9,
+            tag: "live".into(),
+        });
+        app.command(Method::SetLyrics {
+            id: 2,
+            text: "la".into(),
+            format: yamp_proto::LyricsFormat::Plain,
+        });
+        app.command(Method::SetLyrics {
+            id: 2,
+            text: " ".into(),
+            format: yamp_proto::LyricsFormat::Plain,
+        });
+        assert_eq!(
+            app.logs.texts(),
+            [
+                "skip \"song 1\"",
+                "playing \"song 2\"",
+                "paused \"song 2\"",
+                "resumed \"song 2\"",
+                "stopped",
+                "playing \"song 2\"",
+                "tags: add `live` to \"song 2\"",
+                "tags: remove `live` from song #9",
+                "lyrics: saved for \"song 2\"",
+                "lyrics: cleared for \"song 2\"",
+            ]
+        );
     }
 
     #[tokio::test]
