@@ -29,7 +29,7 @@ dependency modal. Spec 026, all decisions.
   platforms, managed only when selected; startup never installs a missing yt-dlp;
   `installable` lists `ytdlp` when unavailable and an asset exists; messages. Verify:
   `binary.rs` table, `startup_tests`.
-- [ ] 4. [M] `install("ytdlp")` (WMD7): `Updater` reports byte progress and cleans its
+- [x] 4. [M] `install("ytdlp")` (WMD7): `Updater` reports byte progress and cleans its
   `.part` on drop (cancel); on success probe + select managed, clear the message,
   `ProviderChanged`. Verify: `managed_tests`/`startup_tests` with the fake release server
   (progress, checksum failure, cancel, becomes available).

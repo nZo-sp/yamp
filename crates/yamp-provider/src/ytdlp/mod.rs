@@ -154,6 +154,36 @@ impl YtDlp {
         Ok(())
     }
 
+    /// Installs the managed yt-dlp on request (WMD7) and selects it once it runs.
+    async fn install_ytdlp(&self, progress: &watch::Sender<Progress>) -> Result<(), Error> {
+        let installer = match (&self.ytdlp_installer, self.available()) {
+            (_, true) => return Err(Error::Invalid("yt-dlp is already available".into())),
+            (Some(i), false) => i,
+            (None, false) => {
+                return Err(Error::Invalid(
+                    "no managed yt-dlp for this platform or setting".into(),
+                ));
+            }
+        };
+        installer.ensure_latest_with(progress).await?;
+        let dest = installer.dest().to_path_buf();
+        let Some(version) = version_of(&dest).await else {
+            return Err(Error::Failed(
+                "yt-dlp install: the installed yt-dlp does not run".into(),
+            ));
+        };
+        tracing::info!(path = %dest.display(), %version, "managed yt-dlp installed");
+        self.update_current(|c| {
+            *c = Current {
+                bin: dest,
+                source: Some(BinarySource::Managed),
+                version: Some(version),
+                message: None,
+            }
+        });
+        Ok(())
+    }
+
     /// The `yt-dlp --version` output, if the binary works.
     pub fn version(&self) -> Option<String> {
         self.current().version
@@ -213,6 +243,7 @@ impl Provider for YtDlp {
         Box::pin(async move {
             match component {
                 FFMPEG => self.install_ffmpeg(progress).await,
+                YTDLP => self.install_ytdlp(progress).await,
                 other => Err(Error::Invalid(format!("ytdlp: can't install {other}"))),
             }
         })

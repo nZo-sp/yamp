@@ -11,7 +11,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 
 use super::binary::Platform;
-use super::managed::{http_client, parse_sums};
+use super::managed::{TempFile, byte_progress, http_client, parse_sums};
 use crate::{Error, Progress};
 
 /// The rolling `latest` release of yt-dlp's ffmpeg builds.
@@ -147,12 +147,7 @@ impl FfmpegInstaller {
             hasher.update(&chunk);
             file.write_all(&chunk).await.map_err(|e| io_err(tmp, e))?;
             done += chunk.len() as u64;
-            progress.send_replace(Progress {
-                percent: total.map(|t| (done as f32 * 100.0 / t as f32).min(100.0)),
-                downloaded_bytes: Some(done),
-                total_bytes: total,
-                ..Progress::default()
-            });
+            progress.send_replace(byte_progress(done, total));
         }
         file.sync_all().await.map_err(|e| io_err(tmp, e))?;
         if hasher.finalize().as_slice() != expected {
@@ -170,15 +165,6 @@ fn exe(platform: Platform, stem: &str) -> String {
     match platform {
         Platform::Unix => stem.to_owned(),
         Platform::Windows => format!("{stem}.exe"),
-    }
-}
-
-/// Removes the file when dropped.
-struct TempFile(PathBuf);
-
-impl Drop for TempFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
     }
 }
 

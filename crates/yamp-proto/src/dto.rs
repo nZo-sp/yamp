@@ -287,8 +287,8 @@ pub struct ProviderInfo {
     /// A note for the user: a failed update, a download in progress, a missing binary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
-    /// Components `providers.install` accepts now (yt-dlp: `ffmpeg` when it is missing and
-    /// a build exists for the platform).
+    /// Components `providers.install` accepts now (yt-dlp: `ytdlp` when no yt-dlp is usable
+    /// and `ffmpeg` when it is missing, each only if a build exists for the platform).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub installable: Vec<String>,
     /// The running or last failed install; absent after a successful one.

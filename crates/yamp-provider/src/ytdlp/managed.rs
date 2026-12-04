@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use super::binary::{Platform, managed_path};
-use crate::Error;
+use crate::{Error, Progress};
 
 /// Latest stable release assets (GitHub redirects to the newest tag).
 pub const RELEASE_BASE_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
@@ -133,9 +134,19 @@ impl Updater {
         &self.dest
     }
 
-    /// Fetches the checksum manifest; installs or replaces the managed copy unless it
-    /// already matches. A failure leaves the existing copy untouched (M3).
+    /// [`Self::ensure_latest_with`] without progress reports (background updates).
     pub async fn ensure_latest(&self) -> Result<UpdateOutcome, Error> {
+        self.ensure_latest_with(&watch::channel(Progress::default()).0)
+            .await
+    }
+
+    /// Fetches the checksum manifest; installs or replaces the managed copy unless it
+    /// already matches, reporting the download in bytes. A failure leaves the existing copy
+    /// untouched (M3); dropping the future (cancel) removes the partial file (WMD7).
+    pub async fn ensure_latest_with(
+        &self,
+        progress: &watch::Sender<Progress>,
+    ) -> Result<UpdateOutcome, Error> {
         let sums = self.get(SUMS_FILE).await?.text().await.map_err(net_err)?;
         let expected = parse_sums(&sums, &self.asset).ok_or_else(|| {
             Error::Failed(format!("yt-dlp update: {} not in {SUMS_FILE}", self.asset))
@@ -150,16 +161,10 @@ impl Updater {
         tokio::fs::create_dir_all(dir)
             .await
             .map_err(|e| io_err(dir, e))?;
-        let tmp = dir.join(format!(".{}.{}.part", self.asset, std::process::id()));
-        let result = self.download_verified(&tmp, &expected).await;
-        let result = match result {
-            Ok(()) => replace(&tmp, &self.dest, self.platform).await,
-            Err(e) => Err(e),
-        };
-        if result.is_err() {
-            let _ = tokio::fs::remove_file(&tmp).await;
-        }
-        result?;
+        // Removed on failure or cancel; a no-op once renamed into place.
+        let tmp = TempFile(dir.join(format!(".{}.{}.part", self.asset, std::process::id())));
+        self.download_verified(&tmp.0, &expected, progress).await?;
+        replace(&tmp.0, &self.dest, self.platform).await?;
         Ok(if existed {
             UpdateOutcome::Updated
         } else {
@@ -193,16 +198,26 @@ impl Updater {
         Ok(resp)
     }
 
-    /// Streams the asset into `tmp`, hashing as it goes; a checksum mismatch is an error.
-    async fn download_verified(&self, tmp: &Path, expected: &[u8; 32]) -> Result<(), Error> {
+    /// Streams the asset into `tmp`, hashing and reporting progress as it goes; a checksum
+    /// mismatch is an error.
+    async fn download_verified(
+        &self,
+        tmp: &Path,
+        expected: &[u8; 32],
+        progress: &watch::Sender<Progress>,
+    ) -> Result<(), Error> {
         let mut resp = self.get(&self.asset).await?;
+        let total = resp.content_length().filter(|&n| n > 0);
         let mut file = tokio::fs::File::create(tmp)
             .await
             .map_err(|e| io_err(tmp, e))?;
         let mut hasher = Sha256::new();
+        let mut done = 0u64;
         while let Some(chunk) = resp.chunk().await.map_err(net_err)? {
             hasher.update(&chunk);
             file.write_all(&chunk).await.map_err(|e| io_err(tmp, e))?;
+            done += chunk.len() as u64;
+            progress.send_replace(byte_progress(done, total));
         }
         file.sync_all().await.map_err(|e| io_err(tmp, e))?;
         drop(file);
@@ -213,6 +228,25 @@ impl Updater {
             )));
         }
         make_executable(tmp).await
+    }
+}
+
+/// Progress of a byte download with an optional known size.
+pub(super) fn byte_progress(done: u64, total: Option<u64>) -> Progress {
+    Progress {
+        percent: total.map(|t| (done as f32 * 100.0 / t as f32).min(100.0)),
+        downloaded_bytes: Some(done),
+        total_bytes: total,
+        ..Progress::default()
+    }
+}
+
+/// Removes the file when dropped.
+pub(super) struct TempFile(pub PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 

@@ -625,7 +625,7 @@ pub static ROUTES: &[Route] = &[
                 In::Body,
                 Ty::Str,
                 true,
-                "What to install, e.g. `ffmpeg`.",
+                "What to install: `ytdlp` or `ffmpeg` (see `installable`).",
             ),
         ],
         example: Some(r#"{"component": "ffmpeg"}"#),

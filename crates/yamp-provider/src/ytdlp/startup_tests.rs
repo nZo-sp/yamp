@@ -160,6 +160,67 @@ async fn failed_update_keeps_the_installed_managed_copy() {
 }
 
 #[tokio::test]
+async fn install_selects_the_managed_copy() {
+    use tokio::sync::watch;
+    let (base, dir) = server(Some(&version_script("2026.03.03"))).await;
+    let (p, _) = YtDlp::start(setup(BinarySetting::Auto, dir.path(), Some(&base))).await;
+    let (tx, rx) = watch::channel(Default::default());
+    p.install(YTDLP, &tx).await.unwrap();
+    assert_eq!(rx.borrow().percent, Some(100.0));
+    assert!(p.available());
+    let st = p.status();
+    assert_eq!(st.source.as_deref(), Some("managed"));
+    assert_eq!(st.version.as_deref(), Some("2026.03.03"));
+    assert_eq!(st.message, None);
+    assert!(st.installable.is_empty());
+    assert_eq!(p.executable().0, managed_path(dir.path(), Platform::Unix));
+    assert!(matches!(
+        p.install(YTDLP, &tx).await,
+        Err(crate::Error::Invalid(m)) if m.contains("already available")
+    ));
+}
+
+#[tokio::test]
+async fn failed_install_stays_unavailable() {
+    use tokio::sync::watch;
+    let (tx, _rx) = watch::channel(Default::default());
+    // Server error: nothing is written.
+    let (base, dir) = server(None).await;
+    let (p, _) = YtDlp::start(setup(BinarySetting::Auto, dir.path(), Some(&base))).await;
+    let err = p.install(YTDLP, &tx).await.unwrap_err();
+    assert!(
+        matches!(&err, crate::Error::Failed(m) if m.contains("HTTP 500")),
+        "{err:?}"
+    );
+    assert!(!p.available());
+    assert_eq!(p.status().installable, [YTDLP]);
+    assert!(!managed_path(dir.path(), Platform::Unix).exists());
+
+    // A verified download that doesn't run is not selected.
+    let (base, dir) = server(Some(b"not an executable")).await;
+    let (p, _) = YtDlp::start(setup(BinarySetting::Auto, dir.path(), Some(&base))).await;
+    let err = p.install(YTDLP, &tx).await.unwrap_err();
+    assert!(
+        matches!(&err, crate::Error::Failed(m) if m.contains("does not run")),
+        "{err:?}"
+    );
+    assert!(!p.available());
+    assert_eq!(p.status().installable, [YTDLP]);
+}
+
+#[tokio::test]
+async fn path_setting_cannot_install_ytdlp() {
+    use tokio::sync::watch;
+    let (base, dir) = server(Some(&version_script("2026.03.03"))).await;
+    let (p, _) = YtDlp::start(setup(BinarySetting::Path, dir.path(), Some(&base))).await;
+    let (tx, _rx) = watch::channel(Default::default());
+    assert!(matches!(
+        p.install(YTDLP, &tx).await,
+        Err(crate::Error::Invalid(_))
+    ));
+}
+
+#[tokio::test]
 async fn path_setting_ignores_the_managed_copy() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("bin")).unwrap();

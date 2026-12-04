@@ -243,3 +243,84 @@ async fn real_managed_install() {
     println!("{:?}", p.version());
     assert!(p.available());
 }
+
+/// A release server that publishes a 1000-byte asset but sends only its first 10 bytes,
+/// then stalls with the connection open.
+async fn stalling_server() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut conn, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut req = Vec::new();
+                let mut buf = [0; 1024];
+                loop {
+                    while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match conn.read(&mut buf).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => req.extend_from_slice(&buf[..n]),
+                        }
+                    }
+                    let head = String::from_utf8_lossy(&req).into_owned();
+                    req.clear();
+                    if head.contains(SUMS_FILE) {
+                        let body = format!("{}  {ASSET}\n", hex(&sha(&[0; 1000])));
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = conn.write_all(resp.as_bytes()).await;
+                    } else {
+                        let _ = conn
+                            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 1000\r\n\r\n")
+                            .await;
+                        let _ = conn.write_all(&[0; 10]).await;
+                        std::future::pending::<()>().await;
+                    }
+                }
+            });
+        }
+    });
+    format!("http://{addr}/dl")
+}
+
+#[tokio::test]
+async fn reports_progress_and_cancel_removes_the_partial_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let dest = managed_path(dir.path(), Platform::Unix);
+    let up = Updater::with_source(stalling_server().await, ASSET, &dest, Platform::Unix);
+    let (tx, mut rx) = watch::channel(Progress::default());
+    {
+        let install = up.ensure_latest_with(&tx);
+        tokio::pin!(install);
+        tokio::select! {
+            r = &mut install => panic!("finished: {r:?}"),
+            p = rx.wait_for(|p| p.downloaded_bytes == Some(10)) => {
+                let p = p.unwrap();
+                assert_eq!(p.total_bytes, Some(1000));
+                assert_eq!(p.percent, Some(1.0));
+            }
+        }
+        assert_eq!(bin_dir_entries(&up).len(), 1, "the .part file exists");
+    } // dropped = cancelled
+    assert!(
+        bin_dir_entries(&up).is_empty(),
+        "{:?}",
+        bin_dir_entries(&up)
+    );
+    assert!(!dest.exists());
+}
+
+#[tokio::test]
+async fn completed_download_reports_full_progress() {
+    let (_stub, _dir, up) = setup(b"0123456789").await;
+    let (tx, rx) = watch::channel(Progress::default());
+    up.ensure_latest_with(&tx).await.unwrap();
+    let p = rx.borrow().clone();
+    assert_eq!(p.downloaded_bytes, Some(10));
+    assert_eq!(p.total_bytes, Some(10));
+    assert_eq!(p.percent, Some(100.0));
+    assert_eq!(bin_dir_entries(&up), ["yt-dlp"]);
+}

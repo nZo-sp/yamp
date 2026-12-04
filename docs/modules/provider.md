@@ -98,17 +98,22 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   `Managed` adds `--ffmpeg-location <dir>`. `status().installable` lists `ytdlp` when no
   yt-dlp is usable and a yt-dlp updater exists, and `ffmpeg` when ffmpeg is missing and an
   installer exists; `install("ffmpeg")` installs, checks `ffmpeg -version`
-  and switches to `Managed`.
+  and switches to `Managed`. `install("ytdlp")` (spec 026 WMD7) runs
+  `Updater::ensure_latest_with(progress)`, probes `--version` of the managed copy and
+  selects it (`source = managed`, message cleared); `Invalid` if yt-dlp already works or
+  there is no updater (no build, or setting `path`). The manager's `ProviderChanged`
+  carries the now-available provider.
 - `ytdlp/managed.rs` (M1–M4, M9): `Updater` keeps the managed copy at the latest stable
   release (`RELEASE_BASE_URL` = GitHub `releases/latest/download`). `asset_name(os, arch,
   musl)` / `current_asset()` map the platform to the standalone asset (`yt-dlp_linux`,
   `_linux_aarch64`, `_musllinux[_aarch64]`, `_macos`, `yt-dlp.exe`, `_x86.exe`,
-  `_arm64.exe`; others → `None`, no managed copy). `ensure_latest()` fetches
+  `_arm64.exe`; others → `None`, no managed copy). `ensure_latest_with(progress)` fetches
   `SHA2-256SUMS` (`parse_sums`), returns `UpToDate` if the local file's SHA-256 matches
   (no binary fetch, so no version parsing), else streams the asset to
-  `bin/.<asset>.<pid>.part` while hashing, rejects a mismatch, sets mode 755 (Unix) and
-  renames it over the target → `Installed` / `Updated`. Any failure removes the temp file
-  and keeps the old copy. Windows: the old `.exe` is first renamed to `<name>.old`
+  `bin/.<asset>.<pid>.part` while hashing and reporting byte progress, rejects a mismatch, sets mode 755 (Unix) and
+  renames it over the target → `Installed` / `Updated`. Any failure, or dropping the
+  future (cancel), removes the temp file (`TempFile` guard, shared with the ffmpeg
+  installer) and keeps the old copy. `ensure_latest()` = the same without progress. Windows: the old `.exe` is first renamed to `<name>.old`
   (restored on failure, removed when possible) since a running exe can't be overwritten.
   `spawn()` runs it on a background task and logs the outcome (the daemon uses
   `YtDlp::start` instead). HTTP: 15 s connect, 60 s
