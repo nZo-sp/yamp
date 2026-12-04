@@ -1,7 +1,7 @@
 # Intent: layered key routing in the TUI
 
-Status: **parked** (2026-12-03). Not specced yet. Start with the interview, then write a
-spec and a plan. Pick it up after plan 023.
+Status: **specced** (2026-12-04). See `docs/specs/024-key-routing.md` and
+`docs/plans/024-key-routing.md`.
 
 ## Problem
 TUI key routing works, but the code for it is scattered:

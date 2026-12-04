@@ -114,10 +114,12 @@ doc is deleted.
 | `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
 | `docs/specs/022-windows.md` | Windows 11 support, native paths, process lifecycle, filename/editor portability, CI release |
 | `docs/specs/023-managed-ytdlp.md` | Managed yt-dlp, configurable executable source, dependency detection and opt-in ffmpeg |
+| `docs/specs/024-key-routing.md` | Layered TUI key and mouse routing, unified modal stack, declarative bindings |
 | `docs/specs/021-bugs.md` | TUI editor configuration and ownership-aware quit behavior |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
 | `docs/plans/archive/022-windows.md` | Done: Windows 11+/x86_64 support and release artifacts |
 | `docs/plans/archive/023-managed-ytdlp.md` | Done: tasks for spec 023 |
+| `docs/plans/024-key-routing.md` | Active: layered TUI key and mouse routing |
 | `docs/plans/archive/021-bugs.md` | Done: TUI editor and quit-flow bug fixes |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/managed-ytdlp.md` | Specced: auto-download + self-update yt-dlp; see spec 023 and plan 023 |
