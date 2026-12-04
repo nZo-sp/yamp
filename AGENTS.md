@@ -135,6 +135,8 @@ doc is deleted.
 | `docs/intent/key-routing.md` | Specced: layered TUI key routing; see spec 024 and plans 024 part 1/2 |
 | `docs/intent/daemon.md` | Specced: daemon stops with the terminal that auto-started it; see spec 025 |
 | `docs/intent/delete-song.md` | Parked: delete a song from library + disk (API, queue, TUI confirm); proposed approach, open questions |
+| `docs/intent/windows-auto-update.md` | Parked: startup GitHub release checks and confirmed Windows updates |
+| `docs/intent/media-keys-and-session.md` | Parked: cross-platform media keys and OS playback metadata |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |
 | `docs/modules/library.md` | Library DB schema, tags/lyrics queries, scanner, tag expressions |
