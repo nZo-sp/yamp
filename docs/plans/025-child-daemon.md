@@ -28,7 +28,7 @@ on Unix and Windows.
   returns the child + stdin in `Daemon` when we spawned it; `main` keeps it for the TUI's
   lifetime, then drops stdin and waits ≤ 5 s (warn if still running). Parse tests.
   Update `yamp.md`, README.
-- [ ] 3. [M] End-to-end test (`crates/yamp/tests/child_daemon.rs`): run the built
+- [x] 3. [M] End-to-end test (`crates/yamp/tests/child_daemon.rs`): run the built
   `yamp --daemon --child` with temp XDG/APPDATA dirs and a free port, wait until it
   answers, drop its stdin, assert it exits within 5 s with status success; and the
   same without `--child` keeps running when stdin is closed (then stop it via API).
