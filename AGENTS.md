@@ -122,6 +122,7 @@ doc is deleted.
 | `docs/intent/windows-auto-update.md` | Parked: startup GitHub release checks and confirmed Windows updates |
 | `docs/intent/streaming.md` | Parked: phone web UI + audio streamed from a headless (NAS) daemon; open questions |
 | `docs/intent/linux-release.md` | Parked: Linux binary in the GitHub release (no install script) |
+| `docs/intent/windows-editor.md` | Parked bug: external editor broken on Windows (Notepad bad file name, VS Code empty/unsaveable); likely `cmd` quoting and missing `--wait` |
 | `docs/intent/audio-effects.md` | Parked: runtime-configurable node pipeline for effects, parametric EQ first |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |
