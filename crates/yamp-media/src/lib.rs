@@ -7,6 +7,8 @@
 
 pub mod fake;
 mod model;
+#[cfg(target_os = "linux")]
+mod mpris;
 
 pub use model::{PlaybackState, Snapshot, Track};
 
@@ -47,6 +49,13 @@ pub trait Backend: Send {
 }
 
 /// Registers the session for this OS. `handler` receives the OS commands.
+#[cfg(target_os = "linux")]
+pub fn connect(handler: CommandHandler) -> Result<Box<dyn Backend>, Error> {
+    Ok(Box::new(mpris::connect(handler)?))
+}
+
+/// Registers the session for this OS. `handler` receives the OS commands.
+#[cfg(not(target_os = "linux"))]
 pub fn connect(handler: CommandHandler) -> Result<Box<dyn Backend>, Error> {
     let _ = handler;
     Err(Error::Unavailable(format!(

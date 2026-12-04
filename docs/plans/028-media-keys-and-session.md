@@ -28,7 +28,7 @@ the public API or TUI protocol.
 - [x] 2. [L] Connect player events and OS commands to the daemon/player lifecycle.
   Verify command mapping, ordered state publication, empty transitions, and
   non-fatal backend failures.
-- [ ] 3. [L] Implement and validate the Linux MPRIS backend. Verify with fake
+- [x] 3. [L] Implement and validate the Linux MPRIS backend. Verify with fake
   session tests and a `playerctl` smoke test when D-Bus is available.
 - [ ] 4. [L] Implement and validate the Windows SMTC backend and packaging/build
   integration. Verify on the Windows CI target and with a media-flyout smoke
@@ -42,3 +42,7 @@ the public API or TUI protocol.
   scratch crate (Linux build, Windows `cargo check`, no `unsafe`).
 - Task 2: OS commands go through one forwarder task so they reach the player in order.
   `Toggle` with nothing loaded plays the library (existing player semantics).
+- Task 3: MPRIS `Play`/`Pause` map to `Toggle` only when they change the shown state, so
+  `Play` while playing doesn't pause. Smoke-tested with `playerctl` (status, metadata,
+  position, play/pause/next/previous/stop), graceful shutdown (name released), and a
+  missing session bus (warning, daemon serves normally).

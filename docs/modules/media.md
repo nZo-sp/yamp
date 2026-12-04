@@ -21,6 +21,28 @@ Linux (the full workspace can't: bundled SQLite needs MSVC).
   the control records normalized published snapshots, sends commands (`press`), reports
   `is_shut_down`, and can make `publish` fail.
 
+- `crates/yamp-media/src/mpris.rs`: Linux backend (tests in `mpris_tests.rs`).
+
+## Linux: MPRIS
+`mpris_server::Player` is `!Send`, so it lives on a `yamp-mpris` thread with a
+current-thread tokio runtime + `LocalSet`. `connect` waits up to 3 s for the bus-name
+registration (no session bus, taken name, timeout → `Unavailable`). `publish`/`shutdown`
+only queue messages; the thread drains the queue to the latest snapshot (shutdown wins).
+- Applying a snapshot: `Metadata` only when the track changed (`mpris:trackid`
+  `/org/yamp/track/<id>`, `xesam:title`, `xesam:artist`, `xesam:album` and `mpris:length`
+  when known; no track → only the `NoTrack` id); `PlaybackStatus` when changed; `Position`
+  always (no signal, clients poll); `Seeked` when the position is > 1.5 s from the one
+  extrapolated from the last snapshot (same track, not stopped). A failed update is logged
+  and the next publish re-applies everything.
+- Capabilities: `CanPlay`/`CanPause`/`CanGoNext`/`CanGoPrevious`/`CanControl` true,
+  `CanSeek` false, no track list, identity `yamp`.
+- Methods: `PlayPause` → `Toggle`; `Play` → `Toggle` unless shown as playing; `Pause` →
+  `Toggle` only when shown as playing; `Next`, `Previous`, `Stop`. Others are ignored.
+- On shutdown (or backend drop) the thread publishes the empty snapshot and exits; the
+  bus name goes away with its connection.
+- `session_bus_round_trip` test registers `org.mpris.MediaPlayer2.yamp.test_<pid>_<n>` on
+  the real session bus; it skips without `DBUS_SESSION_BUS_ADDRESS`.
+
 ## Backends
 | OS | Facility | Crate |
 |---|---|---|
