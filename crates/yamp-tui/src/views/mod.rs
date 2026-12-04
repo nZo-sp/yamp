@@ -3,7 +3,7 @@
 mod anim;
 pub mod download;
 mod help;
-mod input;
+pub mod input;
 pub mod library;
 pub mod list_pane;
 pub mod logs;
@@ -393,7 +393,7 @@ fn draw_delete(f: &mut Frame, area: Rect, ids: Option<&[SongId]>) {
     f.render_widget(Paragraph::new(text), inner);
 }
 
-/// The key bar (K1): the hinted keys of `App::hint_context`'s `KEYMAP` section, then
+/// The key bar (K1): the hinted keys of `App::hint_context`'s help section, then
 /// `? help`, as many as fit. Keys are highlighted; a click on a key
 /// presses it, on a label the entry's first key (`Hit::Key`).
 fn draw_key_bar(f: &mut Frame, area: Rect, app: &App) {

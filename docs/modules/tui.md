@@ -158,8 +158,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `input.rs`: `Prompt`, the one-line text input with a text cursor (`cursor()`, in
   chars; `←`/`→`/`Home`/`End`/`C-a`/`C-e` move, `Backspace`/`Del` erase around it, `C-u`
   erases before it, `C-w` the word before it; starts at the end);
-  `help.rs`: `KEYMAP` (sections: `Global`, one per pane, one per popup, `Prompts`, `Mouse`)
-  and the `?` overlay (two columns when they fit, else one).
+  `help.rs`: `sections()` (help rows from the layers' binding tables: `Global` = Main +
+  Root, one per pane, one per popup, `Prompts`, static `Mouse`) and the `?` overlay (two columns when they fit, else one).
 
 ## Data flow
 - `Client::spawn(url)` starts one task that owns the WebSocket. `Client::request(method,
@@ -292,7 +292,7 @@ stay bright. The only modal is `Song` (state in `App.song`). `i` on a queue entr
 library row, finished download or `✓` search hit opens it (`Action::Open`,
 `App::open_song`). Keys go to the top modal instead of the view; an `Esc` the modal
 ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav click)
-closes all modals. The key bar uses the top modal's `KEYMAP` section.
+closes all modals. The key bar uses the top modal's help section.
 
 ## Focus
 `Pane` (spec 011 F1): `Queue`, `Lyrics`, `Library`, `Search`, `Jobs`, `Logs`, `Settings`. `App::panes()` lists the
@@ -304,7 +304,7 @@ focuses it (`Hit::Pane`, pushed over the whole pane before its rows; `Hits::pane
 `mouse::action` skips pane areas, so the row/button under the click still acts).
 `App::focused(pane)` (focus and no popup) picks the pane's border: `views::pane_block`,
 bold cyan border and title when focused, dim otherwise. `Pane::section()` names the
-`KEYMAP` section for the hints (`Lyrics` → `Now playing`).
+help section for the hints (`Lyrics` → `Now playing`).
 
 ## Keymap
 Keys are dispatched along `App::path()` (`route::dispatch`, spec 024). The path is
@@ -421,7 +421,7 @@ active one bold reversed; each button (with its padding) is a `Hit::Nav(View)`.
 
 ## Key bar
 The bottom row (K1, `draw_key_bar`): `help::bar_entries(App::hint_context())` (the
-`KEYMAP` entries with a hint label, then `? help`; the section comes from the target of
+help section's entries with a hint label, then `? help`; the section comes from the target of
 `App::main_path` (below the overlays): `Song(Form)` → `Song form`, other song sub-layers,
 `SettingsEdit` and `Modal(Output)` → `Prompts`, `Filter(Search)` → `Search field`, other
 `Filter` → `Filter`, `Modal(Song)` → `Song`, `Pane(p)` → `Pane::section()`), as many whole
@@ -443,9 +443,13 @@ and the quit dialog. Connect (T2): the first connect gives no toast when `owned_
 `reconnected`. A disconnect gives none (the nav pane shows it).
 
 ## Invariants / gotchas
-- The keymap lives in three places: the handlers, `views/help.rs` `KEYMAP` (which also
-  feeds the key bar) and this doc. Change them together. Every `Pane::section()` (and `Song`, `Song form`, `Search field`, `Prompts`, `Filter`)
-  must name a `KEYMAP` section (tested).
+- Each layer's const binding table (`route::Binding`: key patterns → layer action, help
+  keys text, help text, bar label) feeds `help::sections()`, so the `?` help and the key
+  bar. The handlers still match on `KeyCode` until plan 024 part 2 tasks 2–3: change a
+  key in both, and in this doc. Help keys text is written out (not derived), and keys
+  without their own help row are grouped under a related row (e.g. `Backspace` under
+  `C-u  C-w`). Every `Pane::section()` (and `Song`, `Song form`, `Search field`,
+  `Prompts`, `Filter`) must name a help section (tested).
 - Volume and seek update `Store` optimistically before the request, so repeated keys add
   up; the daemon's event then confirms or corrects the value.
 - `ratatui::init()` installs a panic hook that restores the terminal; keep all terminal

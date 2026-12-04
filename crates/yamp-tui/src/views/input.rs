@@ -6,6 +6,8 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
 
+use crate::route::{Binding, KeyPat};
+
 #[derive(Debug, Clone)]
 pub struct Prompt {
     pub label: &'static str,
@@ -21,6 +23,88 @@ pub enum PromptKey {
     Submit,
     Cancel,
 }
+
+/// A text prompt's keys (spec 024 K6); the form and the prompts share them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextKey {
+    Submit,
+    Cancel,
+    Left,
+    Right,
+    /// `Home` / `C-a`.
+    Home,
+    /// `End` / `C-e`.
+    End,
+    Backspace,
+    Delete,
+    /// `C-u`: erase before the cursor.
+    ClearBefore,
+    /// `C-w`: erase the word before the cursor.
+    DeleteWord,
+    /// A typed char (not with Ctrl).
+    Type,
+}
+
+const ENDS: &[(KeyPat, TextKey)] = &[
+    (KeyPat::any(KeyCode::Enter), TextKey::Submit),
+    (KeyPat::any(KeyCode::Esc), TextKey::Cancel),
+];
+
+const MOVES: &[(KeyPat, TextKey)] = &[
+    (KeyPat::any(KeyCode::Left), TextKey::Left),
+    (KeyPat::any(KeyCode::Right), TextKey::Right),
+    (KeyPat::any(KeyCode::Home), TextKey::Home),
+    (KeyPat::ctrl(KeyCode::Char('a')), TextKey::Home),
+    (KeyPat::any(KeyCode::End), TextKey::End),
+    (KeyPat::ctrl(KeyCode::Char('e')), TextKey::End),
+];
+
+/// Erasing and typing (grouped under the `C-u  C-w` row).
+const EDITS: &[(KeyPat, TextKey)] = &[
+    (KeyPat::ctrl(KeyCode::Char('u')), TextKey::ClearBefore),
+    (KeyPat::ctrl(KeyCode::Char('w')), TextKey::DeleteWord),
+    (KeyPat::any(KeyCode::Backspace), TextKey::Backspace),
+    (KeyPat::any(KeyCode::Delete), TextKey::Delete),
+    (KeyPat::text(KeyModifiers::CONTROL), TextKey::Type),
+];
+
+const MOVE_ROW: Binding<TextKey> = Binding {
+    pats: MOVES,
+    keys: "← → Home End",
+    help: "move the text cursor",
+    bar: None,
+};
+
+const EDIT_ROW: Binding<TextKey> = Binding {
+    pats: EDITS,
+    keys: "C-u  C-w",
+    help: "clear before the cursor / delete word",
+    bar: None,
+};
+
+/// A prompt's table (help section `Prompts`).
+pub const PROMPT_KEYS: &[Binding<TextKey>] = &[
+    Binding {
+        pats: ENDS,
+        keys: "⏎  Esc",
+        help: "submit / cancel",
+        bar: Some("submit/cancel"),
+    },
+    MOVE_ROW,
+    EDIT_ROW,
+];
+
+/// A form field's text keys (help section `Song form`, after the field keys).
+pub const FORM_TEXT_KEYS: &[Binding<TextKey>] = &[
+    Binding {
+        pats: ENDS,
+        keys: "⏎  Esc",
+        help: "save / cancel (empty clears a field)",
+        bar: Some("save/cancel"),
+    },
+    MOVE_ROW,
+    EDIT_ROW,
+];
 
 impl Prompt {
     pub fn new(label: &'static str, text: impl Into<String>) -> Self {

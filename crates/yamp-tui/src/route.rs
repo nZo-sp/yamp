@@ -6,7 +6,7 @@
 //! fixed for the whole dispatch, so a handler that closes a layer doesn't change who
 //! sees the rest of this key.
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::app::{Modal, Pane};
 use crate::settings::TuiSettings;
@@ -144,6 +144,144 @@ pub fn dispatch<A>(layers: &mut impl Layers<A>, path: &Path, key: KeyEvent) -> O
     Outcome::Unhandled
 }
 
+/// What a [`KeyPat`] matches besides modifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatCode {
+    Key(KeyCode),
+    /// Any `Char` (typed text; the handler reads the char from the event).
+    Text,
+}
+
+/// A key pattern of a binding table (K6): a code, the modifiers that must be held and
+/// those that must not, and the phase it is looked up in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyPat {
+    pub code: PatCode,
+    pub need: KeyModifiers,
+    pub deny: KeyModifiers,
+    pub phase: Phase,
+}
+
+const CTRL_ALT: KeyModifiers = KeyModifiers::CONTROL.union(KeyModifiers::ALT);
+
+// Dispatch reads the tables from plan 024 part 2 task 2 on; until then only help does.
+#[cfg_attr(not(test), allow(dead_code))]
+impl KeyPat {
+    /// `code` with any modifiers (bubble).
+    pub const fn any(code: KeyCode) -> Self {
+        Self {
+            code: PatCode::Key(code),
+            need: KeyModifiers::NONE,
+            deny: KeyModifiers::NONE,
+            phase: Phase::Bubble,
+        }
+    }
+
+    /// `code` without Ctrl or Alt.
+    pub const fn plain(code: KeyCode) -> Self {
+        Self::any(code).deny(CTRL_ALT)
+    }
+
+    /// `code` with Ctrl held.
+    pub const fn ctrl(code: KeyCode) -> Self {
+        Self::any(code).need(KeyModifiers::CONTROL)
+    }
+
+    /// `code` with Alt held.
+    pub const fn alt(code: KeyCode) -> Self {
+        Self::any(code).need(KeyModifiers::ALT)
+    }
+
+    /// Typed text: any char, without the `deny` modifiers.
+    pub const fn text(deny: KeyModifiers) -> Self {
+        Self {
+            code: PatCode::Text,
+            need: KeyModifiers::NONE,
+            deny,
+            phase: Phase::Bubble,
+        }
+    }
+
+    pub const fn need(mut self, m: KeyModifiers) -> Self {
+        self.need = m;
+        self
+    }
+
+    pub const fn deny(mut self, m: KeyModifiers) -> Self {
+        self.deny = m;
+        self
+    }
+
+    /// Looked up in the capture phase instead of bubble.
+    pub const fn capture(mut self) -> Self {
+        self.phase = Phase::Capture;
+        self
+    }
+
+    pub fn matches(&self, key: KeyEvent, phase: Phase) -> bool {
+        let code = match self.code {
+            PatCode::Key(c) => c == key.code,
+            PatCode::Text => matches!(key.code, KeyCode::Char(_)),
+        };
+        code && phase == self.phase
+            && key.modifiers.contains(self.need)
+            && !key.modifiers.intersects(self.deny)
+    }
+
+    /// Patterns that need a modifier win over those that don't (`A-↑` over `↑`), then
+    /// keys over typed text.
+    fn rank(&self) -> u8 {
+        match (self.need.is_empty(), self.code) {
+            (false, _) => 0,
+            (true, PatCode::Key(_)) => 1,
+            (true, PatCode::Text) => 2,
+        }
+    }
+}
+
+/// One entry of a layer's binding table (K6): its key patterns, each with the layer
+/// action it stands for, and the help row (`keys` and `help` as the `?` overlay shows
+/// them, `bar` the key bar label, `None` = help only). The help keys are written out,
+/// not derived from the patterns, so ranges and groups read as before.
+#[derive(Debug)]
+pub struct Binding<A: 'static> {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub pats: &'static [(KeyPat, A)],
+    pub keys: &'static str,
+    pub help: &'static str,
+    pub bar: Option<&'static str>,
+}
+
+/// A help row: keys, what they do, the key bar label.
+pub type Row = (&'static str, &'static str, Option<&'static str>);
+
+impl<A> Binding<A> {
+    pub fn row(&self) -> Row {
+        (self.keys, self.help, self.bar)
+    }
+}
+
+/// The help rows of `tables`, in order.
+pub fn rows<A>(tables: &[&[Binding<A>]]) -> Vec<Row> {
+    tables
+        .iter()
+        .flat_map(|t| t.iter().map(Binding::row))
+        .collect()
+}
+
+/// The action `key` stands for in `tables` during `phase`: the best-ranked matching
+/// pattern ([`KeyPat::rank`]), the first one in table order among equals.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn lookup<A: Copy>(tables: &[&[Binding<A>]], key: KeyEvent, phase: Phase) -> Option<A> {
+    tables
+        .iter()
+        .flat_map(|t| t.iter())
+        .flat_map(|b| b.pats.iter())
+        .filter(|(p, _)| p.matches(key, phase))
+        .min_by_key(|(p, _)| p.rank())
+        .map(|(_, a)| *a)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,5 +407,53 @@ mod tests {
         );
         assert!(path().contains(SONG));
         assert_eq!(path().target(), FORM);
+    }
+    #[test]
+    fn lookup_ranks_modifiers_then_keys_then_text() {
+        use crate::app::{MAIN_KEYS, MainKey, ROOT_KEYS, RootKey};
+        use crate::views::input::{PROMPT_KEYS, TextKey};
+        use crate::views::list_pane::ListAction;
+        use crate::views::queue::{QUEUE_KEYS, QueueKey};
+        let ev = |c, m| KeyEvent::new(c, m);
+        let (none, alt, ctrl) = (KeyModifiers::NONE, KeyModifiers::ALT, KeyModifiers::CONTROL);
+        let q = |e| lookup(&[QUEUE_KEYS], e, Phase::Bubble);
+        // `A-↑` wins over `↑` though the list row comes first; plain list keys deny Alt.
+        assert_eq!(q(ev(KeyCode::Up, alt)), Some(QueueKey::MoveUp));
+        assert_eq!(
+            q(ev(KeyCode::Up, none)),
+            Some(QueueKey::List(ListAction::Up))
+        );
+        assert_eq!(q(ev(KeyCode::Char('g'), ctrl)), None);
+        // The owner's keys take any modifiers (as the handlers do today).
+        assert_eq!(q(ev(KeyCode::Enter, ctrl)), Some(QueueKey::Play));
+        // `C-u` over typed text; text denies only Ctrl in a prompt.
+        let p = |e| lookup(&[PROMPT_KEYS], e, Phase::Bubble);
+        assert_eq!(p(ev(KeyCode::Char('u'), ctrl)), Some(TextKey::ClearBefore));
+        assert_eq!(p(ev(KeyCode::Char('u'), none)), Some(TextKey::Type));
+        assert_eq!(p(ev(KeyCode::Char('u'), alt)), Some(TextKey::Type));
+        assert_eq!(p(ev(KeyCode::Char('x'), ctrl)), None);
+        // Phases: Ctrl-C and Alt-nav only in capture, `q` only in bubble.
+        let r = |e, ph| lookup(&[ROOT_KEYS], e, ph);
+        assert_eq!(
+            r(ev(KeyCode::Char('c'), ctrl), Phase::Capture),
+            Some(RootKey::Quit)
+        );
+        assert_eq!(r(ev(KeyCode::Char('c'), ctrl), Phase::Bubble), None);
+        assert_eq!(r(k('q'), Phase::Capture), None);
+        assert_eq!(r(k('q'), Phase::Bubble), Some(RootKey::Quit));
+        let m = |e, ph| lookup(&[MAIN_KEYS], e, ph);
+        assert_eq!(
+            m(ev(KeyCode::Char('3'), alt), Phase::Capture),
+            Some(MainKey::Nav(2))
+        );
+        assert_eq!(
+            m(ev(KeyCode::Left, alt), Phase::Bubble),
+            Some(MainKey::SeekBack)
+        );
+        assert_eq!(
+            m(ev(KeyCode::Left, alt), Phase::Capture),
+            Some(MainKey::NavPrev)
+        );
+        assert_eq!(m(k('='), Phase::Bubble), Some(MainKey::VolumeUp));
     }
 }

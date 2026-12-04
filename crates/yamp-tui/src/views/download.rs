@@ -13,11 +13,11 @@ use yamp_proto::{
     DownloadJob, DownloadState, EnqueuePosition, Method, ProviderInfo, RemoteTrack, SongId,
 };
 
-use super::list_pane::{ListKey, ListPane, highlighted};
+use super::list_pane::{ListAction, ListKey, ListPane, highlighted, list_moves};
 use super::{Action, fit, fmt_ms};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
-use crate::route::{Ctx, Flow, KeyLayer, LayerId, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase};
 use crate::state::Store;
 
 #[derive(Debug, Default)]
@@ -584,6 +584,128 @@ fn progress_text(job: &DownloadJob) -> String {
         parts.join("  ")
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchKey {
+    List(ListAction),
+    Provider,
+    PlayNow,
+    AddEnd,
+    AddNext,
+    DownloadOnly,
+    Info,
+    /// `f`: install the provider's missing ffmpeg.
+    Install,
+    /// `c`: cancel that install.
+    CancelInstall,
+}
+
+/// The search pane's table (help section `Search`).
+pub const SEARCH_KEYS: &[Binding<SearchKey>] = &[
+    Binding {
+        pats: &[(
+            KeyPat::plain(KeyCode::Char('/')),
+            SearchKey::List(ListAction::Filter),
+        )],
+        keys: "/",
+        help: "edit the query (⏎ searches)",
+        bar: Some("query"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('o')), SearchKey::Provider)],
+        keys: "o",
+        help: "next provider (searches again)",
+        bar: Some("provider"),
+    },
+    Binding {
+        pats: list_moves!(SearchKey::List),
+        keys: "↑↓  g G  PgUp PgDn",
+        help: "move",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Enter), SearchKey::PlayNow),
+            (KeyPat::any(KeyCode::Char('a')), SearchKey::AddEnd),
+            (KeyPat::any(KeyCode::Char('A')), SearchKey::AddNext),
+        ],
+        keys: "⏎  a  A",
+        help: "download + play now / end / next",
+        bar: Some("play/end/next"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('d')), SearchKey::DownloadOnly)],
+        keys: "d",
+        help: "download only",
+        bar: Some("download"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('i')), SearchKey::Info)],
+        keys: "i",
+        help: "✓ hit (in the library): song details",
+        bar: Some("info"),
+    },
+];
+
+/// The search pane's ffmpeg keys; the help shows them in the `Download` section.
+pub const INSTALL_KEYS: &[Binding<SearchKey>] = &[
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('f')), SearchKey::Install)],
+        keys: "f",
+        help: "explicitly install missing ffmpeg",
+        bar: Some("install"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('c')), SearchKey::CancelInstall)],
+        keys: "c",
+        help: "cancel the ffmpeg install",
+        bar: Some("cancel"),
+    },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobsKey {
+    List(ListAction),
+    PlayNow,
+    AddEnd,
+    AddNext,
+    Info,
+}
+
+/// The downloads pane's table (help section `Download`, after [`INSTALL_KEYS`]).
+pub const JOBS_KEYS: &[Binding<JobsKey>] = &[
+    Binding {
+        pats: list_moves!(JobsKey::List),
+        keys: "↑↓  g G  PgUp PgDn",
+        help: "move",
+        bar: None,
+    },
+    Binding {
+        pats: &[(
+            KeyPat::plain(KeyCode::Char('/')),
+            JobsKey::List(ListAction::Filter),
+        )],
+        keys: "/",
+        help: "filter the jobs (provider, state, title)",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Enter), JobsKey::PlayNow),
+            (KeyPat::any(KeyCode::Char('a')), JobsKey::AddEnd),
+            (KeyPat::any(KeyCode::Char('A')), JobsKey::AddNext),
+        ],
+        keys: "⏎  a  A",
+        help: "finished: play now / add at end / next",
+        bar: Some("play/end/next"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('i')), JobsKey::Info)],
+        keys: "i",
+        help: "finished: song details",
+        bar: Some("info"),
+    },
+];
 
 /// The downloads pane (spec 024 `Pane(Jobs)`); on its filter row the `Filter` layer has
 /// the keys.

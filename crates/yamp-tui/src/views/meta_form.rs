@@ -10,6 +10,7 @@ use ratatui::widgets::Paragraph;
 use yamp_proto::{Method, Song, SongId};
 
 use super::input::{Prompt, PromptKey};
+use crate::route::{Binding, KeyPat};
 
 const LABELS: [&str; 5] = ["title", "artist", "album", "year", "genre"];
 const LABEL_WIDTH: usize = 8;
@@ -22,6 +23,26 @@ pub enum FormKey {
     /// Submitted: the method to send (`None` = nothing changed) or why it can't be sent.
     Submit(Result<Option<Method>, String>),
 }
+
+/// The form's own keys; a field's text keys are [`super::input::FORM_TEXT_KEYS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKey {
+    Next,
+    Prev,
+}
+
+/// The form's field keys (help section `Song form`, before the text keys).
+pub const FIELD_KEYS: &[Binding<FieldKey>] = &[Binding {
+    pats: &[
+        (KeyPat::any(KeyCode::Tab), FieldKey::Next),
+        (KeyPat::any(KeyCode::Down), FieldKey::Next),
+        (KeyPat::any(KeyCode::Up), FieldKey::Prev),
+        (KeyPat::any(KeyCode::BackTab), FieldKey::Prev),
+    ],
+    keys: "Tab ↑↓  S-Tab",
+    help: "next / previous field",
+    bar: Some("field"),
+}];
 
 #[derive(Debug, Clone)]
 pub struct MetaForm {

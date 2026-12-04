@@ -14,7 +14,7 @@ use super::meta_form::{FormKey, MetaForm};
 use super::{Action, fmt_ago, fmt_ms, now_secs};
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
-use crate::route::{Ctx, Flow, KeyLayer, LayerId, Phase, SongLayer};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, SongLayer};
 
 /// Edited lyrics waiting for the plain/lrc choice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -411,6 +411,106 @@ fn looks_like_lrc(text: &str) -> bool {
             && rest.starts_with(|c: char| c.is_ascii_digit())
     })
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SongKey {
+    Play,
+    TagUp,
+    TagDown,
+    AddTag,
+    RemoveTag,
+    EditLyrics,
+    FetchLyrics,
+    MarkSynced,
+    ResetPlays,
+    Delete,
+    Edit,
+    ScrollUp,
+    ScrollDown,
+    Close,
+}
+
+/// The song modal's table (help section `Song`).
+pub const SONG_KEYS: &[Binding<SongKey>] = &[
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Enter), SongKey::Play)],
+        keys: "⏎",
+        help: "play now",
+        bar: Some("play"),
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Up), SongKey::TagUp),
+            (KeyPat::any(KeyCode::Down), SongKey::TagDown),
+        ],
+        keys: "↑↓",
+        help: "select tag",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Char('t')), SongKey::AddTag),
+            (KeyPat::any(KeyCode::Char('d')), SongKey::RemoveTag),
+            (KeyPat::any(KeyCode::Delete), SongKey::RemoveTag),
+        ],
+        keys: "t  d",
+        help: "add / remove tag",
+        bar: Some("tag +/-"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('e')), SongKey::EditLyrics)],
+        keys: "e",
+        help: "edit lyrics in $EDITOR",
+        bar: Some("lyrics"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('F')), SongKey::FetchLyrics)],
+        keys: "F",
+        help: "fetch lyrics (lrclib.net)",
+        bar: Some("fetch"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('S')), SongKey::MarkSynced)],
+        keys: "S",
+        help: "mark lyrics as synced",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('X')), SongKey::ResetPlays)],
+        keys: "X",
+        help: "reset play stats (asks first)",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('D')), SongKey::Delete)],
+        keys: "D",
+        help: "delete song and file (asks first)",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('E')), SongKey::Edit)],
+        keys: "E",
+        help: "edit title / artist / album / year / genre",
+        bar: Some("edit"),
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Char('J')), SongKey::ScrollDown),
+            (KeyPat::any(KeyCode::Char('K')), SongKey::ScrollUp),
+            (KeyPat::any(KeyCode::PageUp), SongKey::ScrollUp),
+            (KeyPat::any(KeyCode::PageDown), SongKey::ScrollDown),
+        ],
+        keys: "J K  PgUp PgDn",
+        help: "scroll lyrics",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Esc), SongKey::Close)],
+        keys: "Esc",
+        help: "close",
+        bar: Some("close"),
+    },
+];
 
 /// The song modal (spec 024 `Modal(Song)`): `Esc` it doesn't use closes it. While a
 /// sub-layer is open [`SongSub`] has the keys.

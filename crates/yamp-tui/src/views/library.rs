@@ -15,12 +15,12 @@ use ratatui::text::{Line, Span};
 use yamp_proto::{EnqueuePosition, Method, Song, SongId, SongPage, SongSort};
 
 use super::anim;
-use super::list_pane::{ListKey, ListPane, highlighted};
+use super::list_pane::{ListAction, ListKey, ListPane, highlighted, list_moves};
 use super::{Action, fit, fmt_ago, fmt_ms, now_secs};
 use crate::app::{App, Pane};
 use crate::fuzzy::song_line;
 use crate::mouse::{Hit, Hits, ListId};
-use crate::route::{Ctx, Flow, KeyLayer, LayerId, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase};
 
 /// Songs per `library.songs` request while loading (the daemon's maximum page).
 pub const PAGE: u32 = 1000;
@@ -502,6 +502,93 @@ fn plays(n: u64) -> String {
         n => n.to_string(),
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryKey {
+    List(ListAction),
+    PlayNow,
+    AddEnd,
+    AddNext,
+    NeverPlayed,
+    Sort,
+    Info,
+    Delete,
+    Rescan,
+}
+
+/// The library pane's table (help section `Library`).
+pub const LIBRARY_KEYS: &[Binding<LibraryKey>] = &[
+    Binding {
+        pats: list_moves!(LibraryKey::List),
+        keys: "↑↓  g G  PgUp PgDn",
+        help: "move",
+        bar: None,
+    },
+    Binding {
+        pats: &[(
+            KeyPat::plain(KeyCode::Char('/')),
+            LibraryKey::List(ListAction::Filter),
+        )],
+        keys: "/",
+        help: "filter: text  #tag  -#tag  #a|b",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Enter), LibraryKey::PlayNow),
+            (KeyPat::any(KeyCode::Char('a')), LibraryKey::AddEnd),
+            (KeyPat::any(KeyCode::Char('A')), LibraryKey::AddNext),
+        ],
+        keys: "⏎  a  A",
+        help: "play now / end / next (marked, if any)",
+        bar: Some("play/end/next"),
+    },
+    Binding {
+        pats: &[
+            (
+                KeyPat::plain(KeyCode::Insert),
+                LibraryKey::List(ListAction::Mark),
+            ),
+            (
+                KeyPat::plain(KeyCode::Char('*')),
+                LibraryKey::List(ListAction::MarkAll),
+            ),
+        ],
+        keys: "Ins  *",
+        help: "mark + down / all shown (again: none)",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('u')), LibraryKey::NeverPlayed)],
+        keys: "u",
+        help: "never played only on / off",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('o')), LibraryKey::Sort)],
+        keys: "o",
+        help: "sort: default → recent → most played",
+        bar: Some("sort"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('i')), LibraryKey::Info)],
+        keys: "i",
+        help: "song details",
+        bar: Some("info"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Delete), LibraryKey::Delete)],
+        keys: "Del",
+        help: "delete song and file (asks first)",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('R')), LibraryKey::Rescan)],
+        keys: "R",
+        help: "rescan the library",
+        bar: Some("rescan"),
+    },
+];
 
 /// The library pane (spec 024 `Pane`); on its filter row the `Filter` layer has the keys.
 impl KeyLayer for Library {

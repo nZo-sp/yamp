@@ -18,8 +18,161 @@ use ratatui::widgets::Paragraph;
 use super::Action;
 use crate::fuzzy::Fuzzy;
 use crate::mouse::{Hit, Hits, ListId};
-use crate::route::{Ctx, Flow, KeyLayer, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, Phase};
 use crate::tag_filter;
+
+/// A list key an owner pane forwards to its [`ListPane`] (spec 024 *Shared list keys*):
+/// each pane's table maps these keys with its own help text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListAction {
+    Up,
+    Down,
+    Top,
+    Bottom,
+    PageUp,
+    PageDown,
+    /// `Ins`: toggle the cursor's mark and move down.
+    Mark,
+    /// `*`: mark every shown item (again: none).
+    MarkAll,
+    /// `/`: go to the filter row.
+    Filter,
+}
+
+/// The list movement patterns (`↑↓ g G Home End PgUp PgDn`), each as `$wrap(ListAction)`.
+macro_rules! list_moves {
+    ($wrap:path) => {
+        &[
+            (KeyPat::plain(KeyCode::Up), $wrap(ListAction::Up)),
+            (KeyPat::plain(KeyCode::Down), $wrap(ListAction::Down)),
+            (KeyPat::plain(KeyCode::Char('g')), $wrap(ListAction::Top)),
+            (KeyPat::plain(KeyCode::Home), $wrap(ListAction::Top)),
+            (KeyPat::plain(KeyCode::Char('G')), $wrap(ListAction::Bottom)),
+            (KeyPat::plain(KeyCode::End), $wrap(ListAction::Bottom)),
+            (KeyPat::plain(KeyCode::PageUp), $wrap(ListAction::PageUp)),
+            (
+                KeyPat::plain(KeyCode::PageDown),
+                $wrap(ListAction::PageDown),
+            ),
+        ]
+    };
+}
+pub(crate) use list_moves;
+
+/// A filter row's keys (spec 024 `Filter`), the Search field's too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterKey {
+    /// A typed char.
+    Type,
+    Backspace,
+    /// `C-u`: clear the query.
+    Clear,
+    /// `C-w`: delete the last word.
+    DeleteWord,
+    /// `Esc`: clear the query, then leave the row.
+    Esc,
+    /// `↓`: go to the items.
+    Down,
+    /// `⏎`: go to the items (the Search field searches).
+    Enter,
+    /// `↑`: stays on the row.
+    Up,
+}
+
+/// `C-u` / `C-w` on a filter row (`Backspace` is grouped with them).
+const FILTER_ERASE: &[(KeyPat, FilterKey)] = &[
+    (KeyPat::ctrl(KeyCode::Char('u')), FilterKey::Clear),
+    (KeyPat::ctrl(KeyCode::Char('w')), FilterKey::DeleteWord),
+    (KeyPat::any(KeyCode::Backspace), FilterKey::Backspace),
+];
+
+/// The filter row's table (help section `Filter`). `← → Home End` aren't the row's: they
+/// go on to the global keys (`←`/`→` seek).
+pub const FILTER_KEYS: &[Binding<FilterKey>] = &[
+    Binding {
+        pats: &[(
+            KeyPat::text(KeyModifiers::CONTROL.union(KeyModifiers::ALT)),
+            FilterKey::Type,
+        )],
+        keys: "type",
+        help: "filter as you type (fzf syntax: ^ $ ' !)",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Down), FilterKey::Down),
+            (KeyPat::any(KeyCode::Enter), FilterKey::Enter),
+            (KeyPat::any(KeyCode::Up), FilterKey::Up),
+        ],
+        keys: "↓ ⏎",
+        help: "go to the items",
+        bar: Some("items"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Esc), FilterKey::Esc)],
+        keys: "Esc",
+        help: "clear the query, then go to the items",
+        bar: Some("clear"),
+    },
+    Binding {
+        pats: &[],
+        keys: "← → Home End",
+        help: "move the text cursor",
+        bar: None,
+    },
+    Binding {
+        pats: FILTER_ERASE,
+        keys: "C-u  C-w",
+        help: "clear before the cursor / delete word",
+        bar: None,
+    },
+];
+
+/// The Search pane's filter row (help section `Search field`): `⏎` searches.
+pub const SEARCH_FIELD_KEYS: &[Binding<FilterKey>] = &[
+    Binding {
+        pats: &[(
+            KeyPat::text(KeyModifiers::CONTROL.union(KeyModifiers::ALT)),
+            FilterKey::Type,
+        )],
+        keys: "type",
+        help: "the query for the provider",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Enter), FilterKey::Enter)],
+        keys: "⏎",
+        help: "search",
+        bar: Some("search"),
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Down), FilterKey::Down),
+            (KeyPat::any(KeyCode::Up), FilterKey::Up),
+        ],
+        keys: "↓",
+        help: "go to the results",
+        bar: Some("results"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Esc), FilterKey::Esc)],
+        keys: "Esc",
+        help: "clear the query, then go to the results",
+        bar: Some("clear"),
+    },
+    Binding {
+        pats: &[],
+        keys: "← → Home End",
+        help: "move the text cursor",
+        bar: None,
+    },
+    Binding {
+        pats: FILTER_ERASE,
+        keys: "C-u  C-w",
+        help: "clear before the cursor / delete word",
+        bar: None,
+    },
+];
 
 #[derive(Debug, Default)]
 pub struct ListPane {

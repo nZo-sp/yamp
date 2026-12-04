@@ -4,18 +4,18 @@
 use std::collections::VecDeque;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::Line;
 
 use super::Action;
-use super::list_pane::{ListPane, highlighted_parts};
+use super::list_pane::{ListAction, ListPane, highlighted_parts};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
-use crate::route::{Ctx, Flow, KeyLayer, LayerId, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase};
 
 /// Entries kept; older ones are dropped.
 pub const CAP: usize = 500;
@@ -115,6 +115,38 @@ impl Logs {
         );
     }
 }
+
+/// The log pane's table (help section `Logs`): list keys only.
+pub const LOGS_KEYS: &[Binding<ListAction>] = &[
+    Binding {
+        pats: &[
+            (KeyPat::plain(KeyCode::Up), ListAction::Up),
+            (KeyPat::plain(KeyCode::Down), ListAction::Down),
+            (KeyPat::plain(KeyCode::PageUp), ListAction::PageUp),
+            (KeyPat::plain(KeyCode::PageDown), ListAction::PageDown),
+        ],
+        keys: "↑↓  PgUp PgDn",
+        help: "move",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::plain(KeyCode::Char('g')), ListAction::Top),
+            (KeyPat::plain(KeyCode::Home), ListAction::Top),
+            (KeyPat::plain(KeyCode::Char('G')), ListAction::Bottom),
+            (KeyPat::plain(KeyCode::End), ListAction::Bottom),
+        ],
+        keys: "g G",
+        help: "top / bottom (follow)",
+        bar: Some("top/follow"),
+    },
+    Binding {
+        pats: &[(KeyPat::plain(KeyCode::Char('/')), ListAction::Filter)],
+        keys: "/",
+        help: "filter the log lines",
+        bar: None,
+    },
+];
 
 /// The log pane (spec 024 `Pane`); on its filter row the `Filter` layer has the keys.
 impl KeyLayer for Logs {

@@ -10,12 +10,12 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use yamp_proto::{Method, Queue, Song};
 
-use super::list_pane::{ListKey, ListPane, highlighted_parts};
+use super::list_pane::{ListAction, ListKey, ListPane, highlighted_parts, list_moves};
 use super::{Action, fmt_ms};
 use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
 use crate::notice::Level;
-use crate::route::{Ctx, Flow, KeyLayer, LayerId, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase};
 
 /// The queue cursor. It starts on the current entry when the queue fills, then stays on
 /// its index (track changes don't move it), clamped when the queue shrinks.
@@ -166,6 +166,84 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
         },
     );
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueueKey {
+    List(ListAction),
+    Play,
+    Remove,
+    MoveUp,
+    MoveDown,
+    Shuffle,
+    Info,
+}
+
+/// The queue pane's table (help section `Queue`).
+pub const QUEUE_KEYS: &[Binding<QueueKey>] = &[
+    Binding {
+        pats: list_moves!(QueueKey::List),
+        keys: "↑↓  g G  PgUp PgDn",
+        help: "select a queue entry",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Enter), QueueKey::Play)],
+        keys: "⏎",
+        help: "play the selected entry",
+        bar: Some("play"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Delete), QueueKey::Remove)],
+        keys: "Del",
+        help: "remove the marked entries, or the selected one",
+        bar: Some("remove"),
+    },
+    Binding {
+        pats: &[
+            (KeyPat::alt(KeyCode::Up), QueueKey::MoveUp),
+            (KeyPat::alt(KeyCode::Down), QueueKey::MoveDown),
+        ],
+        keys: "A-↑  A-↓",
+        help: "move it up / down (not while filtered)",
+        bar: Some("move"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('S')), QueueKey::Shuffle)],
+        keys: "S",
+        help: "shuffle the queue (current song stays put)",
+        bar: Some("shuffle"),
+    },
+    Binding {
+        pats: &[
+            (
+                KeyPat::plain(KeyCode::Insert),
+                QueueKey::List(ListAction::Mark),
+            ),
+            (
+                KeyPat::plain(KeyCode::Char('*')),
+                QueueKey::List(ListAction::MarkAll),
+            ),
+        ],
+        keys: "Ins  *",
+        help: "mark + down / all shown (again: none)",
+        bar: Some("mark"),
+    },
+    Binding {
+        pats: &[(
+            KeyPat::plain(KeyCode::Char('/')),
+            QueueKey::List(ListAction::Filter),
+        )],
+        keys: "/",
+        help: "filter the queue",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('i')), QueueKey::Info)],
+        keys: "i",
+        help: "its song details",
+        bar: Some("info"),
+    },
+];
 
 /// The queue pane (spec 024 `Pane`); on its filter row the `Filter` layer has the keys.
 impl KeyLayer for QueuePane {

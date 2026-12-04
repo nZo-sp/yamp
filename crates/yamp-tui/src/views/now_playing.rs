@@ -14,7 +14,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::{Action, anim, fmt_ms};
 use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
-use crate::route::{Ctx, Flow, KeyLayer, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, Phase};
 use crate::state::{CurrentLyrics, LyricsBody};
 
 /// The output-device popup (`o`, spec 024 `Modal(Output)`). It takes every key.
@@ -30,6 +30,39 @@ pub fn output_choices(audio: &yamp_proto::AudioStatus) -> Vec<Option<String>> {
         .chain(audio.devices.iter().cloned().map(Some))
         .collect()
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputKey {
+    Up,
+    Down,
+    Apply,
+    Cancel,
+}
+
+/// The output popup's table (help section `Output`).
+pub const OUTPUT_KEYS: &[Binding<OutputKey>] = &[
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Up), OutputKey::Up),
+            (KeyPat::any(KeyCode::Down), OutputKey::Down),
+        ],
+        keys: "↑↓",
+        help: "select an output",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Enter), OutputKey::Apply)],
+        keys: "⏎",
+        help: "apply the selection",
+        bar: Some("apply"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Esc), OutputKey::Cancel)],
+        keys: "Esc",
+        help: "cancel",
+        bar: Some("cancel"),
+    },
+];
 
 impl KeyLayer for OutputPicker {
     fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action> {
@@ -77,6 +110,43 @@ impl LyricsPane {
         true
     }
 }
+
+/// The lyrics pane's keys (plain lyrics only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricsKey {
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+    Top,
+    Bottom,
+}
+
+/// The lyrics pane's table (help section `Now playing`, before Main's `o`).
+pub const LYRICS_KEYS: &[Binding<LyricsKey>] = &[
+    Binding {
+        pats: &[
+            (KeyPat::plain(KeyCode::Up), LyricsKey::Up),
+            (KeyPat::plain(KeyCode::Down), LyricsKey::Down),
+            (KeyPat::plain(KeyCode::PageUp), LyricsKey::PageUp),
+            (KeyPat::plain(KeyCode::PageDown), LyricsKey::PageDown),
+        ],
+        keys: "↑↓  PgUp PgDn",
+        help: "plain lyrics: scroll",
+        bar: Some("scroll"),
+    },
+    Binding {
+        pats: &[
+            (KeyPat::plain(KeyCode::Char('g')), LyricsKey::Top),
+            (KeyPat::plain(KeyCode::Home), LyricsKey::Top),
+            (KeyPat::plain(KeyCode::Char('G')), LyricsKey::Bottom),
+            (KeyPat::plain(KeyCode::End), LyricsKey::Bottom),
+        ],
+        keys: "g G",
+        help: "plain lyrics: top / bottom",
+        bar: None,
+    },
+];
 
 /// The lyrics pane (spec 024 `Pane(Lyrics)`): plain lyrics scroll (`↑↓`, `PgUp`/`PgDn`,
 /// `g`/`G`, `Home`/`End`).

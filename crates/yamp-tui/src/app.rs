@@ -15,7 +15,8 @@ use crate::editor;
 use crate::mouse::{self, Clicks, Hits, ListId, MouseAction};
 use crate::notice::{Level, Notice};
 use crate::route::{
-    self, Ctx, Flow, KeyLayer, LayerId, Layers, Outcome, Overlay, Path, Phase, SongLayer,
+    self, Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Layers, Outcome, Overlay, Path, Phase,
+    SongLayer,
 };
 use crate::settings::TuiSettings;
 use crate::state::{Conn, CurrentLyrics, LyricsBody, Store};
@@ -127,6 +128,140 @@ const SEEK_STEP_MS: u64 = 5_000;
 /// How long to wait for the `daemon.shutdown` reply before quitting anyway.
 const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// Root's keys (spec 024 `Root`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RootKey {
+    /// `C-c` (capture) asks, or quits at once while the quit prompt is shown; `q`
+    /// (bubble, nothing below took it) asks.
+    Quit,
+}
+
+/// Root's table (help section `Global`, after Main's).
+pub const ROOT_KEYS: &[Binding<RootKey>] = &[Binding {
+    pats: &[
+        (KeyPat::ctrl(KeyCode::Char('c')).capture(), RootKey::Quit),
+        (KeyPat::any(KeyCode::Char('q')), RootKey::Quit),
+    ],
+    keys: "q  C-c",
+    help: "quit (asks whether to stop a daemon this yamp started)",
+    bar: None,
+}];
+
+/// Main's keys (spec 024 `Main`): section navigation (capture), player and global keys
+/// (bubble).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MainKey {
+    Toggle,
+    Next,
+    Prev,
+    VolumeUp,
+    VolumeDown,
+    SeekBack,
+    SeekForward,
+    Loop,
+    Stop,
+    FocusNext,
+    FocusPrev,
+    /// `A-1…9`: open `View::ALL[i]`.
+    Nav(usize),
+    NavPrev,
+    NavNext,
+    Help,
+    /// `o` in Now playing: the output popup.
+    Output,
+}
+
+/// Main's table (help section `Global`).
+pub const MAIN_KEYS: &[Binding<MainKey>] = &[
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char(' ')), MainKey::Toggle)],
+        keys: "space",
+        help: "play / pause",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Char('n')), MainKey::Next),
+            (KeyPat::any(KeyCode::Char('p')), MainKey::Prev),
+        ],
+        keys: "n  p",
+        help: "next / previous",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Char('+')), MainKey::VolumeUp),
+            (KeyPat::any(KeyCode::Char('=')), MainKey::VolumeUp),
+            (KeyPat::any(KeyCode::Char('-')), MainKey::VolumeDown),
+        ],
+        keys: "+  -",
+        help: "volume ±5",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Left), MainKey::SeekBack),
+            (KeyPat::any(KeyCode::Right), MainKey::SeekForward),
+        ],
+        keys: "←  →",
+        help: "seek ±5 s",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('L')), MainKey::Loop)],
+        keys: "L",
+        help: "toggle loop",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('s')), MainKey::Stop)],
+        keys: "s",
+        help: "stop",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Tab), MainKey::FocusNext),
+            (KeyPat::any(KeyCode::BackTab), MainKey::FocusPrev),
+        ],
+        keys: "Tab  S-Tab",
+        help: "next / previous pane",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::alt(KeyCode::Char('1')).capture(), MainKey::Nav(0)),
+            (KeyPat::alt(KeyCode::Char('2')).capture(), MainKey::Nav(1)),
+            (KeyPat::alt(KeyCode::Char('3')).capture(), MainKey::Nav(2)),
+            (KeyPat::alt(KeyCode::Char('4')).capture(), MainKey::Nav(3)),
+            (KeyPat::alt(KeyCode::Char('5')).capture(), MainKey::Nav(4)),
+            (KeyPat::alt(KeyCode::Char('6')).capture(), MainKey::Nav(5)),
+            (KeyPat::alt(KeyCode::Char('7')).capture(), MainKey::Nav(6)),
+            (KeyPat::alt(KeyCode::Char('8')).capture(), MainKey::Nav(7)),
+            (KeyPat::alt(KeyCode::Char('9')).capture(), MainKey::Nav(8)),
+            (KeyPat::alt(KeyCode::Left).capture(), MainKey::NavPrev),
+            (KeyPat::alt(KeyCode::Right).capture(), MainKey::NavNext),
+        ],
+        keys: "A-1…5  A-← A-→",
+        help: "open a section / previous / next (nav pane)",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('?')), MainKey::Help)],
+        keys: "?",
+        help: "this help",
+        bar: None,
+    },
+];
+
+/// Main's Now playing key (help section `Now playing`, after the lyrics pane's).
+pub const NOW_PLAYING_KEYS: &[Binding<MainKey>] = &[Binding {
+    pats: &[(KeyPat::any(KeyCode::Char('o')), MainKey::Output)],
+    keys: "o",
+    help: "choose the output device",
+    bar: None,
+}];
+
 /// The top-level views, in `Tab` order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -160,7 +295,7 @@ pub enum Pane {
 }
 
 impl Pane {
-    /// The `KEYMAP` section with this pane's keys (the lyrics pane has none of its own yet:
+    /// The help section with this pane's keys (the lyrics pane has none of its own yet:
     /// it shows Now playing's).
     pub fn section(self) -> &'static str {
         match self {
@@ -903,7 +1038,7 @@ impl App {
         self.stop_deadline = Some(tokio::time::Instant::now() + SHUTDOWN_WAIT);
     }
 
-    /// The `KEYMAP` section whose keys the key bar shows: the target layer's below the
+    /// The help section whose keys the key bar shows: the target layer's below the
     /// overlays.
     pub fn hint_context(&self) -> &'static str {
         match self.main_path().target() {

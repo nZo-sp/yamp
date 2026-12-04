@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 spec: docs/specs/024-key-routing.md
 depends_on: [docs/plans/archive/024-key-routing-part1.md]
 ---
@@ -19,7 +19,7 @@ part 1).
 - `docs/modules/tui.md`.
 
 ## Tasks
-- [ ] 1. [M] `Binding`/`KeyPat` types and lookup; a `bindings()` per layer with tables
+- [x] 1. [M] `Binding`/`KeyPat` types and lookup; a `bindings()` per layer with tables
       that mirror `KEYMAP`; help and key bar render from them; `KEYMAP` removed. Goldens
       unchanged.
 - [ ] 2. [L] Root, Main, overlays and modals dispatch through their tables.
@@ -29,3 +29,14 @@ part 1).
       layer); update `docs/modules/tui.md`.
 
 ## Review notes
+- Task 1: `KeyPat` = code (or typed text) + needed/denied modifiers + phase; `lookup`
+  ranks needs-a-modifier > key > text, then table order. Tables copy each handler's
+  modifier rules (`plain` = no Ctrl/Alt for list keys, Settings and lyrics; `any` for
+  owner keys and globals; prompt text denies Ctrl only, filter text Ctrl and Alt).
+- Task 1: a help section can join tables of different layers: `Global` = Main + Root
+  (`q` moved to Root bubble with `C-c` capture, same outcome), `Now playing` = lyrics
+  pane + Main's `o`, `Download` = the Search pane's `f`/`c` + Jobs (as today: `f`/`c`
+  only work with the Search pane focused). The filter rows' `← → Home End` row has no
+  patterns: those keys go on to the globals (seek), as today.
+- Task 1: overlays and the song lyrics-format / reset-confirm sub-layers have no help
+  rows today; task 2 decides their tables without changing the help output.

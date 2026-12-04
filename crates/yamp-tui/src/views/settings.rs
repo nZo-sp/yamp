@@ -17,7 +17,7 @@ use super::Action;
 use super::input::{Prompt, PromptKey};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
-use crate::route::{Ctx, Flow, KeyLayer, LayerId, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase};
 use crate::settings::{FPS_CHOICES, TuiSettings};
 
 /// What the daemon rows show (D4).
@@ -545,6 +545,50 @@ impl Settings {
         self.on_key(key, ctx.settings, daemon)
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsKey {
+    Up,
+    Down,
+    Top,
+    Bottom,
+    Prev,
+    Next,
+    /// `⏎`: next value, wrapping, or edit a path.
+    Enter,
+}
+
+/// The Settings pane's table (help section `Settings`); none with Ctrl or Alt.
+pub const SETTINGS_KEYS: &[Binding<SettingsKey>] = &[
+    Binding {
+        pats: &[
+            (KeyPat::plain(KeyCode::Up), SettingsKey::Up),
+            (KeyPat::plain(KeyCode::Down), SettingsKey::Down),
+            (KeyPat::plain(KeyCode::Char('g')), SettingsKey::Top),
+            (KeyPat::plain(KeyCode::Home), SettingsKey::Top),
+            (KeyPat::plain(KeyCode::Char('G')), SettingsKey::Bottom),
+            (KeyPat::plain(KeyCode::End), SettingsKey::Bottom),
+        ],
+        keys: "↑↓  g G",
+        help: "select a setting",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::plain(KeyCode::Left), SettingsKey::Prev),
+            (KeyPat::plain(KeyCode::Right), SettingsKey::Next),
+        ],
+        keys: "←  →",
+        help: "previous / next value (saved)",
+        bar: Some("change"),
+    },
+    Binding {
+        pats: &[(KeyPat::plain(KeyCode::Enter), SettingsKey::Enter)],
+        keys: "⏎",
+        help: "next value, wrapping; edit a folder path",
+        bar: Some("next/edit"),
+    },
+];
 
 /// The Settings pane (spec 024 `Pane`); while a text edit is open [`SettingsEdit`] has the
 /// keys.
