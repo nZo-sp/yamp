@@ -19,7 +19,7 @@ on Unix and Windows.
 - Docs: `docs/modules/yamp.md`, `docs/modules/yampd.md`, `README.md`, `docs/intent/daemon.md`.
 
 ## Tasks
-- [ ] 1. [M] yampd: `run_daemon` takes `watch_stdin`; when set, a std thread reads stdin
+- [x] 1. [M] yampd: `run_daemon` takes `watch_stdin`; when set, a std thread reads stdin
   until EOF/error and resolves a oneshot that `run` selects on next to the signals and
   `daemon.shutdown` (log `parent process gone`). Watcher is a function over `impl Read`,
   unit-tested (EOF fires, error fires, data ignored). Update `yampd.md`.

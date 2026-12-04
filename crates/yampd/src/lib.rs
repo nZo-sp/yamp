@@ -24,7 +24,9 @@ use crate::settings::SettingsStore;
 /// Runs the daemon in the foreground until SIGINT/SIGTERM (or the Windows console close,
 /// logoff, or shutdown events) or `daemon.shutdown`. Logs to stdout (`RUST_LOG`, default
 /// `info`). `dev_play`: play the whole library shuffled right after the first scan.
-pub fn run_daemon(dev_play: bool) -> Result<()> {
+/// `watch_parent` (spec 025): also shut down when stdin reaches EOF, i.e. when the `yamp`
+/// that started this daemon as its child ends and the OS closes the pipe.
+pub fn run_daemon(dev_play: bool, watch_parent: bool) -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         // No color codes in the journal (systemd) or in redirected logs.
@@ -40,7 +42,47 @@ pub fn run_daemon(dev_play: bool) -> Result<()> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    rt.block_on(run(config, paths, dev_play))
+    let parent_gone = watch_parent.then(spawn_parent_watch);
+    rt.block_on(run(config, paths, dev_play, parent_gone))
+}
+
+/// Starts a thread that waits for the parent to go away (see [`wait_for_eof`]); the
+/// receiver resolves then (or if the thread dies).
+fn spawn_parent_watch() -> tokio::sync::oneshot::Receiver<()> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("parent-watch".into())
+        .spawn(move || {
+            wait_for_eof(std::io::stdin().lock());
+            let _ = tx.send(());
+        })
+        .expect("spawn parent-watch thread");
+    rx
+}
+
+/// Blocks until `input` reaches EOF or fails. Data is read and ignored. The parent holds
+/// the write end of our stdin pipe; the OS closes it when the parent exits, however it
+/// exits.
+fn wait_for_eof(mut input: impl std::io::Read) {
+    let mut buf = [0u8; 256];
+    loop {
+        match input.read(&mut buf) {
+            Ok(0) => return,
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return,
+        }
+    }
+}
+
+/// Resolves when the parent watch fires; never without one.
+async fn parent_gone(rx: Option<tokio::sync::oneshot::Receiver<()>>) {
+    match rx {
+        Some(rx) => {
+            let _ = rx.await;
+        }
+        None => std::future::pending().await,
+    }
 }
 
 /// The address a client should use to reach the daemon, from the config file (written with
@@ -67,7 +109,12 @@ pub fn daemon_log_path() -> Result<std::path::PathBuf> {
     Ok(Paths::from_env()?.state_dir.join("daemon.log"))
 }
 
-async fn run(config: Config, paths: Paths, dev_play: bool) -> Result<()> {
+async fn run(
+    config: Config,
+    paths: Paths,
+    dev_play: bool,
+    parent: Option<tokio::sync::oneshot::Receiver<()>>,
+) -> Result<()> {
     let lib = Library::open(&config.db_path)
         .with_context(|| format!("opening {}", config.db_path.display()))?;
     let library = LibraryHandle::spawn(lib)?;
@@ -113,6 +160,7 @@ async fn run(config: Config, paths: Paths, dev_play: bool) -> Result<()> {
     tokio::select! {
         _ = shutdown_signal() => {}
         _ = daemon.shutdown_requested() => tracing::info!("shutdown requested over the API"),
+        _ = parent_gone(parent) => tracing::info!("parent process gone"),
     }
     tracing::info!("shutting down");
     let _ = stop_server.send(());
@@ -173,7 +221,8 @@ async fn log_events(player: PlayerHandle) {
 }
 
 /// Resolves on Unix SIGINT/SIGTERM, or Windows console interruption/close/logoff/shutdown.
-/// SIGHUP is ignored on Unix, so a background daemon outlives the terminal that started it.
+/// SIGHUP is ignored on Unix: a child daemon stops through its stdin pipe (spec 025), so
+/// the pipe is its only link to the terminal's lifetime.
 async fn shutdown_signal() {
     #[cfg(windows)]
     {
@@ -217,5 +266,45 @@ mod tests {
         assert_eq!(connect_addr(a("0.0.0.0"), 1).to_string(), "127.0.0.1:1");
         assert_eq!(connect_addr(a("::"), 1).to_string(), "[::1]:1");
         assert_eq!(connect_addr(a("10.0.0.2"), 1).to_string(), "10.0.0.2:1");
+    }
+
+    /// Yields its chunks, then ends with `end` (None = EOF).
+    struct Script {
+        chunks: Vec<&'static [u8]>,
+        end: Option<std::io::ErrorKind>,
+        reads: usize,
+    }
+
+    impl std::io::Read for Script {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.reads += 1;
+            if !self.chunks.is_empty() {
+                let c = self.chunks.remove(0);
+                buf[..c.len()].copy_from_slice(c);
+                return Ok(c.len());
+            }
+            match self.end {
+                None => Ok(0),
+                Some(kind) => Err(kind.into()),
+            }
+        }
+    }
+
+    #[test]
+    fn eof_watch_ignores_data_and_ends_on_eof_or_error() {
+        let mut s = Script {
+            chunks: vec![b"x", b"yz"],
+            end: None,
+            reads: 0,
+        };
+        wait_for_eof(&mut s);
+        assert_eq!(s.reads, 3);
+        let mut s = Script {
+            chunks: vec![b"x"],
+            end: Some(std::io::ErrorKind::BrokenPipe),
+            reads: 0,
+        };
+        wait_for_eof(&mut s);
+        assert_eq!(s.reads, 2);
     }
 }

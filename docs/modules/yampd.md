@@ -5,7 +5,7 @@ The daemon, run by `yamp --daemon` (see `yamp.md`): loads the config, sets up lo
 hosts the services and the dispatcher that every API call goes through.
 
 ## Main files
-- `crates/yampd/src/lib.rs`: `run_daemon(dev_play)` (tracing setup: `RUST_LOG`, default
+- `crates/yampd/src/lib.rs`: `run_daemon(dev_play, watch_parent)` (tracing setup: `RUST_LOG`, default
   `info`, ANSI only on a TTY; current-thread tokio runtime; `run()`; graceful shutdown on
   SIGINT/SIGTERM/Windows console events/`daemon.shutdown`; SIGHUP ignored on Unix),
   `client_addr()` (config `bind:port`,
@@ -29,7 +29,10 @@ hosts the services and the dispatcher that every API call goes through.
    (see `api.md`), then run `Dispatcher::rescan` in the background.
 5. `--dev-play`: once the scan is done, send `Play` (whole library shuffled). Player events are logged at `debug`,
    errors at `warn` (`RUST_LOG=debug` to follow playback).
-6. On SIGINT/SIGTERM, Windows console events, or `daemon.shutdown`: stop accepting HTTP, cancel downloads (`ProviderManager::shutdown`), send `Stop` (2 s timeout), wait ≤ 1 s for open
+6. On SIGINT/SIGTERM, Windows console events, `daemon.shutdown`, or (with `watch_parent`,
+   spec 025) EOF/error on stdin: a `parent-watch` thread reads stdin and discards data;
+   the parent `yamp` holds the pipe's write end, so the OS closes it however the parent
+   ends (logged `parent process gone`). Then: stop accepting HTTP, cancel downloads (`ProviderManager::shutdown`), send `Stop` (2 s timeout), wait ≤ 1 s for open
    connections, save a changed volume (`flush`), exit.
 
 ## Dispatcher

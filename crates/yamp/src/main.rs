@@ -70,7 +70,7 @@ fn main() -> Result<()> {
             println!("{USAGE}");
             Ok(())
         }
-        Mode::Daemon { dev_play } => yampd::run_daemon(dev_play),
+        Mode::Daemon { dev_play } => yampd::run_daemon(dev_play, false),
         Mode::Tui { addr } => yamp_tui::run(&addr, None),
         Mode::Stop { addr } => {
             let addr = match addr {
