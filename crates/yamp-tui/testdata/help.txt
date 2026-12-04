@@ -1,0 +1,154 @@
+## 140x50
+╭ yamp ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Now playing │ Library │ Download │ Logs │ Settings                                                                                       │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭╭ Keys (any key closes) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╮
+││Global                                                                    Library                                                       ││
+││  space           play / pause                                              ↑↓  g G  PgUp PgDnmove                                      ││
+││  n  p            next / previous                                           /               filter: text  #tag  -#tag  #a|b             ││
+││  +  -            volume ±5                                                 ⏎  a  A         play now / end / next (marked, if any)      ││
+││  ←  →            seek ±5 s                                                 Ins  *          mark + down / all shown (again: none)       ││
+││  L               toggle loop                                               u               never played only on / off                  ││
+││  s               stop                                                      o               sort: default → recent → most played        ││
+││  Tab  S-Tab      next / previous pane                                      i               song details                                ││
+││  A-1…5  A-← A-→  open a section / previous / next (nav pane)               Del             delete song and file (asks first)           ││
+╰│  ?               this help                                                 R               rescan the library                          │╯
+╭│  q  C-c          quit (asks whether to stop a daemon this yamp started)                                                                │╮
+││                                                                          Song                                                          ││
+││Now playing                                                                 ⏎               play now                                    ││
+││  ↑↓  PgUp PgDn   plain lyrics: scroll                                      ↑↓              select tag                                  ││
+││  g G             plain lyrics: top / bottom                                t  d            add / remove tag                            ││
+││  o               choose the output device                                  e               edit lyrics in $EDITOR                      ││
+││                                                                            F               fetch lyrics (lrclib.net)                   ││
+││Output                                                                      S               mark lyrics as synced                       ││
+││  ↑↓              select an output                                          X               reset play stats (asks first)               ││
+││  ⏎               apply the selection                                       D               delete song and file (asks first)           ││
+││  Esc             cancel                                                    E               edit title / artist / album / year / genre  ││
+││                                                                            J K  PgUp PgDn  scroll lyrics                               ││
+││Queue                                                                       Esc             close                                       ││
+││  ↑↓  g G  PgUp PgDnselect a queue entry                                                                                                ││
+││  ⏎               play the selected entry                                 Song form                                                     ││
+││  Del             remove the marked entries, or the selected one            Tab ↑↓  S-Tab   next / previous field                       ││
+││  A-↑  A-↓        move it up / down (not while filtered)                    ⏎  Esc          save / cancel (empty clears a field)        ││
+││  S               shuffle the queue (current song stays put)                ← → Home End    move the text cursor                        ││
+││  Ins  *          mark + down / all shown (again: none)                     C-u  C-w        clear before the cursor / delete word       ││
+││  /               filter the queue                                                                                                      ││
+││  i               its song details                                        Search                                                        ││
+││                                                                            /               edit the query (⏎ searches)                 ││
+││Logs                                                                        o               next provider (searches again)              ││
+││  ↑↓  PgUp PgDn   move                                                      ↑↓  g G  PgUp PgDnmove                                      ││
+││  g G             top / bottom (follow)                                     ⏎  a  A         download + play now / end / next            ││
+││  /               filter the log lines                                      d               download only                               ││
+││                                                                            i               ✓ hit (in the library): song details        ││
+││Settings                                                                                                                                ││
+││  ↑↓  g G         select a setting                                        Search field                                                  ││
+││  ←  →            previous / next value (saved)                             type            the query for the provider                  ││
+││  ⏎               next value, wrapping; edit a folder path                  ⏎               search                                      ││
+││                                                                            ↓               go to the results                           ││
+││Filter                                                                      Esc             clear the query, then go to the results     ││
+││  type            filter as you type (fzf syntax: ^ $ ' !)                  ← → Home End    move the text cursor                        ││
+╰╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╯
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+
+## 70x100
+╭ yamp ──────────────────────────────────────────────────────────────╮
+│ Now playing │ Library │ Download │ Logs │ Settings                 │
+╰────────────────────────────────────────────────────────────────────╯
+╭ Keys (any key closes) ─────────────────────────────────────────────╮
+│Global                                                              │
+│  space           play / pause                                      │
+│  n  p            next / previous                                   │
+│  +  -            volume ±5                                         │
+│  ←  →            seek ±5 s                                         │
+│  L               toggle loop                                       │
+│  s               stop                                              │
+│  Tab  S-Tab      next / previous pane                              │
+│  A-1…5  A-← A-→  open a section / previous / next (nav pane)       │
+│  ?               this help                                         │
+│  q  C-c          quit (asks whether to stop a daemon this yamp star│
+│                                                                    │
+│Now playing                                                         │
+│  ↑↓  PgUp PgDn   plain lyrics: scroll                              │
+│  g G             plain lyrics: top / bottom                        │
+│  o               choose the output device                          │
+│                                                                    │
+│Output                                                              │
+│  ↑↓              select an output                                  │
+│  ⏎               apply the selection                               │
+│  Esc             cancel                                            │
+│                                                                    │
+│Queue                                                               │
+│  ↑↓  g G  PgUp PgDnselect a queue entry                            │
+│  ⏎               play the selected entry                           │
+│  Del             remove the marked entries, or the selected one    │
+│  A-↑  A-↓        move it up / down (not while filtered)            │
+│  S               shuffle the queue (current song stays put)        │
+│  Ins  *          mark + down / all shown (again: none)             │
+│  /               filter the queue                                  │
+│  i               its song details                                  │
+│                                                                    │
+│Library                                                             │
+│  ↑↓  g G  PgUp PgDnmove                                            │
+│  /               filter: text  #tag  -#tag  #a|b                   │
+│  ⏎  a  A         play now / end / next (marked, if any)            │
+│  Ins  *          mark + down / all shown (again: none)             │
+│  u               never played only on / off                        │
+│  o               sort: default → recent → most played              │
+│  i               song details                                      │
+│  Del             delete song and file (asks first)                 │
+│  R               rescan the library                                │
+│                                                                    │
+│Song                                                                │
+│  ⏎               play now                                          │
+│  ↑↓              select tag                                        │
+│  t  d            add / remove tag                                  │
+│  e               edit lyrics in $EDITOR                            │
+│  F               fetch lyrics (lrclib.net)                         │
+│  S               mark lyrics as synced                             │
+│  X               reset play stats (asks first)                     │
+│  D               delete song and file (asks first)                 │
+│  E               edit title / artist / album / year / genre        │
+│  J K  PgUp PgDn  scroll lyrics                                     │
+│  Esc             close                                             │
+│                                                                    │
+│Song form                                                           │
+│  Tab ↑↓  S-Tab   next / previous field                             │
+│  ⏎  Esc          save / cancel (empty clears a field)              │
+│  ← → Home End    move the text cursor                              │
+│  C-u  C-w        clear before the cursor / delete word             │
+│                                                                    │
+│Search                                                              │
+│  /               edit the query (⏎ searches)                       │
+│  o               next provider (searches again)                    │
+│  ↑↓  g G  PgUp PgDnmove                                            │
+│  ⏎  a  A         download + play now / end / next                  │
+│  d               download only                                     │
+│  i               ✓ hit (in the library): song details              │
+│                                                                    │
+│Search field                                                        │
+│  type            the query for the provider                        │
+│  ⏎               search                                            │
+│  ↓               go to the results                                 │
+│  Esc             clear the query, then go to the results           │
+│  ← → Home End    move the text cursor                              │
+│  C-u  C-w        clear before the cursor / delete word             │
+│                                                                    │
+│Download                                                            │
+│  f               explicitly install missing ffmpeg                 │
+│  c               cancel the ffmpeg install                         │
+│  ↑↓  g G  PgUp PgDnmove                                            │
+│  /               filter the jobs (provider, state, title)          │
+│  ⏎  a  A         finished: play now / add at end / next            │
+│  i               finished: song details                            │
+│                                                                    │
+│Logs                                                                │
+│  ↑↓  PgUp PgDn   move                                              │
+│  g G             top / bottom (follow)                             │
+│  /               filter the log lines                              │
+│                                                                    │
+│Settings                                                            │
+│  ↑↓  g G         select a setting                                  │
+│  ←  →            previous / next value (saved)                     │
+╰────────────────────────────────────────────────────────────────────╯
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info
+

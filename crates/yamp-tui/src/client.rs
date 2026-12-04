@@ -48,6 +48,14 @@ impl<T: Send + 'static> Client<T> {
         (Self { tx }, out_rx)
     }
 
+    /// A client with no connection task: requests land in the returned receiver, so
+    /// tests can see them synchronously.
+    #[cfg(test)]
+    pub fn capture() -> (Self, mpsc::UnboundedReceiver<(Method, T)>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Self { tx }, rx)
+    }
+
     /// Sends a request; its reply comes back as `ClientMsg::Reply` with `tag`. While
     /// disconnected, the reply is an immediate `unavailable` error.
     pub fn request(&self, method: Method, tag: T) {

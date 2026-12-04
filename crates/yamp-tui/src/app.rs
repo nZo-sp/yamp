@@ -1610,11 +1610,15 @@ fn fetch_message(r: &yamp_proto::LyricsFetch) -> &'static str {
 }
 
 #[cfg(test)]
+#[path = "app_routing_tests.rs"]
+mod routing_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
 
-    fn key(code: KeyCode) -> KeyEvent {
+    pub(super) fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
     }
 
@@ -1807,7 +1811,7 @@ mod tests {
         assert_eq!(app.hint_context(), "Filter");
     }
 
-    fn alt(code: KeyCode) -> KeyEvent {
+    pub(super) fn alt(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::ALT)
     }
 
@@ -1978,7 +1982,7 @@ mod tests {
         assert!(app.quit);
     }
 
-    fn song(id: i64) -> yamp_proto::Song {
+    pub(super) fn song(id: i64) -> yamp_proto::Song {
         yamp_proto::Song {
             id,
             path: format!("{id}.mp3"),
@@ -1995,7 +1999,7 @@ mod tests {
         }
     }
 
-    fn detail(id: i64) -> yamp_proto::SongDetail {
+    pub(super) fn detail(id: i64) -> yamp_proto::SongDetail {
         yamp_proto::SongDetail {
             song: song(id),
             lyrics: None,
@@ -2153,20 +2157,23 @@ mod tests {
         assert!(b[6].contains("0:05 / 0:10"), "{}", b[6]);
     }
 
-    fn render(app: &App, w: u16, h: u16) -> ratatui::buffer::Buffer {
+    pub(super) fn render(app: &App, w: u16, h: u16) -> ratatui::buffer::Buffer {
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
         t.draw(|f| views::draw(f, app)).unwrap();
         t.backend().buffer().clone()
     }
 
-    fn rows(buf: &ratatui::buffer::Buffer) -> Vec<String> {
+    pub(super) fn rows(buf: &ratatui::buffer::Buffer) -> Vec<String> {
         let a = buf.area;
         (0..a.height)
             .map(|y| (0..a.width).map(|x| buf[(x, y)].symbol()).collect())
             .collect()
     }
 
-    fn playing_status(state: yamp_proto::PlaybackState, loop_on: bool) -> yamp_proto::Status {
+    pub(super) fn playing_status(
+        state: yamp_proto::PlaybackState,
+        loop_on: bool,
+    ) -> yamp_proto::Status {
         yamp_proto::Status {
             state,
             current: Some(0),
@@ -2502,7 +2509,7 @@ mod tests {
         assert!(!app.quit && app.quit_prompt == QuitPrompt::Hidden);
     }
 
-    fn remote(id: &str) -> yamp_proto::RemoteTrack {
+    pub(super) fn remote(id: &str) -> yamp_proto::RemoteTrack {
         yamp_proto::RemoteTrack {
             id: id.into(),
             title: id.into(),
@@ -2568,7 +2575,7 @@ mod tests {
         assert_eq!(app.search.pane.selected_item(), Some(0));
     }
 
-    fn ctrl(c: char) -> KeyEvent {
+    pub(super) fn ctrl(c: char) -> KeyEvent {
         KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
     }
 
@@ -2787,7 +2794,7 @@ mod tests {
 
     // ---- lyrics (spec 005) ----
 
-    fn lyrics_detail(id: i64, text: &str, format: yamp_proto::LyricsFormat) -> Reply {
+    pub(super) fn lyrics_detail(id: i64, text: &str, format: yamp_proto::LyricsFormat) -> Reply {
         lyrics_detail_sync(id, text, format, false)
     }
 
@@ -3081,7 +3088,7 @@ mod tests {
         assert_eq!(app.notice.as_ref().map(|n| n.level), Some(Level::Error));
     }
 
-    fn daemon_settings(lyrics: bool) -> yamp_proto::Settings {
+    pub(super) fn daemon_settings(lyrics: bool) -> yamp_proto::Settings {
         yamp_proto::Settings {
             library_path: "/music".into(),
             downloads_subdir: "downloads".into(),

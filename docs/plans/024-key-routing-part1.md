@@ -21,7 +21,7 @@ match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
 - `docs/modules/tui.md`.
 
 ## Tasks
-- [ ] 1. [M] Safety net first: golden tests for the help overlay and the key bar in every
+- [x] 1. [M] Safety net first: golden tests for the help overlay and the key bar in every
       context, and a routing-matrix test (each target layer × representative keys:
       chars, Esc, Tab, ←/→, Alt-1, Ctrl-C, `q`, `?`) asserting today's outcomes.
 - [ ] 2. [M] `route.rs`: types and the capture/bubble walk, unit-tested on a toy tree
@@ -37,3 +37,7 @@ match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
 - [ ] 6. [S] Update `docs/modules/tui.md` (routing section).
 
 ## Review notes
+- Task 1: the Output modal's key bar context today is `Prompts` (its `has_focus` is
+  true), not `Output` as the spec's layer tree suggests; `key_bar.txt` locks `Prompts`.
+- Task 1: while help is shown, Ctrl-C opens the quit prompt and leaves `help` set
+  (matrix records it).

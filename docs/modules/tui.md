@@ -308,6 +308,13 @@ Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←
 before modals and prompts; closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
 
+Routing safety net (spec 024): `app_routing_tests.rs` (a child of `app`) records today's
+behavior in goldens under `crates/yamp-tui/testdata/`: `routing_matrix.txt` (each target
+layer × representative keys → redraw, state changes, requests sent via
+`Client::capture`), `key_bar.txt` (the bar in every context, at 200 and 60 columns, `^` =
+highlighted key cell) and `help.txt`. `UPDATE_GOLDEN=1 cargo test -p yamp-tui routing_tests`
+rewrites them; review the diff.
+
 ## Quit prompt
 `views/quit.rs`: `QuitPrompt` (`Hidden`/`Asking`/`Stopping`) and `answer(key)`.
 - `owned_pid` is set only when the `yamp` binary started the daemon. On every connect the
