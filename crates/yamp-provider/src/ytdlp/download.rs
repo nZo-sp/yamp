@@ -63,7 +63,6 @@ pub(super) fn args(id: &str, dest_dir: &Path, ffmpeg: &Ffmpeg) -> Vec<OsString> 
         "--progress",
         "--progress-template",
         progress::TEMPLATE,
-        "--embed-metadata",
         "--print",
         progress::FILE_TEMPLATE,
         "--print",
@@ -81,9 +80,11 @@ pub(super) fn args(id: &str, dest_dir: &Path, ffmpeg: &Ffmpeg) -> Vec<OsString> 
         a.push(dir.into());
     }
     if ffmpeg.works() {
-        // m4a is kept as is; anything else is converted to mp3.
+        // m4a is kept as is; anything else is converted to mp3. Embedding tags is a
+        // postprocessing step, so it needs ffmpeg too (WMD2).
         a.extend(
             [
+                "--embed-metadata",
                 "-f",
                 "bestaudio[ext=m4a]/bestaudio",
                 "-x",

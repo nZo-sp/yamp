@@ -23,7 +23,7 @@ dependency modal. Spec 026, all decisions.
   null, piped out/err, `kill_on_drop`, Windows `CREATE_NO_WINDOW`); `run()`, the download
   spawn and `taskkill` use it. Verify: tests + `cargo check --target x86_64-pc-windows-msvc
   -p yamp-provider`.
-- [ ] 2. [S] Downloads without ffmpeg (WMD2): no `--embed-metadata` when ffmpeg is
+- [x] 2. [S] Downloads without ffmpeg (WMD2): no `--embed-metadata` when ffmpeg is
   missing. Verify: `download_tests` args cases.
 - [ ] 3. [M] Resolution + startup (WMD3–WMD5): `auto` = `[path, managed]` on all
   platforms, managed only when selected; startup never installs a missing yt-dlp;

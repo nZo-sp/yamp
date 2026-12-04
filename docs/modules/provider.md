@@ -127,8 +127,9 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   --audio-format "m4a>m4a/mp3"` (m4a kept, anything else → mp3). Without: `-f
   bestaudio[ext=m4a]`; yt-dlp's "Requested format is not available" becomes a clear
   "no m4a ... ffmpeg not installed" error. Windows also passes `--encoding utf-8`. The final path comes from `--print
-  after_move:yamp-file %(filepath)s` and must exist. `--embed-metadata` writes yt-dlp's
-  own tags.
+  after_move:yamp-file %(filepath)s` and must exist. With ffmpeg only,
+  `--embed-metadata` writes yt-dlp's own tags (it is a postprocessor; without ffmpeg the
+  m4a carries none).
 - Metadata + rename (M1, M3): `--print after_move:yamp-meta %(.{title,uploader,…})j` gives
   the raw fields as JSON → `resolve_meta` (fallback title: `track.title`) → the file is
   renamed to `file_name()`: `Artist - Title [id].ext` (or `Title [id].ext`), separators and

@@ -57,6 +57,7 @@ fn args_follow_d11() {
     assert!(with.windows(2).any(|w| w == ["-P", "/m/dl"]));
     assert!(with.windows(2).any(|w| w == ["-o", OUTPUT_TEMPLATE]));
     assert!(with.contains(&"--ignore-config"));
+    assert!(with.contains(&"--embed-metadata"));
     assert_eq!(
         &with[with.len() - 2..],
         ["--", "https://www.youtube.com/watch?v=abc"]
@@ -70,6 +71,7 @@ fn args_follow_d11() {
             .any(|w| w == ["-f", "bestaudio[ext=m4a]"])
     );
     assert!(!without.contains(&"-x"));
+    assert!(!without.contains(&"--embed-metadata"));
     assert!(!without.contains(&"--ffmpeg-location"));
 
     let managed = args(
@@ -84,6 +86,7 @@ fn args_follow_d11() {
             .any(|w| w == ["--ffmpeg-location", "/data/bin"])
     );
     assert!(managed.contains(&"-x"));
+    assert!(managed.contains(&"--embed-metadata"));
 }
 
 #[test]
