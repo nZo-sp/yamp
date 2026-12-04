@@ -2,7 +2,7 @@
 
 Status: **specced** (2026-12-03). See `docs/specs/023-managed-ytdlp.md` and
 `docs/plans/archive/023-managed-ytdlp.md`.
-Related: `docs/intent/windows.md` (needed for a working single-exe Windows install).
+Related: `docs/specs/022-windows.md` (needed for a working single-exe Windows install).
 
 ## Idea
 yamp downloads yt-dlp itself and keeps it up to date, so users don't install it by hand.

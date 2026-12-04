@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/022-windows.md
 depends_on: [docs/plans/archive/023-managed-ytdlp.md]
 ---
@@ -42,10 +42,13 @@ release artifacts.
   `PermissionsExt`, `/tmp`) and make the remaining tests compile on Windows.
 - [x] 6. [M] Add Windows CI for x86_64 MSVC, configure static CRT, and produce
   tagged zip/checksum artifacts; document local `cargo-xwin`/MSVC builds.
-- [ ] 7. [S] Run the Windows Terminal smoke test, update module docs/README and
+- [x] 7. [S] Run the Windows Terminal smoke test, update module docs/README and
   AGENTS index, then record any remaining limitations.
 
 ## Review notes
 
 The managed yt-dlp prerequisite is complete. GitHub Actions is available for
-the Windows/Linux release workflow in Task 6.
+the Windows/Linux release workflow in Task 6. Windows build and Windows
+Terminal smoke testing were completed successfully. README, module
+documentation, and the AGENTS index were updated. No remaining limitations
+were identified beyond the scope recorded in spec 022.

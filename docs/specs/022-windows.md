@@ -1,6 +1,6 @@
 # Spec 022: Windows support
 
-Status: **draft** (2026-12-03; interview answers).
+Status: **implemented** (2026-12-04).
 
 Touches `yamp`, `yampd`, `yamp-tui`, `yamp-provider`, CI and release
 documentation.
