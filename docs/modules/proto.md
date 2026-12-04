@@ -15,7 +15,8 @@ yamp crates (the TUI links it without SQLite or audio).
   (`{result: FetchResult, detail}`; `found`|`not_found`|`instrumental`|`kept`), `SongPage`,
   `TagCount`, `ScanReport`/`ScanError`, `PlaybackState`, `EnqueuePosition`, `Status`,
   `Queue`, `Snapshot`, `Settings` (`lyrics_auto_fetch` defaults to `true` when absent), `DaemonInfo` (+ `DAEMON_NAME = "yamp"`), `ProviderInfo` (`name`, `available`; optional `source`, `version`, `js_runtime`, `ffmpeg`, `message`, `installable`, `install: ProviderInstall { component, running, progress, error }`, omitted when empty), `RemoteTrack`, `DownloadJob`
-  (`DownloadState`, `DownloadProgress`); `SongId = i64`.
+   (`DownloadState`, `DownloadProgress`), `ProviderInstall` (`component`, `running`,
+   `progress`, `error`); `SongId = i64`.
 - `crates/yamp-proto/src/event.rs`: `Event`.
 - `crates/yamp-proto/src/envelope.rs`: `Request`, `Response`/`Outcome`, `ServerMessage`.
 - `crates/yamp-proto/src/error.rs`: `ApiError`, `ErrorCode` (`http_status()`), `ErrorBody`.
@@ -28,7 +29,8 @@ yamp crates (the TUI links it without SQLite or audio).
   Unknown param fields are rejected.
 - Names mirror REST: `status`, `player.{play,pause,toggle,stop,next,prev,seek,volume,loop,jump}`,
   `queue.{get,add,clear,remove,move}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,fetch_lyrics,mark_lyrics_synced,update_song,delete_song,delete_songs,reset_plays,tags,rescan}`,
-  `settings.{get,set}`, `providers.{list,search}`, `downloads.{list,add}`, `daemon.{info,shutdown}`,
+   `settings.{get,set}`, `providers.{list,search,install,install_cancel}`,
+   `downloads.{list,add}`, `daemon.{info,shutdown}`,
   `spectrum.subscribe` (WebSocket only: `Method::ws_only`; `fps` 0..=`SPECTRUM_MAX_FPS` (30)). Defaults: `queue.add` position `end`, `library.songs` `sort` `default` (left out when serialized; `played` optional bool), `set_lyrics` format `plain`; `downloads.add`
   `enqueue` is optional (none = don't queue).
 - WS request `{"id", "method", "params"}` (`Request::parse` returns the error `Response`
@@ -55,3 +57,5 @@ yamp crates (the TUI links it without SQLite or audio).
   subscribed; never broadcast, never in a snapshot.
 - `DownloadJob.path` is library-relative (`/`-separated) when inside the library, else
   absolute.
+- `provider_changed` carries the provider's current `ProviderInfo`, including install
+  progress or the last install error.

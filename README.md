@@ -173,15 +173,22 @@ artist, album and duration to lrclib.net. Turn `lyrics_auto_fetch` off (or set
 
 ## Downloads (yt-dlp)
 Requirements:
-- **`yt-dlp`** on `PATH`, needed for search and downloads. Without it the daemon still
-  runs and `GET /providers` lists `ytdlp` as `"available": false`. Keep it up to date
-  (`yt-dlp -U` or your package manager), since YouTube changes often break old versions.
+- yt-dlp is managed automatically in `auto` mode: Unix prefers a usable **`yt-dlp`** on
+  `PATH`, while Windows prefers a per-user managed copy in `<data_dir>/bin`. Set
+  `[providers.ytdlp] binary = "managed" | "path" | "auto"` to choose the source.
+  If management fails, a working PATH executable remains the fallback; otherwise the
+  daemon still runs and `GET /providers` lists `ytdlp` as unavailable. Keep yt-dlp
+  current, since YouTube changes often break old versions.
 - **`ffmpeg`** on `PATH` (optional, recommended). yamp plays AAC (m4a) but not Opus/WebM.
   With ffmpeg, tracks without an m4a stream are converted to mp3. Without it, such tracks
-  fail with a clear "no m4a" error.
+  fail with a clear "no m4a" error. The Download view offers an explicit `f` action to
+  install the platform's yt-dlp FFmpeg-Builds archive; `c` cancels it. No ffmpeg build is
+  offered on macOS. The static build is GPL-licensed; review redistribution obligations
+  before packaging it with a distribution.
 
-Both are checked once at startup; restart the daemon after installing them. Your yt-dlp
-config file is ignored (`--ignore-config`).
+yt-dlp dependencies are checked at startup; managed yt-dlp updates run in the background.
+Your yt-dlp config file is ignored (`--ignore-config`). The managed ffmpeg archive is
+downloaded only after the explicit TUI/API install action.
 
 ```sh
 curl -s localhost:7373/providers

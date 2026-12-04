@@ -100,7 +100,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: `docs/plans/023-managed-ytdlp.md`. Paused: `docs/plans/022-windows.md`.
+Active: none. Paused: `docs/plans/022-windows.md`.
 Draft: `docs/plans/018-ytmusic-cookies.md`.
 (spec 012). Parked ideas are in `docs/intent/`.
 Plans 001–017, 019 and 020 are `done` (archived).
@@ -117,7 +117,7 @@ doc is deleted.
 | `docs/specs/021-bugs.md` | TUI editor configuration and ownership-aware quit behavior |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
 | `docs/plans/022-windows.md` | Paused: waits for managed yt-dlp plan 023 |
-| `docs/plans/023-managed-ytdlp.md` | Active: tasks for spec 023 |
+| `docs/plans/archive/023-managed-ytdlp.md` | Done: tasks for spec 023 |
 | `docs/plans/archive/021-bugs.md` | Done: TUI editor and quit-flow bug fixes |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/windows.md` | Specced: Windows single-exe support; see spec 022 and plan 022 |
