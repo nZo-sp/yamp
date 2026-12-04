@@ -350,6 +350,7 @@ impl Dispatcher {
                 volume,
                 lyrics_auto_fetch,
                 output_device,
+                agent_instruction,
             } => {
                 let patch = SettingsPatch {
                     library_path,
@@ -357,6 +358,7 @@ impl Dispatcher {
                     volume,
                     lyrics_auto_fetch,
                     output_device,
+                    agent_instruction,
                 };
                 json(self.update_settings(patch).await?)
             }

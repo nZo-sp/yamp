@@ -16,6 +16,7 @@ pub struct SettingsPatch {
     pub volume: Option<u8>,
     pub lyrics_auto_fetch: Option<bool>,
     pub output_device: Option<Option<String>>,
+    pub agent_instruction: Option<String>,
 }
 
 /// What an update changed.
@@ -107,6 +108,9 @@ impl SettingsStore {
         if let Some(device) = &patch.output_device {
             next.output_device = device.clone();
         }
+        if let Some(instruction) = &patch.agent_instruction {
+            next.agent_instruction = instruction.trim().to_string();
+        }
         next.validate()
             .map_err(|e| ApiError::invalid_params(e.to_string()))?;
         next.save(&self.file)
@@ -152,6 +156,7 @@ fn to_settings(c: &Config) -> Settings {
         output_device: c.output_device.clone(),
         bind: c.bind.to_string(),
         port: c.port,
+        agent_instruction: c.agent_instruction.clone(),
     }
 }
 

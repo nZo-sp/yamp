@@ -48,10 +48,14 @@ pub fn router(d: Dispatcher) -> Router {
         Ok(ip) => format!("http://{}", std::net::SocketAddr::new(ip, settings.port)),
         Err(_) => format!("http://127.0.0.1:{}", settings.port),
     };
-    let md = index::markdown(&base);
+    let markdown_base = base.clone();
+    let markdown_dispatcher = d.clone();
     let markdown = move || {
-        let md = md.clone();
+        let base = markdown_base.clone();
+        let d = markdown_dispatcher.clone();
         async move {
+            let instruction = d.settings().get().agent_instruction;
+            let md = index::markdown(&base, &instruction);
             (
                 [(
                     axum::http::header::CONTENT_TYPE,

@@ -171,6 +171,8 @@ pub enum Method {
         lyrics_auto_fetch: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output_device: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_instruction: Option<String>,
     },
     #[serde(rename = "audio.devices")]
     AudioDevices {},

@@ -252,6 +252,9 @@ pub struct Settings {
     pub bind: String,
     /// Read-only: changing it needs a config edit and a restart.
     pub port: u16,
+    /// User replacement for the built-in `/llms.txt` agent workflow instructions.
+    #[serde(default)]
+    pub agent_instruction: String,
 }
 
 /// `daemon.info`: identifies a running daemon.

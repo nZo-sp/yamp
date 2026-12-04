@@ -9,7 +9,7 @@ use yamp_proto::METHOD_NAMES;
 use super::routes::{In, Param, ROUTES, Route, Ty};
 
 /// The Markdown index for `base` (e.g. `http://127.0.0.1:7373`).
-pub fn markdown(base: &str) -> String {
+pub fn markdown(base: &str, agent_instruction: &str) -> String {
     let mut md = String::new();
     let w = &mut md;
     let _ = writeln!(
@@ -24,7 +24,11 @@ pub fn markdown(base: &str) -> String {
          `empty_library`, `forbidden`, `unavailable`, `provider_failed` (502), `internal`.\n\
          - Tag expressions: `,` = AND, `|` = OR, and OR binds tighter: `rock|metal,live` = \
           (rock OR metal) AND live. Tags are trimmed and lowercased.\n\
-         ## Agent download rules\n\n\
+          - Player commands return the new status; queue commands return the queue.\n\
+         - OpenAPI 3 document: {base}/openapi.json\n"
+    );
+    let instruction = if agent_instruction.trim().is_empty() {
+        "## Agent download rules\n\n\
          When a user asks for music by a category, vibe, year, genre, mood or language, \
          first use `GET /library/songs` to retrieve every matching song (page with `limit` \
          and `offset` as needed) and sum their `duration_ms`. Missing durations count as zero. \
@@ -32,14 +36,12 @@ pub fn markdown(base: &str) -> String {
          enough new songs to bring that category to at least one hour.\n\n\
          Always tag every downloaded song with all applicable facets using \
          `POST /library/songs/{{id}}/tags/{{tag}}` after `download_finished` supplies its library \
-         id. Use these normalized tag forms: `year:<value>` (for example `year:90s`), \
-         `genre:<value>` (for example `genre:alt-rock`), `language:<ISO-639-code>` \
-         (for example `language:it`), `vibe:<value>` (for example `vibe:party`), and \
-         `category:<value>` for the user's requested category. Keep the same tags on every \
-         song downloaded for that request.\n\n\
-         - Player commands return the new status; queue commands return the queue.\n\
-         - OpenAPI 3 document: {base}/openapi.json\n"
-    );
+         id. Use these normalized tag forms: `year:<value>`, `genre:<value>`, \
+         `language:<ISO-639-code>`, `vibe:<value>`, and `category:<value>`."
+    } else {
+        agent_instruction
+    };
+    let _ = writeln!(w, "{instruction}\n");
     let mut section = "";
     for r in ROUTES {
         let s = title(section_of(r));
@@ -123,6 +125,7 @@ pub fn openapi(base: &str) -> Value {
                             (see x-ws-method) plus realtime events; see /llms.txt.",
         },
         "servers": [{"url": base}],
+        "externalDocs": {"url": format!("{base}/llms.txt")},
         "paths": paths,
         "components": {"schemas": {"Error": {
             "type": "object",
@@ -289,7 +292,7 @@ mod tests {
 
     #[test]
     fn every_route_is_in_both_documents() {
-        let md = markdown(BASE);
+        let md = markdown(BASE, "");
         let api = openapi(BASE);
         for t in [
             "Player",

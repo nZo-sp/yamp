@@ -202,6 +202,7 @@ impl Item {
                 volume: None,
                 lyrics_auto_fetch: Some(j == 1),
                 output_device: None,
+                agent_instruction: None,
             }),
             Item::OutputDevice => Action::DaemonSetting(Method::SettingsSet {
                 library_path: None,
@@ -213,6 +214,7 @@ impl Item {
                 } else {
                     Some(audio.devices[j - 1].clone())
                 }),
+                agent_instruction: None,
             }),
             _ => Action::Redraw,
         }
@@ -320,6 +322,7 @@ impl Settings {
                 volume: None,
                 lyrics_auto_fetch: None,
                 output_device: None,
+                agent_instruction: None,
             })
         };
         match self.edit.as_mut() {
@@ -649,6 +652,7 @@ mod tests {
             bind: "127.0.0.1".into(),
             port: 7700,
             output_device: None,
+            agent_instruction: String::new(),
         }
     }
 
@@ -740,6 +744,7 @@ mod tests {
                 volume: None,
                 lyrics_auto_fetch: Some(b),
                 output_device: None,
+                agent_instruction: None,
             })
         };
         let d = Daemon::Loaded(&on);
@@ -785,6 +790,7 @@ mod tests {
             volume: None,
             lyrics_auto_fetch: None,
             output_device: None,
+            agent_instruction: None,
         })
     }
 

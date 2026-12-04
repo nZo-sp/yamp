@@ -141,6 +141,7 @@ fn all_methods() -> Vec<Method> {
             volume: Some(5),
             lyrics_auto_fetch: Some(false),
             output_device: None,
+            agent_instruction: None,
         },
         Method::AudioDevices {},
         Method::AudioSetDevice {
@@ -538,11 +539,13 @@ fn dto_wire_format() {
         output_device: None,
         bind: "127.0.0.1".into(),
         port: 7373,
+        agent_instruction: String::new(),
     };
     assert_eq!(
         serde_json::to_value(&settings).unwrap(),
         json!({"library_path": "/m", "downloads_subdir": "downloads", "volume": 70,
-               "lyrics_auto_fetch": false, "bind": "127.0.0.1", "port": 7373})
+               "lyrics_auto_fetch": false, "bind": "127.0.0.1", "port": 7373,
+               "agent_instruction": ""})
     );
     // older daemons: auto-fetch defaults to on
     let old: Settings = serde_json::from_value(json!({"library_path": "/m",

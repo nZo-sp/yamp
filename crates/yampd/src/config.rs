@@ -80,6 +80,8 @@ pub struct Config {
     pub output_device: Option<String>,
     pub providers: ProvidersConfig,
     pub lyrics: LyricsConfig,
+    /// Replaces the built-in agent workflow instructions in `/llms.txt` when non-empty.
+    pub agent_instruction: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,6 +133,7 @@ impl Default for Config {
             output_device: None,
             providers: ProvidersConfig::default(),
             lyrics: LyricsConfig::default(),
+            agent_instruction: String::new(),
         }
     }
 }

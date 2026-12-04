@@ -530,6 +530,13 @@ pub static ROUTES: &[Route] = &[
                 false,
                 "Preferred output device name, or null for the system default.",
             ),
+            p(
+                "agent_instruction",
+                In::Body,
+                Ty::Str,
+                false,
+                "Replaces the built-in agent workflow instructions in /llms.txt; empty restores the default.",
+            ),
         ],
         example: Some(r#"{"library_path": "/home/me/Music"}"#),
     },

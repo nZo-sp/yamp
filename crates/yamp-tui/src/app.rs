@@ -3652,6 +3652,7 @@ mod tests {
             bind: "127.0.0.1".into(),
             port: 7700,
             output_device: None,
+            agent_instruction: String::new(),
         }
     }
 
@@ -3720,6 +3721,7 @@ mod tests {
             volume: None,
             lyrics_auto_fetch: Some(false),
             output_device: None,
+            agent_instruction: None,
         };
         assert!(app.run_action(Action::DaemonSetting(patch), &app.path()));
         assert!(reply_tags(&mut rx).await.contains(&"SettingsSet".into()));
