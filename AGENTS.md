@@ -100,10 +100,10 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: `docs/plans/026-windows-managed-dependencies.md` (spec 026). Paused: none.
+Active: none. Paused: none.
 Draft: `docs/plans/018-ytmusic-cookies.md`.
 (spec 012). Parked ideas are in `docs/intent/`.
-Plans 001–017 and 019–025 (024 both parts) are `done` (archived).
+Plans 001–017 and 019–026 (024 both parts) are `done` (archived).
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -120,7 +120,7 @@ doc is deleted.
 | `docs/specs/021-bugs.md` | TUI editor configuration and ownership-aware quit behavior |
 | `docs/plans/archive/025-child-daemon.md` | Done: tasks for spec 025 |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
-| `docs/plans/026-windows-managed-dependencies.md` | Active: tasks for spec 026 |
+| `docs/plans/archive/026-windows-managed-dependencies.md` | Done: tasks for spec 026 |
 | `docs/plans/archive/024-key-routing-part1.md` | Done: spec 024 dispatch (path, phases, layer trait) |
 | `docs/plans/archive/024-key-routing-part2.md` | Done: spec 024 binding tables |
 | `docs/plans/archive/022-windows.md` | Done: Windows 11+/x86_64 support and release artifacts |

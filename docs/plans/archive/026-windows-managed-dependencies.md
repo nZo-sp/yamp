@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/026-windows-managed-dependencies.md
 depends_on: [docs/plans/archive/023-managed-ytdlp.md, docs/plans/archive/022-windows.md]
 ---
@@ -62,3 +62,6 @@ Total: 12 points (two sessions: 1–5 = 8, then 6–8).
   `installable`. The modal's `Retry::Command` resends the `downloads.add` once
   `ProviderInfo.ffmpeg` is `true`.
 - Manual Windows smoke test (spec 026 *Testing*) is for the user; CI only builds.
+- Review: the diff covers WMD1–WMD9 and every automated item in the spec's *Testing and
+  acceptance*; workspace tests, clippy and fmt pass on Linux. The `providers.install`
+  route summary now names `ytdlp` too. Open: the manual Windows smoke test.
