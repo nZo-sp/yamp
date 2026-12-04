@@ -4144,6 +4144,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "yamp-media"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "yamp-player"
 version = "0.1.0"
 dependencies = [

@@ -127,5 +127,6 @@ doc is deleted.
 | `docs/modules/player.md` | Queue logic (commands, effects, edge-case choices), player actor |
 | `docs/modules/provider.md` | Provider trait, ProviderManager (download jobs), yt-dlp provider |
 | `docs/modules/tui.md` | TUI library: WS client, state store, event loop, views, keymap, mouse, finder |
+| `docs/modules/media.md` | OS media session crate: snapshot model, `Backend` trait, fake, MPRIS/SMTC backends |
 | `docs/modules/yampd.md` | Daemon library: config file, startup, shutdown |
 | `docs/modules/yamp.md` | The `yamp` binary: arg modes, auto start/attach |

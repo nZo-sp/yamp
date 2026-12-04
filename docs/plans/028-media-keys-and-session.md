@@ -13,14 +13,16 @@ the public API or TUI protocol.
 
 ## Files / modules touched
 
-- `crates/yampd/` media-session adapter, daemon startup, event bridge, tests
-- workspace and `crates/yampd/Cargo.toml` for target-gated dependencies
-- `docs/modules/yampd.md`
-- `docs/AGENTS.md` index/current state
+- `crates/yamp-media/` (new crate): platform-neutral model, `Backend` trait, fake,
+  target-gated MPRIS/SMTC backends. A separate crate so it can be checked for the
+  Windows target from Linux (yampd can't: bundled SQLite needs MSVC).
+- `crates/yampd/` event bridge, daemon startup/shutdown, tests
+- `docs/modules/media.md`, `docs/modules/yampd.md`
+- `AGENTS.md` index/current state
 
 ## Tasks
 
-- [ ] 1. [L] Select and validate the cross-platform backend strategy and add the
+- [x] 1. [L] Select and validate the cross-platform backend strategy and add the
   platform-neutral adapter model with a fake backend. Verify with focused daemon
   tests and target compilation.
 - [ ] 2. [L] Connect player events and OS commands to the daemon/player lifecycle.
@@ -35,3 +37,6 @@ the public API or TUI protocol.
   review the implementation against Spec 028.
 
 ## Review notes
+- Task 1: direct backends (`mpris-server` on Linux, `windows` SMTC via `MediaPlayer` on
+  Windows) instead of `souvlaki`, which needs an HWND on Windows; both validated in a
+  scratch crate (Linux build, Windows `cargo check`, no `unsafe`).
