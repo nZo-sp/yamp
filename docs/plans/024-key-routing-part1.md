@@ -1,0 +1,39 @@
+---
+status: active
+spec: docs/specs/024-key-routing.md
+depends_on: []
+---
+# Plan 024 part 1: DOM-style dispatch (path, phases, layer trait)
+
+## Scope
+Spec 024 K1–K5 and K7: derived propagation path, capture/bubble dispatch, `Flow`,
+the layer trait on views, path-derived focus/key bar context/mouse gating. Handlers still
+match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
+
+## Files / modules touched
+- `crates/yamp-tui/src/app.rs`: `path()`, dispatcher, Root/Main/overlay layers, `Action`
+  runner; removal of the `on_key` chain, `has_focus`, `filter_row_focused`.
+- `crates/yamp-tui/src/route.rs` (new): `LayerId`, `Path`, `Phase`, `Flow`, `KeyLayer`,
+  `Ctx`, the walk.
+- `crates/yamp-tui/src/views/{mod,song,settings,queue,library,download,logs,list_pane,now_playing}.rs`:
+  `KeyLayer` impls; new `Action` variants for Root/Main effects.
+- `crates/yamp-tui/src/mouse.rs` / `app.rs` `on_mouse`/`on_list`: read the path.
+- `docs/modules/tui.md`.
+
+## Tasks
+- [ ] 1. [M] Safety net first: golden tests for the help overlay and the key bar in every
+      context, and a routing-matrix test (each target layer × representative keys:
+      chars, Esc, Tab, ←/→, Alt-1, Ctrl-C, `q`, `?`) asserting today's outcomes.
+- [ ] 2. [M] `route.rs`: types and the capture/bubble walk, unit-tested on a toy tree
+      (Pass/Handled/Block, path fixed during dispatch, target runs once).
+- [ ] 3. [M] `App::path()` + Root, Main and overlay layers (quit, help, delete); `on_key`
+      dispatches through the walk, panes/modals still called via one adapter layer.
+      Matrix + existing tests pass.
+- [ ] 4. [L] Panes and modals as `KeyLayer` impls with their sub-layers (Filter,
+      SettingsEdit, Song form/prompt/lyrics-format/reset-confirm); Esc-close moves into
+      Modal; blocking replaces `has_focus`. Remove the adapter.
+- [ ] 5. [M] `hint_context`, mouse ignore/popup layer and `on_list` gating read the path;
+      remove `has_focus`, `filter_row_focused` and the leftover `match (modal, pane)`s.
+- [ ] 6. [S] Update `docs/modules/tui.md` (routing section).
+
+## Review notes
