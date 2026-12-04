@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/027-agent-instruction.md
 depends_on: []
 ---
@@ -22,6 +22,11 @@ agent-discovery documents, and add an external-editor row to the TUI Settings se
 
 - [x] 1. [M] Extend config, protocol, settings dispatch, and agent documents. `cargo check --workspace` passed; workspace tests passed except the pre-existing timing-sensitive `yamp-audio` pause test.
 - [x] 2. [L] Add the Settings row and external-editor save flow. `cargo test -p yamp-tui --lib` passed.
-- [ ] 3. [M] Run focused/full validation and update module documentation.
+- [x] 3. [M] Run focused/full validation and update module documentation. `cargo fmt --all -- --check`, `cargo check --workspace`, and focused tests passed.
 
 ## Review notes
+
+The configured instruction is trimmed before persistence; empty/whitespace-only values restore
+the default. `/llms.txt` reads the live daemon setting, while OpenAPI exposes the stable
+`externalDocs` link. The full workspace test run had one unrelated timing-sensitive
+`yamp-audio` failure on the first run; all affected package suites pass.

@@ -334,6 +334,15 @@ mod tests {
     }
 
     #[test]
+    fn custom_instruction_replaces_the_default_and_openapi_links_to_it() {
+        let md = markdown(BASE, "Follow the user's exact playlist order.");
+        assert!(md.contains("Follow the user's exact playlist order."));
+        assert!(!md.contains("## Agent download rules"));
+        let api = openapi(BASE);
+        assert_eq!(api["externalDocs"]["url"], format!("{BASE}/llms.txt"));
+    }
+
+    #[test]
     fn examples_are_valid_json_objects() {
         for r in ROUTES {
             if let Some(ex) = r.example {
