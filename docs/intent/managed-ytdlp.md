@@ -1,7 +1,7 @@
 # Intent: managed yt-dlp (auto-download + self-update)
 
 Status: **specced** (2026-12-03). See `docs/specs/023-managed-ytdlp.md` and
-`docs/plans/023-managed-ytdlp.md`.
+`docs/plans/archive/023-managed-ytdlp.md`.
 Related: `docs/intent/windows.md` (needed for a working single-exe Windows install).
 
 ## Idea

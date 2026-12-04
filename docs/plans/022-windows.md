@@ -1,7 +1,7 @@
 ---
 status: paused
 spec: docs/specs/022-windows.md
-depends_on: [docs/plans/023-managed-ytdlp.md]
+depends_on: [docs/plans/archive/023-managed-ytdlp.md]
 ---
 # Plan 022: Windows support
 
