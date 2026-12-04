@@ -17,7 +17,7 @@ use super::list_pane::{ListAction, ListKey, ListPane, highlighted, list_moves};
 use super::{Action, fit, fmt_ms};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
-use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
 use crate::state::Store;
 
 #[derive(Debug, Default)]
@@ -66,12 +66,20 @@ impl Downloads {
         self.pane.set_lines(jobs(store).map(line).collect(), keep);
     }
 
+    /// A key on the jobs pane: the filter row's keys while there, else [`JOBS_KEYS`].
     pub fn on_key(&mut self, key: KeyEvent, store: &Store) -> Action {
-        if self.pane.on_key(key) == ListKey::Moved {
-            return Action::Redraw;
-        }
         if self.pane.on_filter() {
+            return self.pane.filter_action(key);
+        }
+        let Some(k) = lookup(&[JOBS_KEYS], key, Phase::Bubble) else {
             return Action::Ignored;
+        };
+        if let JobsKey::List(a) = k {
+            return if self.pane.list(a) {
+                Action::Redraw
+            } else {
+                Action::Ignored
+            };
         }
         let Some(id) = self.selected_song(store) else {
             return Action::Ignored;
@@ -83,12 +91,12 @@ impl Downloads {
                 position,
             })
         };
-        match key.code {
-            KeyCode::Enter => enqueue(EnqueuePosition::Now),
-            KeyCode::Char('a') => enqueue(EnqueuePosition::End),
-            KeyCode::Char('A') => enqueue(EnqueuePosition::Next),
-            KeyCode::Char('i') => Action::Open(id),
-            _ => Action::Ignored,
+        match k {
+            JobsKey::List(_) => Action::Ignored,
+            JobsKey::PlayNow => enqueue(EnqueuePosition::Now),
+            JobsKey::AddEnd => enqueue(EnqueuePosition::End),
+            JobsKey::AddNext => enqueue(EnqueuePosition::Next),
+            JobsKey::Info => Action::Open(id),
         }
     }
 
@@ -337,59 +345,67 @@ impl RemoteSearch {
     /// hit is enqueued at once), `d` downloads only, `i` opens a `✓` hit's song. `f`
     /// explicitly installs a listed ffmpeg dependency; `c` cancels that install.
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
-        match self.pane.on_key(key) {
-            ListKey::Moved => return Action::Redraw,
-            ListKey::Submit => {
-                let q = self.pane.query().trim().to_string();
-                if q.is_empty() {
-                    return Action::Redraw;
-                }
-                self.query = q;
-                self.set_remote(Vec::new());
-                self.in_library.clear();
-                return Action::Fetch;
-            }
-            ListKey::Ignored if self.pane.on_filter() => return Action::Ignored,
-            ListKey::Ignored => {}
-        }
-        if key.code == KeyCode::Char('o') && !self.providers.is_empty() {
-            self.provider = (self.provider + 1) % self.providers.len();
-            return if self.query.is_empty() {
-                Action::Redraw
-            } else {
-                self.set_remote(Vec::new());
-                Action::Fetch
+        if self.pane.on_filter() {
+            return match self.pane.filter_key(key) {
+                ListKey::Moved => Action::Redraw,
+                ListKey::Submit => self.submit(),
+                ListKey::Ignored => Action::Ignored,
             };
         }
-        if !self.pane.on_filter()
-            && let Some(provider) = self.current_provider()
-        {
-            if key.code == KeyCode::Char('f')
-                && provider.installable.iter().any(|c| c == "ffmpeg")
-                && provider.install.is_none()
-            {
-                return Action::Command(Method::ProviderInstall {
-                    name: provider.name.clone(),
-                    component: "ffmpeg".into(),
-                });
+        let Some(k) = lookup(&[SEARCH_KEYS, INSTALL_KEYS], key, Phase::Bubble) else {
+            return Action::Ignored;
+        };
+        match k {
+            SearchKey::List(a) => {
+                return if self.pane.list(a) {
+                    Action::Redraw
+                } else {
+                    Action::Ignored
+                };
             }
-            if key.code == KeyCode::Char('c')
-                && provider.install.as_ref().is_some_and(|i| i.running)
-            {
-                return Action::Command(Method::ProviderInstallCancel {
-                    name: provider.name.clone(),
-                });
+            SearchKey::Provider if !self.providers.is_empty() => {
+                self.provider = (self.provider + 1) % self.providers.len();
+                return if self.query.is_empty() {
+                    Action::Redraw
+                } else {
+                    self.set_remote(Vec::new());
+                    Action::Fetch
+                };
             }
+            SearchKey::Install => {
+                return match self.current_provider() {
+                    Some(p)
+                        if p.installable.iter().any(|c| c == "ffmpeg") && p.install.is_none() =>
+                    {
+                        Action::Command(Method::ProviderInstall {
+                            name: p.name.clone(),
+                            component: "ffmpeg".into(),
+                        })
+                    }
+                    _ => Action::Ignored,
+                };
+            }
+            SearchKey::CancelInstall => {
+                return match self.current_provider() {
+                    Some(p) if p.install.as_ref().is_some_and(|i| i.running) => {
+                        Action::Command(Method::ProviderInstallCancel {
+                            name: p.name.clone(),
+                        })
+                    }
+                    _ => Action::Ignored,
+                };
+            }
+            _ => {}
         }
         let Some(target) = self.target() else {
             return Action::Ignored;
         };
-        let position = match key.code {
-            KeyCode::Enter => Some(EnqueuePosition::Now),
-            KeyCode::Char('a') => Some(EnqueuePosition::End),
-            KeyCode::Char('A') => Some(EnqueuePosition::Next),
-            KeyCode::Char('d') => None,
-            KeyCode::Char('i') => {
+        let position = match k {
+            SearchKey::PlayNow => Some(EnqueuePosition::Now),
+            SearchKey::AddEnd => Some(EnqueuePosition::End),
+            SearchKey::AddNext => Some(EnqueuePosition::Next),
+            SearchKey::DownloadOnly => None,
+            SearchKey::Info => {
                 return match target {
                     Target::Song(id) => Action::Open(id),
                     Target::Remote(_) => Action::Ignored,
@@ -412,6 +428,18 @@ impl RemoteSearch {
                 enqueue,
             }),
         }
+    }
+
+    /// `⏎` in the search field: search for the trimmed query (a blank one only redraws).
+    fn submit(&mut self) -> Action {
+        let q = self.pane.query().trim().to_string();
+        if q.is_empty() {
+            return Action::Redraw;
+        }
+        self.query = q;
+        self.set_remote(Vec::new());
+        self.in_library.clear();
+        Action::Fetch
     }
 
     /// The provider, dim right of the filter row.

@@ -18,7 +18,7 @@ use ratatui::widgets::Paragraph;
 use super::Action;
 use crate::fuzzy::Fuzzy;
 use crate::mouse::{Hit, Hits, ListId};
-use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, Phase, lookup};
 use crate::tag_filter;
 
 /// A list key an owner pane forwards to its [`ListPane`] (spec 024 *Shared list keys*):
@@ -410,48 +410,66 @@ impl ListPane {
         self.selected = 0;
     }
 
-    /// The pane's own keys (L2, F3): on the filter row every printable key edits the query
-    /// (`Backspace`, `C-u`, `C-w` too), `↓`/`⏎` go to the first item, `Esc` clears the query
-    /// or leaves the row (even with no items); on the items `↑↓`, `g`/`G`, `Home`/`End`, `PgUp`/`PgDn`
-    /// move, `↑` on the first item or `/` goes to the filter row.
-    pub fn on_key(&mut self, key: KeyEvent) -> ListKey {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
-        if self.on_filter {
-            match key.code {
-                KeyCode::Char(c) if !ctrl && !alt => self.edit_query(|q| q.push(c)),
-                KeyCode::Char('u') if ctrl => self.edit_query(String::clear),
-                KeyCode::Char('w') if ctrl => self.edit_query(|q| {
-                    let keep = q.trim_end().rfind(' ').map_or(0, |i| i + 1);
-                    q.truncate(keep);
-                }),
-                KeyCode::Backspace => self.edit_query(|q| {
-                    q.pop();
-                }),
-                KeyCode::Esc if !self.query.is_empty() => self.edit_query(String::clear),
-                // An empty query and no items: Esc still leaves, so the owner's keys work.
-                KeyCode::Esc => self.enter_items(),
-                KeyCode::Enter if self.search => {
-                    self.enter_items();
-                    return ListKey::Submit;
-                }
-                KeyCode::Down | KeyCode::Enter => {
-                    if !self.shown.is_empty() {
-                        self.enter_items();
-                    }
-                }
-                KeyCode::Up => {}
-                _ => return ListKey::Ignored,
-            }
-            return ListKey::Moved;
-        }
-        if ctrl || alt {
+    /// A filter row key (L2, F3), looked up in [`FILTER_KEYS`] (the search field:
+    /// [`SEARCH_FIELD_KEYS`]): typed text, `Backspace`, `C-u`, `C-w` edit the query, `↓`/`⏎`
+    /// go to the first item (the search field's `⏎` submits), `Esc` clears the query or
+    /// leaves the row (even with no items). Call only while [`Self::on_filter`].
+    pub fn filter_key(&mut self, key: KeyEvent) -> ListKey {
+        let table = if self.search {
+            SEARCH_FIELD_KEYS
+        } else {
+            FILTER_KEYS
+        };
+        let Some(k) = lookup(&[table], key, Phase::Bubble) else {
             return ListKey::Ignored;
+        };
+        match k {
+            FilterKey::Type => {
+                if let KeyCode::Char(c) = key.code {
+                    self.edit_query(|q| q.push(c));
+                }
+            }
+            FilterKey::Clear => self.edit_query(String::clear),
+            FilterKey::DeleteWord => self.edit_query(|q| {
+                let keep = q.trim_end().rfind(' ').map_or(0, |i| i + 1);
+                q.truncate(keep);
+            }),
+            FilterKey::Backspace => self.edit_query(|q| {
+                q.pop();
+            }),
+            FilterKey::Esc if !self.query.is_empty() => self.edit_query(String::clear),
+            // An empty query and no items: Esc still leaves, so the owner's keys work.
+            FilterKey::Esc => self.enter_items(),
+            FilterKey::Enter if self.search => {
+                self.enter_items();
+                return ListKey::Submit;
+            }
+            FilterKey::Down | FilterKey::Enter => {
+                if !self.shown.is_empty() {
+                    self.enter_items();
+                }
+            }
+            FilterKey::Up => {}
         }
+        ListKey::Moved
+    }
+
+    /// [`Self::filter_key`] as an [`Action`] (`Redraw` or `Ignored`).
+    pub fn filter_action(&mut self, key: KeyEvent) -> Action {
+        match self.filter_key(key) {
+            ListKey::Ignored => Action::Ignored,
+            ListKey::Moved | ListKey::Submit => Action::Redraw,
+        }
+    }
+
+    /// A list action on the items (L2, F3): `↑` on the first item or `/` goes to the
+    /// filter row; `Mark`/`MarkAll` only in a [`Self::selectable`] pane. True when the
+    /// pane took it (redraw).
+    pub fn list(&mut self, action: ListAction) -> bool {
         let last = self.shown.len().saturating_sub(1);
         let page = self.height.get().max(1);
-        match key.code {
-            KeyCode::Insert if self.selectable => {
+        match action {
+            ListAction::Mark if self.selectable => {
                 if let Some(item) = self.selected_item() {
                     if !self.marked.remove(&item) {
                         self.marked.insert(item);
@@ -459,7 +477,7 @@ impl ListPane {
                     self.selected = (self.selected + 1).min(last);
                 }
             }
-            KeyCode::Char('*') if self.selectable => {
+            ListAction::MarkAll if self.selectable => {
                 if self.shown.iter().all(|i| self.marked.contains(i)) {
                     for i in &self.shown {
                         self.marked.remove(i);
@@ -468,24 +486,29 @@ impl ListPane {
                     self.marked.extend(self.shown.iter().copied());
                 }
             }
-            KeyCode::Up if self.selected == 0 => self.on_filter = true,
-            KeyCode::Up => self.selected -= 1,
-            KeyCode::Down => self.selected = (self.selected + 1).min(last),
-            KeyCode::Char('g') | KeyCode::Home => self.selected = 0,
-            KeyCode::Char('G') | KeyCode::End => self.selected = last,
-            KeyCode::PageUp => self.selected = self.selected.saturating_sub(page),
-            KeyCode::PageDown => self.selected = (self.selected + page).min(last),
-            KeyCode::Char('/') => self.on_filter = true,
-            _ => return ListKey::Ignored,
+            ListAction::Mark | ListAction::MarkAll => return false,
+            ListAction::Up if self.selected == 0 => self.on_filter = true,
+            ListAction::Up => self.selected -= 1,
+            ListAction::Down => self.selected = (self.selected + 1).min(last),
+            ListAction::Top => self.selected = 0,
+            ListAction::Bottom => self.selected = last,
+            ListAction::PageUp => self.selected = self.selected.saturating_sub(page),
+            ListAction::PageDown => self.selected = (self.selected + page).min(last),
+            ListAction::Filter => self.on_filter = true,
         }
-        ListKey::Moved
+        true
     }
 
-    /// [`Self::on_key`] as an [`Action`], for owners with no item keys of their own.
-    pub fn on_key_action(&mut self, key: KeyEvent) -> Action {
-        match self.on_key(key) {
-            ListKey::Moved | ListKey::Submit => Action::Redraw,
-            ListKey::Ignored => Action::Ignored,
+    /// [`Self::filter_key`] on the filter row, else the generic list keys
+    /// ([`tests::LIST_KEYS`]) on the items.
+    #[cfg(test)]
+    pub fn on_key(&mut self, key: KeyEvent) -> ListKey {
+        if self.on_filter {
+            return self.filter_key(key);
+        }
+        match lookup(&[tests::LIST_KEYS], key, Phase::Bubble) {
+            Some(a) if self.list(a) => ListKey::Moved,
+            _ => ListKey::Ignored,
         }
     }
 
@@ -721,22 +744,42 @@ pub fn highlighted_parts(parts: &[(&str, Style)], marks: &[usize]) -> Vec<Span<'
     spans
 }
 
-/// A pane's filter row as a layer (spec 024 `Filter`). It doesn't block: keys it ignores
-/// (`←`/`→`, `Tab`, …) go on to the global keys.
+/// A pane's filter row as a layer (spec 024 `Filter`, [`FILTER_KEYS`]). It doesn't block:
+/// keys it ignores (`←`/`→`, `Tab`, …) go on to the global keys.
 impl KeyLayer for ListPane {
     fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
         if phase == Phase::Capture {
             return Flow::Pass;
         }
-        self.on_key_action(key).or_pass()
+        self.filter_action(key).or_pass()
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+
+    /// The list keys every owner maps (moves, marks, `/`), for testing the pane alone.
+    pub const LIST_KEYS: &[Binding<ListAction>] = &[
+        Binding {
+            pats: list_moves!(std::convert::identity),
+            keys: "↑↓  g G  PgUp PgDn",
+            help: "move",
+            bar: None,
+        },
+        Binding {
+            pats: &[
+                (KeyPat::plain(KeyCode::Insert), ListAction::Mark),
+                (KeyPat::plain(KeyCode::Char('*')), ListAction::MarkAll),
+                (KeyPat::plain(KeyCode::Char('/')), ListAction::Filter),
+            ],
+            keys: "Ins  *  /",
+            help: "mark / all / filter",
+            bar: None,
+        },
+    ];
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)

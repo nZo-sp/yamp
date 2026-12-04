@@ -3,19 +3,19 @@
 //! `Ins`/`*` mark entries by index; the marks are cleared on every queue change (spec 014
 //! D13), `Del` removes them (or the cursor's entry) with one `queue.remove`.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use yamp_proto::{Method, Queue, Song};
 
-use super::list_pane::{ListAction, ListKey, ListPane, highlighted_parts, list_moves};
+use super::list_pane::{ListAction, ListPane, highlighted_parts, list_moves};
 use super::{Action, fmt_ms};
 use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
 use crate::notice::Level;
-use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
 
 /// The queue cursor. It starts on the current entry when the queue fills, then stays on
 /// its index (track changes don't move it), clamped when the queue shrinks.
@@ -68,13 +68,20 @@ impl QueuePane {
         self.pane.selected_item()
     }
 
+    /// A key on the queue pane: the filter row's keys while there, else [`QUEUE_KEYS`].
     pub fn on_key(&mut self, key: KeyEvent, queue: &Queue) -> Action {
-        // On the filter row every printable key is text.
         if self.pane.on_filter() {
-            return self.pane.on_key_action(key);
+            return self.pane.filter_action(key);
         }
+        match lookup(&[QUEUE_KEYS], key, Phase::Bubble) {
+            Some(k) => self.on_action(k, queue),
+            None => Action::Ignored,
+        }
+    }
+
+    fn on_action(&mut self, k: QueueKey, queue: &Queue) -> Action {
         // `Del` (D10): every marked entry, hidden ones too, else the cursor's entry.
-        if key.code == KeyCode::Delete {
+        if k == QueueKey::Remove {
             let marked = self.pane.marked();
             if !marked.is_empty() {
                 return Action::Command(Method::QueueRemove {
@@ -83,41 +90,44 @@ impl QueuePane {
                 });
             }
         }
-        if self.pane.on_key(key) == ListKey::Moved {
-            return Action::Redraw;
+        if let QueueKey::List(a) = k {
+            return if self.pane.list(a) {
+                Action::Redraw
+            } else {
+                Action::Ignored
+            };
         }
         let Some(c) = self.cursor() else {
             return Action::Ignored;
         };
         let last = queue.songs.len().saturating_sub(1);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
-        match key.code {
-            KeyCode::Enter => Action::Command(Method::Jump { index: c }),
-            KeyCode::Delete => Action::Command(Method::QueueRemove {
+        match k {
+            QueueKey::List(_) => Action::Ignored,
+            QueueKey::Play => Action::Command(Method::Jump { index: c }),
+            QueueKey::Remove => Action::Command(Method::QueueRemove {
                 index: Some(c),
                 indices: None,
             }),
             // `Alt+↑/↓` move the cursor's entry (D12), marks or not. Moving inside a
             // filtered list is ambiguous (L3).
-            KeyCode::Up | KeyCode::Down if alt && self.pane.is_filtered() => {
+            QueueKey::MoveUp | QueueKey::MoveDown if self.pane.is_filtered() => {
                 Action::Notice(Level::Info, "clear the filter to move queue entries".into())
             }
             // The cursor goes with the entry (the `queue_changed` event confirms).
-            KeyCode::Down if alt && c < last => {
+            QueueKey::MoveDown if c < last => {
                 self.pane.select_item(c + 1);
                 Action::Command(Method::QueueMove { from: c, to: c + 1 })
             }
-            KeyCode::Up if alt && c > 0 => {
+            QueueKey::MoveUp if c > 0 => {
                 self.pane.select_item(c - 1);
                 Action::Command(Method::QueueMove { from: c, to: c - 1 })
             }
-            KeyCode::Up | KeyCode::Down if alt => Action::Redraw,
-            KeyCode::Char('S') => Action::Command(Method::QueueShuffle {}),
-            KeyCode::Char('i') => queue
+            QueueKey::MoveUp | QueueKey::MoveDown => Action::Redraw,
+            QueueKey::Shuffle => Action::Command(Method::QueueShuffle {}),
+            QueueKey::Info => queue
                 .songs
                 .get(c)
                 .map_or(Action::Ignored, |s| Action::Open(s.id)),
-            _ => Action::Ignored,
         }
     }
 }

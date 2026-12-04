@@ -23,7 +23,7 @@ part 1).
       that mirror `KEYMAP`; help and key bar render from them; `KEYMAP` removed. Goldens
       unchanged.
 - [x] 2. [L] Root, Main, overlays and modals dispatch through their tables.
-- [ ] 3a. [L] `ListPane` (list actions, filter row) and its owners dispatch through their
+- [x] 3a. [L] `ListPane` (list actions, filter row) and its owners dispatch through their
       tables: queue, library, logs, download jobs, search results, search field
       (per-pane `List(..)` actions, typed-text catch-all).
 - [ ] 3b. [M] Text inputs and the remaining panes dispatch through their tables: `Prompt`,
@@ -52,3 +52,8 @@ part 1).
   `LYRICS_FORMAT_KEYS` (other keys keep it open). None has a help section, so help is
   unchanged. The song form and tag prompt sub-layers stay on their `KeyCode` handlers
   until task 3 (text inputs).
+- Task 3a: `ListPane::on_key` is gone (a test-only copy uses `tests::LIST_KEYS`).
+  `filter_key` looks up `FILTER_KEYS` / `SEARCH_FIELD_KEYS`; `list(ListAction)` runs a
+  list action. Each owner's `on_key` = `filter_action` on the filter row, else a lookup
+  in its table and a match on its action (`List(..)` forwarded). `RemoteSearch::submit`
+  split out of the search field's `⏎`.

@@ -15,12 +15,12 @@ use ratatui::text::{Line, Span};
 use yamp_proto::{EnqueuePosition, Method, Song, SongId, SongPage, SongSort};
 
 use super::anim;
-use super::list_pane::{ListAction, ListKey, ListPane, highlighted, list_moves};
+use super::list_pane::{ListAction, ListPane, highlighted, list_moves};
 use super::{Action, fit, fmt_ago, fmt_ms, now_secs};
 use crate::app::{App, Pane};
 use crate::fuzzy::song_line;
 use crate::mouse::{Hit, Hits, ListId};
-use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
 
 /// Songs per `library.songs` request while loading (the daemon's maximum page).
 pub const PAGE: u32 = 1000;
@@ -221,26 +221,29 @@ impl Library {
         Action::Fetch
     }
 
+    /// A key on the library pane: the filter row's keys while there, else
+    /// [`LIBRARY_KEYS`].
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
         if self.pane.on_filter() {
-            return self.pane.on_key_action(key);
+            return self.pane.filter_action(key);
         }
-        if self.pane.on_key(key) == ListKey::Moved {
-            return Action::Redraw;
-        }
-        let position = match key.code {
-            KeyCode::Enter => Some(EnqueuePosition::Now),
-            KeyCode::Char('a') => Some(EnqueuePosition::End),
-            KeyCode::Char('A') => Some(EnqueuePosition::Next),
-            _ => None,
+        let Some(k) = lookup(&[LIBRARY_KEYS], key, Phase::Bubble) else {
+            return Action::Ignored;
         };
-        if let Some(position) = position {
-            return self.enqueue(position);
-        }
-        match key.code {
-            KeyCode::Char('i') => self.song().map_or(Action::Ignored, |s| Action::Open(s.id)),
-            KeyCode::Delete => self.delete(),
-            KeyCode::Char('o') => {
+        match k {
+            LibraryKey::List(a) => {
+                if self.pane.list(a) {
+                    Action::Redraw
+                } else {
+                    Action::Ignored
+                }
+            }
+            LibraryKey::PlayNow => self.enqueue(EnqueuePosition::Now),
+            LibraryKey::AddEnd => self.enqueue(EnqueuePosition::End),
+            LibraryKey::AddNext => self.enqueue(EnqueuePosition::Next),
+            LibraryKey::Info => self.song().map_or(Action::Ignored, |s| Action::Open(s.id)),
+            LibraryKey::Delete => self.delete(),
+            LibraryKey::Sort => {
                 self.sort = match self.sort {
                     SongSort::Default => SongSort::Recent,
                     SongSort::Recent => SongSort::MostPlayed,
@@ -248,12 +251,11 @@ impl Library {
                 };
                 self.reload()
             }
-            KeyCode::Char('u') => {
+            LibraryKey::NeverPlayed => {
                 self.never_played = !self.never_played;
                 self.reload()
             }
-            KeyCode::Char('R') => Action::Command(Method::Rescan {}),
-            _ => Action::Ignored,
+            LibraryKey::Rescan => Action::Command(Method::Rescan {}),
         }
     }
 

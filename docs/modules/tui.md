@@ -134,8 +134,11 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `set_lines`), on the items `Ins` toggles + moves down and `*` marks every shown row or,
   if all are marked, unmarks them; hidden marks stay; marked rows drawn yellow bold under
   the cursor; the filter row info gets `N selected`, `selected_item`, `select(row)` (mouse), `scroll(rows)` (wheel,
-  never enters the filter row), `on_key` → `ListKey::{Moved, Ignored}` (ignored keys are
-  the owner's item keys, then global), `draw(…, row(item, marks))` (filter row, then the
+  never enters the filter row), `filter_key` (on the filter row: looks the key up in
+  `FILTER_KEYS`, or `SEARCH_FIELD_KEYS` in search mode → `ListKey::{Moved, Submit,
+  Ignored}`; `filter_action` = the same as an `Action`), `list(ListAction) -> bool` (the
+  owner looks its item keys up in its own table and forwards `List(..)` actions; `Mark`/
+  `MarkAll` do nothing unless selectable), `draw(…, row(item, marks))` (filter row, then the
   rows from the owner's callback, cursor reversed, `Hit::List` over the item rows,
   `Hit::Key('/')` over the filter row while the cursor is elsewhere, so a click there
   never types a `/`); `highlighted(text, marks, base)` spans;
@@ -448,10 +451,13 @@ and the quit dialog. Connect (T2): the first connect gives no toast when `owned_
   keys text, help text, bar label) feeds `help::sections()`, so the `?` help and the key
   bar. Root, Main, the overlays (`QUIT_KEYS`, `HELP_OVERLAY_KEYS` = any key,
   `DELETE_KEYS`), the Output popup and the song modal (with its `RESET_KEYS` and
-  `LYRICS_FORMAT_KEYS` sub-layers) dispatch through `route::lookup` on their tables and
-  match on the action; overlay and sub-layer tables have no help section. Panes, filter
-  rows and text inputs still match on `KeyCode` until plan 024 part 2 task 3: change a
-  key there in both, and in this doc. Help keys text is written out (not derived), and keys
+  `LYRICS_FORMAT_KEYS` sub-layers), the list panes (`QUEUE_KEYS`, `LIBRARY_KEYS`,
+  `LOGS_KEYS`, `JOBS_KEYS`, `SEARCH_KEYS` + `INSTALL_KEYS`) and the filter rows
+  (`FILTER_KEYS`, `SEARCH_FIELD_KEYS`) dispatch through `route::lookup` on their tables
+  and match on the action; overlay and sub-layer tables have no help section. Text
+  inputs (`Prompt`, `MetaForm`, the song form / tag prompt), Settings and the lyrics pane
+  still match on `KeyCode` until plan 024 part 2 task 3b: change a key there in both, and
+  in this doc. Help keys text is written out (not derived), and keys
   without their own help row are grouped under a related row (e.g. `Backspace` under
   `C-u  C-w`). Every `Pane::section()` (and `Song`, `Song form`, `Search field`,
   `Prompts`, `Filter`) must name a help section (tested).

@@ -15,7 +15,7 @@ use super::list_pane::{ListAction, ListPane, highlighted_parts};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
-use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
 
 /// Entries kept; older ones are dropped.
 pub const CAP: usize = 500;
@@ -80,8 +80,15 @@ impl Logs {
         self.entries.iter().map(|e| e.text.as_str()).collect()
     }
 
+    /// A key on the log pane: the filter row's keys while there, else [`LOGS_KEYS`].
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
-        self.pane.on_key_action(key)
+        if self.pane.on_filter() {
+            return self.pane.filter_action(key);
+        }
+        match lookup(&[LOGS_KEYS], key, Phase::Bubble) {
+            Some(a) if self.pane.list(a) => Action::Redraw,
+            _ => Action::Ignored,
+        }
     }
 
     pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
