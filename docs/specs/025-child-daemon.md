@@ -1,6 +1,6 @@
 # Spec 025: auto-started daemon lives with its TUI
 
-Status: **draft** (2026-12-04; user interview). From `docs/intent/daemon.md`.
+Status: **implemented** (2026-12-04; user interview). From `docs/intent/daemon.md`.
 
 Touches the `yamp` binary (`auto.rs`, `main.rs`) and `yampd` (`run_daemon`).
 

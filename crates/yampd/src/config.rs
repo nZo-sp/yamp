@@ -20,7 +20,7 @@ pub struct Paths {
     pub config_file: PathBuf,
     /// Default parent of the DB (`$XDG_DATA_HOME/yamp` or `%LOCALAPPDATA%\yamp`).
     pub data_dir: PathBuf,
-    /// Logs of a background daemon (`$XDG_STATE_HOME/yamp` or `%LOCALAPPDATA%\yamp`).
+    /// Logs of an auto-started daemon (`$XDG_STATE_HOME/yamp` or `%LOCALAPPDATA%\yamp`).
     pub state_dir: PathBuf,
     /// Default library folder (`$HOME/Music` or `%USERPROFILE%\Music`).
     pub music_dir: PathBuf,

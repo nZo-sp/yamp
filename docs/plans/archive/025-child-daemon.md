@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/025-child-daemon.md
 depends_on: []
 ---
@@ -34,3 +34,13 @@ on Unix and Windows.
   same without `--child` keeps running when stdin is closed (then stop it via API).
 
 ## Review notes
+- Diff matches spec 025 C1–C7. Verified on Linux by the unit test (EOF/error/data), the
+  end-to-end test (`--child` exits on stdin close; plain `--daemon` doesn't), and by hand:
+  real `yamp` in a pty killed with SIGHUP and SIGKILL → daemon logged `parent process
+  gone` and exited in ~200 ms.
+- Not verified: Windows (no MSVC toolchain here for the C deps). The Windows change is only
+  the dropped `DETACHED_PROCESS` flag; the pipe mechanism is std. The CI Windows job runs
+  `child_daemon.rs`; the console-close case needs a manual check on Windows.
+- The normal-quit path (`release` after the TUI returns) was not driven end to end; it
+  reuses the same pipe close and a bounded `try_wait`.
+- Also fixed: the README still described the pre-spec-021 owned quit prompt.

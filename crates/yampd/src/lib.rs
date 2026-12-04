@@ -102,7 +102,7 @@ fn connect_addr(bind: std::net::IpAddr, port: u16) -> std::net::SocketAddr {
     std::net::SocketAddr::new(ip, port)
 }
 
-/// Path of the log file for a daemon started in the background:
+/// Path of the log file for a daemon auto-started by `yamp`:
 /// `$XDG_STATE_HOME/yamp/daemon.log` (fallback `~/.local/state`) or
 /// `%LOCALAPPDATA%\yamp\daemon.log` on Windows.
 pub fn daemon_log_path() -> Result<std::path::PathBuf> {
