@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 spec: docs/specs/026-windows-managed-dependencies.md
 depends_on: [docs/plans/archive/023-managed-ytdlp.md, docs/plans/archive/022-windows.md]
 ---
