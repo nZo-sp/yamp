@@ -100,7 +100,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: none. Paused: none.
+Active: `docs/plans/025-child-daemon.md` (spec 025). Paused: none.
 Draft: `docs/plans/018-ytmusic-cookies.md`.
 (spec 012). Parked ideas are in `docs/intent/`.
 Plans 001–017 and 019–024 (both parts) are `done` (archived).
@@ -111,11 +111,13 @@ doc is deleted.
 
 | Doc | Read when |
 |---|---|
+| `docs/specs/025-child-daemon.md` | Auto-started daemon as a child of `yamp`: stdin-pipe lifetime link, `--child`, Unix + Windows |
 | `docs/specs/024-key-routing.md` | TUI key routing: DOM-style capture/bubble dispatch, layer path, binding tables |
 | `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
 | `docs/specs/022-windows.md` | Windows 11 support, native paths, process lifecycle, filename/editor portability, CI release |
 | `docs/specs/023-managed-ytdlp.md` | Managed yt-dlp, configurable executable source, dependency detection and opt-in ffmpeg |
 | `docs/specs/021-bugs.md` | TUI editor configuration and ownership-aware quit behavior |
+| `docs/plans/025-child-daemon.md` | Active: tasks for spec 025 |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
 | `docs/plans/archive/024-key-routing-part1.md` | Done: spec 024 dispatch (path, phases, layer trait) |
 | `docs/plans/archive/024-key-routing-part2.md` | Done: spec 024 binding tables |
@@ -125,6 +127,7 @@ doc is deleted.
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/managed-ytdlp.md` | Specced: auto-download + self-update yt-dlp; see spec 023 and plan 023 |
 | `docs/intent/key-routing.md` | Specced: layered TUI key routing; see spec 024 and plans 024 part 1/2 |
+| `docs/intent/daemon.md` | Specced: daemon stops with the terminal that auto-started it; see spec 025 |
 | `docs/intent/delete-song.md` | Parked: delete a song from library + disk (API, queue, TUI confirm); proposed approach, open questions |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |
