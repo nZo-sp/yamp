@@ -29,6 +29,15 @@ on first run. Common settings include:
 The library database is `~/.local/share/yamp/library.db`. The library is
 scanned when the daemon starts.
 
+### Media keys and OS session
+
+The daemon registers an OS media session: MPRIS (`org.mpris.MediaPlayer2.yamp`)
+on the Linux session D-Bus, System Media Transport Controls on Windows. It
+accepts play/pause, next, previous and stop, and shows the title, artist,
+album, duration, position and playback state. Volume keys, seeking and artwork
+are not handled. Without a session bus (SSH, some services, containers) the
+daemon logs a warning and runs without it.
+
 To run it as a systemd user service:
 
 ```sh

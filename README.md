@@ -4,7 +4,9 @@ Yamp is a lightweight music player with:
 
 - a background daemon that owns the library and audio playback;
 - a terminal interface (TUI);
-- a local HTTP API and WebSocket interface.
+- a local HTTP API and WebSocket interface;
+- media keys and desktop "now playing" integration (MPRIS on Linux, system media
+  controls on Windows).
 
 ## Install
 
@@ -66,6 +68,10 @@ no authentication.
 The TUI includes views for the current queue, library, downloads, logs, and
 settings. Use `Alt+1` through `Alt+5` to switch views. Press `i` on a song to
 see its details, tags, and lyrics.
+
+While the daemon runs, the keyboard's play/pause, next, previous and stop keys
+control yamp even when the TUI isn't focused, and the desktop shows the current
+track (e.g. `playerctl -p yamp status` on Linux).
 
 ## Downloads
 

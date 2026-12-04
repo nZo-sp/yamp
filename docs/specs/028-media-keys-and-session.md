@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 ---
 # Spec 028: Media keys and OS playback session
 

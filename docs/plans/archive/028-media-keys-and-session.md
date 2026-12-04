@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/028-media-keys-and-session.md
 depends_on: []
 ---
@@ -33,7 +33,7 @@ the public API or TUI protocol.
 - [x] 4. [L] Implement and validate the Windows SMTC backend and packaging/build
   integration. Verify on the Windows CI target and with a media-flyout smoke
   test.
-- [ ] 5. [M] Update module documentation, run the full validation matrix, and
+- [x] 5. [M] Update module documentation, run the full validation matrix, and
   review the implementation against Spec 028.
 
 ## Review notes
@@ -49,3 +49,10 @@ the public API or TUI protocol.
 - Task 4: verified by `cargo clippy -p yamp-media --all-targets --target
   x86_64-pc-windows-msvc` and the shared `Button`/`is_seek` tests; the CI build needs no
   change. **Pending:** the Windows media-key/flyout smoke test (user will run it later).
+- Review: spec M1–M7 covered. `Backend::shutdown` only queues the clear, so the daemon
+  may exit before a backend thread applies it; the OS drops the session with the process
+  (seen with `playerctl` on Linux). The empty session stays `Stopped`, not removed, so
+  media keys keep working. Validation: `cargo fmt --check`, workspace clippy and tests,
+  `yamp-media` clippy for `x86_64-pc-windows-msvc`, release build. README and
+  `docs/reference.md` describe the feature. **Still pending:** Windows media-key/flyout
+  smoke test.
