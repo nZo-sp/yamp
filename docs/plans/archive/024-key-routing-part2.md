@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/024-key-routing.md
 depends_on: [docs/plans/archive/024-key-routing-part1.md]
 ---
@@ -63,3 +63,7 @@ part 1).
   lyrics pane look up their existing tables. No raw `KeyCode` match is left in dispatch.
 - Task 4: a "duplicate" = two patterns of one layer (all tables it looks up) with the
   same code, phase and rank whose modifiers can both match; none found.
+- Review: spec 024 acceptance met. `KEYMAP`, `has_focus`, `filter_row_focused` and the
+  `match (modal, pane)` copies are gone; the only `key.code` reads outside `route.rs` are the
+  typed-text inserts. Goldens (help, key bar, routing matrix, paths) unchanged. `cargo test
+  --workspace`, `clippy -D warnings` and `fmt --check` pass.

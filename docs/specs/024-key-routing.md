@@ -1,6 +1,6 @@
 # Spec 024: DOM-style key routing in the TUI
 
-Status: **draft** (2026-12-04, from the interview; replaces the reverted first draft).
+Status: **implemented** (2026-12-04).
 Source: `docs/intent/key-routing.md`. Touches `yamp-tui` only.
 
 ## Problem

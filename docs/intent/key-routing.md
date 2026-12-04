@@ -1,7 +1,7 @@
 # Intent: layered key routing in the TUI
 
 Status: **specced** (2026-12-04): see `docs/specs/024-key-routing.md` and plans
-`archive/024-key-routing-part1.md` / `024-key-routing-part2.md`. The open questions below are answered there.
+`archive/024-key-routing-part1.md` / `archive/024-key-routing-part2.md`. The open questions below are answered there.
 
 ## Problem
 TUI key routing works, but the code for it is scattered:
