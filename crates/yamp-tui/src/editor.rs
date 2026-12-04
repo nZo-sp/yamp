@@ -29,11 +29,15 @@ pub async fn edit(text: &str, ext: &str, configured: &str) -> anyhow::Result<Str
 }
 
 async fn run_editor(path: &std::path::Path, configured: &str) -> anyhow::Result<()> {
-    let command = selected_command(configured, |name| std::env::var(name).ok());
+    let command = with_wait(selected_command(configured, |name| {
+        std::env::var(name).ok()
+    }));
     #[cfg(windows)]
     let status = tokio::process::Command::new("cmd")
-        .arg("/C")
-        .arg(format!(r#"{command} "{}""#, path.display()))
+        // `raw_arg`: `arg` would escape the quotes as `\"`, which `cmd` doesn't understand, so
+        // the editor got a mangled path. `/S` strips only the outer pair of quotes, so a quoted
+        // editor path and the quoted file path both survive.
+        .raw_arg(windows_command_line(&command, path))
         .status()
         .await
         .context("starting the editor")?;
@@ -51,6 +55,35 @@ async fn run_editor(path: &std::path::Path, configured: &str) -> anyhow::Result<
         .context("starting the editor")?;
     anyhow::ensure!(status.success(), "editor exited with {status}");
     Ok(())
+}
+
+/// `cmd` arguments running `command` on `path`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_command_line(command: &str, path: &std::path::Path) -> String {
+    format!(r#"/S /C "{command} "{}"""#, path.display())
+}
+
+/// VS Code returns at once unless told to wait, so yamp would read the file back before it
+/// was edited and delete it while still open; add `--wait` when it is missing.
+fn with_wait(command: String) -> String {
+    let trimmed = command.trim_start();
+    // The program is the first word, or the whole quoted part when it starts with a quote.
+    let (program, rest) = match trimmed.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+        None => trimmed
+            .split_once(char::is_whitespace)
+            .unwrap_or((trimmed, "")),
+    };
+    let mut words = rest.split_whitespace();
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    let is_code = ["code", "code.cmd", "code.exe"]
+        .iter()
+        .any(|n| name.eq_ignore_ascii_case(n));
+    if is_code && !words.any(|w| w == "--wait" || w == "-w") {
+        format!("{command} --wait")
+    } else {
+        command
+    }
 }
 
 fn selected_command(configured: &str, mut env: impl FnMut(&str) -> Option<String>) -> String {
@@ -74,7 +107,31 @@ fn selected_command(configured: &str, mut env: impl FnMut(&str) -> Option<String
 
 #[cfg(test)]
 mod tests {
-    use super::selected_command;
+    use super::{selected_command, windows_command_line, with_wait};
+
+    #[test]
+    fn code_gets_wait() {
+        assert_eq!(with_wait("code".into()), "code --wait");
+        assert_eq!(with_wait("Code.cmd -n".into()), "Code.cmd -n --wait");
+        assert_eq!(
+            with_wait(r#""C:\Program Files\VS Code\bin\code.cmd""#.into()),
+            r#""C:\Program Files\VS Code\bin\code.cmd" --wait"#
+        );
+        assert_eq!(with_wait("/usr/bin/code".into()), "/usr/bin/code --wait");
+        assert_eq!(with_wait("code --wait".into()), "code --wait");
+        assert_eq!(with_wait("code -w".into()), "code -w");
+        assert_eq!(with_wait("notepad".into()), "notepad");
+        assert_eq!(with_wait("codium".into()), "codium");
+    }
+
+    #[test]
+    fn windows_line_keeps_quotes() {
+        let path = std::path::Path::new(r"C:\Users\A B\AppData\Local\Temp\yamp-1-2.lrc");
+        assert_eq!(
+            windows_command_line("notepad", path),
+            r#"/S /C "notepad "C:\Users\A B\AppData\Local\Temp\yamp-1-2.lrc"""#
+        );
+    }
 
     #[test]
     fn configured_command_wins() {

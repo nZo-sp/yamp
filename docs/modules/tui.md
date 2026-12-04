@@ -50,10 +50,12 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   line, `[offset:±ms]` with positive = earlier; gap tags `[+T]`/`[-T]` (`T` = `mm:ss(.f)` or
   `hh:mm:ss(.f)`) on their own line shift every later line's stamps, adding up (spec 008 S5);
   tag lines and unstamped lines dropped; sorted, stable) and `line_at(position_ms)` (last line whose time has come, `None` before the first).
-- `crates/yamp-tui/src/editor.rs`: `edit(text, ext, configured)` runs the configured editor
-  through `sh -c` on Unix or `cmd /C` on Windows (default `vi`/`notepad`),
-  else `$VISUAL`/`$EDITOR` (default `vi`, through `sh -c` with the path as a positional
-  argument), on a temp file and returns its contents. Commands may include arguments.
+- `crates/yamp-tui/src/editor.rs`: `edit(text, ext, configured)` runs the configured editor,
+  else `$VISUAL`/`$EDITOR`, else `vi` (`notepad` on Windows), on a temp file and returns its
+  contents. Commands may include arguments. Unix: `sh -c` with the path as a positional
+  argument. Windows: `cmd` with a raw `/S /C "<command> "<path>""` line (`Command::arg`
+  would escape the quotes as `\"`, which `cmd` mangles). `code` (also `code.cmd`/`.exe`, any
+  path, quoted or not) without `--wait`/`-w` gets ` --wait`, since it otherwise returns at once.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
   `Action` (what a view asks the app to do), nav pane (`draw_nav`), key bar, toast, quit and delete dialogs, `fmt_ms`,
   `fit` (longest prefix within a cell width, for table cells);
