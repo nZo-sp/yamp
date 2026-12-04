@@ -23,8 +23,12 @@ part 1).
       that mirror `KEYMAP`; help and key bar render from them; `KEYMAP` removed. Goldens
       unchanged.
 - [x] 2. [L] Root, Main, overlays and modals dispatch through their tables.
-- [ ] 3. [L] Panes, filter rows, text inputs and `ListPane` dispatch through their tables
+- [ ] 3a. [L] `ListPane` (list actions, filter row) and its owners dispatch through their
+      tables: queue, library, logs, download jobs, search results, search field
       (per-pane `List(..)` actions, typed-text catch-all).
+- [ ] 3b. [M] Text inputs and the remaining panes dispatch through their tables: `Prompt`,
+      `MetaForm`, the song form / tag prompt sub-layers, Settings and its edit, the
+      lyrics pane.
 - [ ] 4. [S] Table consistency test (every entry has help text, no duplicate keys per
       layer); update `docs/modules/tui.md`.
 
