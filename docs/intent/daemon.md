@@ -1,0 +1,1 @@
+when yamp is started and a daemon is not started, instead of start is as daemon, start it as subprocess so closing the terminal closes the player too
