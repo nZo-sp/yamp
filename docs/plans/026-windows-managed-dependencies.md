@@ -19,7 +19,7 @@ dependency modal. Spec 026, all decisions.
 - `docs/modules/{provider,tui,proto}.md`, README, spec 023 note
 
 ## Tasks
-- [ ] 1. [S] Process helper (WMD1): one `command(bin)` builder in `ytdlp/mod.rs` (stdin
+- [x] 1. [S] Process helper (WMD1): one `command(bin)` builder in `ytdlp/mod.rs` (stdin
   null, piped out/err, `kill_on_drop`, Windows `CREATE_NO_WINDOW`); `run()`, the download
   spawn and `taskkill` use it. Verify: tests + `cargo check --target x86_64-pc-windows-msvc
   -p yamp-provider`.
@@ -49,4 +49,8 @@ dependency modal. Spec 026, all decisions.
 Total: 12 points (two sessions: 1–5 = 8, then 6–8).
 
 ## Review notes
+- Task 1: a full `cargo check --target x86_64-pc-windows-msvc` can't run on the dev box
+  (`aws-lc-sys` needs the Windows SDK headers); the `cfg(windows)` helper code was
+  type-checked standalone with `rustc --target x86_64-pc-windows-msvc --emit=metadata`.
+  The CI release build covers the rest.
 - Manual Windows smoke test (spec 026 *Testing*) is for the user; CI only builds.

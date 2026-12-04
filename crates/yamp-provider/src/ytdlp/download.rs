@@ -10,10 +10,8 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
-use tokio::process::Command;
 use tokio::sync::watch;
 
 use super::meta::{RawMeta, resolve_meta};
@@ -112,16 +110,11 @@ pub(super) async fn download(
     if !valid_id(&track.id) {
         return Err(Error::Failed(format!("invalid video id: {:?}", track.id)));
     }
-    let mut command = Command::new(bin);
-    command
-        .args(args(&track.id, dest_dir, ffmpeg))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    let mut command = super::command(bin);
+    command.args(args(&track.id, dest_dir, ffmpeg));
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command
-        .kill_on_drop(true)
         .spawn()
         .map_err(|e| Error::Failed(format!("cannot run {}: {e}", bin.display())))?;
     // Declared after `child`, so it is dropped first.
@@ -321,20 +314,16 @@ impl Drop for Cleanup {
         #[cfg(unix)]
         if let Some(pid) = self.pid {
             // No safe killpg in std; `kill -- -PGID` signals the whole group.
-            let _ = std::process::Command::new("kill")
+            let _ = super::std_command("kill")
                 .args(["-s", "KILL", "--", &format!("-{pid}")])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+                .output();
         }
         #[cfg(windows)]
         if let Some(pid) = self.pid {
             // Tokio has no process-group API on Windows; taskkill /T includes ffmpeg.
-            let _ = std::process::Command::new("taskkill")
+            let _ = super::std_command("taskkill")
                 .args(["/PID", &pid.to_string(), "/T", "/F"])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+                .output();
         }
         if !self.dir.as_os_str().is_empty() {
             remove_partials(&self.dir, &self.id);

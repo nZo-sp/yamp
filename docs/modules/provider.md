@@ -112,7 +112,9 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   `YtDlp::start` instead). HTTP: 15 s connect, 60 s
   per-read timeout. Tests: `managed_tests.rs` (axum fake release); `cargo test -p
   yamp-provider real_managed -- --ignored --nocapture` installs the real release.
-- `ytdlp/mod.rs`: `YtDlp`, `run()` helper (child with `kill_on_drop`, timeout; non-zero exit
+- `ytdlp/mod.rs`: `YtDlp`; `std_command()`/`command()`, the only builders of child
+  processes (direct exec, stdin null, stdout/stderr piped, Windows `CREATE_NO_WINDOW`;
+  `command()` adds `kill_on_drop`); `run()` helper (timeout; non-zero exit
   → `Failed("yt-dlp: <last stderr line>")`).
 - `ytdlp/search.rs`: `yt-dlp --no-warnings -J --flat-playlist -- ytsearchN:<q>` (N clamped
   to 1..=50, 30 s timeout). Parsing is tolerant: only `id` is required; title falls back to

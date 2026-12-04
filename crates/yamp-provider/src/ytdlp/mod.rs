@@ -281,12 +281,8 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let child = Command::new(bin)
+    let child = command(bin)
         .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
         .spawn()
         .map_err(|e| Error::Failed(format!("cannot run {}: {e}", bin.display())))?;
     let out = tokio::time::timeout(timeout, child.wait_with_output())
@@ -297,6 +293,31 @@ where
         return Err(Error::Failed(failure_message(&out.stderr, out.status)));
     }
     Ok(out.stdout)
+}
+
+/// The only way provider code builds a child process (WMD1): direct exec (no shell), stdin
+/// null, stdout/stderr piped and, on Windows, no console window. Synchronous callers (a
+/// `Drop`) use this; async ones use [`command`].
+pub(crate) fn std_command(bin: impl AsRef<OsStr>) -> std::process::Command {
+    let mut c = std::process::Command::new(bin);
+    c.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        /// `CREATE_NO_WINDOW`: a console child of the detached daemon must not open a window.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
+
+/// [`std_command`] as a Tokio command that is killed when dropped.
+pub(crate) fn command(bin: impl AsRef<OsStr>) -> Command {
+    let mut c = Command::from(std_command(bin));
+    c.kill_on_drop(true);
+    c
 }
 
 /// The last non-empty stderr line (yt-dlp prints `ERROR: ...` last), or the exit status.
@@ -333,6 +354,18 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err, Error::Failed("yt-dlp: ERROR: boom".into()));
+    }
+
+    #[test]
+    fn command_pipes_output_and_nulls_stdin() {
+        // `cat` would block on an inherited stdin; with null it exits at once.
+        let out = std_command("sh")
+            .args(["-c", "cat; echo out; echo err >&2"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, b"out\n");
+        assert_eq!(out.stderr, b"err\n");
     }
 
     #[tokio::test]
