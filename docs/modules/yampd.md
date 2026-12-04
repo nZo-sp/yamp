@@ -7,7 +7,8 @@ hosts the services and the dispatcher that every API call goes through.
 ## Main files
 - `crates/yampd/src/lib.rs`: `run_daemon(dev_play)` (tracing setup: `RUST_LOG`, default
   `info`, ANSI only on a TTY; current-thread tokio runtime; `run()`; graceful shutdown on
-  SIGINT/SIGTERM/`daemon.shutdown`; SIGHUP ignored), `client_addr()` (config `bind:port`,
+  SIGINT/SIGTERM/Windows console events/`daemon.shutdown`; SIGHUP ignored on Unix),
+  `client_addr()` (config `bind:port`,
   unspecified bind → loopback) and `daemon_log_path()` (`Paths::state_dir/daemon.log`).
 - `crates/yampd/src/config.rs`: `Paths` (XDG resolution: config, data, state dirs) and `Config` (TOML;
   `providers.ytdlp.{subdir, binary}`, `binary` = `auto` | `managed` | `path`, config file only).
@@ -28,7 +29,7 @@ hosts the services and the dispatcher that every API call goes through.
    (see `api.md`), then run `Dispatcher::rescan` in the background.
 5. `--dev-play`: once the scan is done, send `Play` (whole library shuffled). Player events are logged at `debug`,
    errors at `warn` (`RUST_LOG=debug` to follow playback).
-6. On SIGINT/SIGTERM or `daemon.shutdown`: stop accepting HTTP, cancel downloads (`ProviderManager::shutdown`), send `Stop` (2 s timeout), wait ≤ 1 s for open
+6. On SIGINT/SIGTERM, Windows console events, or `daemon.shutdown`: stop accepting HTTP, cancel downloads (`ProviderManager::shutdown`), send `Stop` (2 s timeout), wait ≤ 1 s for open
    connections, save a changed volume (`flush`), exit.
 
 ## Dispatcher

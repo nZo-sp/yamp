@@ -24,10 +24,10 @@ the TUI (`yamp-tui` crate), or both.
 1. `probe`: blocking `TcpStream`, `GET /daemon HTTP/1.0` with `Host: localhost` (the guard
    only accepts loopback names, whatever the bind address), 500 ms connect/read/write
    timeouts. A daemon = status 200 and a `DaemonInfo` body with `name == "yamp"`.
-2. No daemon: spawn `current_exe() --daemon` with `process_group(0)` (terminal Ctrl-C
-   doesn't reach it), stdin null, stdout+stderr appended to `yampd::daemon_log_path()`.
-   The `Child` is dropped without killing, so the daemon outlives `yamp`; it also ignores
-   SIGHUP.
+2. No daemon: spawn `current_exe() --daemon` with `process_group(0)` on Unix, or detached,
+   new-process-group and no-console-window flags on Windows, stdin null, and stdout+stderr
+   appended to `yampd::daemon_log_path()`. The `Child` is dropped without killing, so the
+   daemon outlives `yamp`; it also ignores SIGHUP on Unix.
 3. Poll `probe` every 100 ms for ≤ 10 s. Child exited first or timeout → error with the log
    path and its last 15 lines; the TUI is not started.
 4. `owned` = the answering pid is our child's (a concurrent `yamp` may have won the port).

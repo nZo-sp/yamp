@@ -30,7 +30,7 @@ release artifacts.
 - [x] 1. [M] Add platform-aware path resolution for daemon and TUI config:
   `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%`, with injected-environment
   tests and unchanged XDG behavior on Unix.
-- [ ] 2. [M] Port auto-start and daemon shutdown: Windows process creation
+- [x] 2. [M] Port auto-start and daemon shutdown: Windows process creation
   flags, Ctrl+C/console close handling, and compile/test coverage while
   preserving Unix signal behavior.
 - [ ] 3. [M] Port TUI editing and yt-dlp progress: `notepad`/`cmd /C` editor

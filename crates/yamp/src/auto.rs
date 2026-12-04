@@ -126,9 +126,13 @@ pub fn attach_or_start(addr: SocketAddr, exe: &Path, log: &Path) -> Result<Daemo
 }
 
 /// Starts `exe --daemon` in its own process group (Ctrl-C in this terminal doesn't reach
-/// it), with stdin closed and stdout/stderr appended to `log`.
+/// it), with stdin closed and stdout/stderr appended to `log`. Windows also gets a detached,
+/// no-console-window process.
 fn spawn_detached(exe: &Path, log: &Path) -> Result<std::process::Child> {
+    #[cfg(unix)]
     use std::os::unix::process::CommandExt;
+    #[cfg(windows)]
+    use std::os::windows::process::CommandExt;
     if let Some(dir) = log.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
@@ -137,12 +141,21 @@ fn spawn_detached(exe: &Path, log: &Path) -> Result<std::process::Child> {
         .append(true)
         .open(log)
         .with_context(|| format!("opening {}", log.display()))?;
-    Command::new(exe)
+    let mut command = Command::new(exe);
+    command
         .arg("--daemon")
         .stdin(Stdio::null())
         .stdout(out.try_clone()?)
-        .stderr(out)
-        .process_group(0)
+        .stderr(out);
+    #[cfg(unix)]
+    command.process_group(0);
+    #[cfg(windows)]
+    command.creation_flags(
+        0x0000_0008 // DETACHED_PROCESS
+            | 0x0000_0200 // CREATE_NEW_PROCESS_GROUP
+            | 0x0800_0000, // CREATE_NO_WINDOW
+    );
+    command
         .spawn()
         .with_context(|| format!("starting {} --daemon", exe.display()))
 }

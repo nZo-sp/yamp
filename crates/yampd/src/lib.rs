@@ -21,9 +21,9 @@ use crate::config::{Config, Paths};
 use crate::dispatch::Dispatcher;
 use crate::settings::SettingsStore;
 
-/// Runs the daemon in the foreground until SIGINT/SIGTERM or `daemon.shutdown`. Logs to
-/// stdout (`RUST_LOG`, default `info`). `dev_play`: play the whole library shuffled right
-/// after the first scan.
+/// Runs the daemon in the foreground until SIGINT/SIGTERM (or the Windows console close,
+/// logoff, or shutdown events) or `daemon.shutdown`. Logs to stdout (`RUST_LOG`, default
+/// `info`). `dev_play`: play the whole library shuffled right after the first scan.
 pub fn run_daemon(dev_play: bool) -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
@@ -61,7 +61,8 @@ fn connect_addr(bind: std::net::IpAddr, port: u16) -> std::net::SocketAddr {
 }
 
 /// Path of the log file for a daemon started in the background:
-/// `$XDG_STATE_HOME/yamp/daemon.log` (fallback `~/.local/state`).
+/// `$XDG_STATE_HOME/yamp/daemon.log` (fallback `~/.local/state`) or
+/// `%LOCALAPPDATA%\yamp\daemon.log` on Windows.
 pub fn daemon_log_path() -> Result<std::path::PathBuf> {
     Ok(Paths::from_env()?.state_dir.join("daemon.log"))
 }
@@ -171,16 +172,38 @@ async fn log_events(player: PlayerHandle) {
     }
 }
 
-/// Resolves on SIGINT or SIGTERM. SIGHUP is ignored, so a background daemon outlives the
-/// terminal that started it.
+/// Resolves on Unix SIGINT/SIGTERM, or Windows console interruption/close/logoff/shutdown.
+/// SIGHUP is ignored on Unix, so a background daemon outlives the terminal that started it.
 async fn shutdown_signal() {
-    use tokio::signal::unix::{SignalKind, signal};
-    let mut term = signal(SignalKind::terminate()).expect("install SIGTERM handler");
-    // Registering a handler replaces the default action (exit); the signals are never read.
-    let _hup = signal(SignalKind::hangup()).expect("install SIGHUP handler");
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = term.recv() => {}
+    #[cfg(windows)]
+    {
+        let mut ctrl_break =
+            tokio::signal::windows::ctrl_break().expect("install CTRL_BREAK handler");
+        let mut ctrl_close =
+            tokio::signal::windows::ctrl_close().expect("install CTRL_CLOSE handler");
+        let mut ctrl_logoff =
+            tokio::signal::windows::ctrl_logoff().expect("install CTRL_LOGOFF handler");
+        let mut ctrl_shutdown =
+            tokio::signal::windows::ctrl_shutdown().expect("install CTRL_SHUTDOWN handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = ctrl_break.recv() => {}
+            _ = ctrl_close.recv() => {}
+            _ = ctrl_logoff.recv() => {}
+            _ = ctrl_shutdown.recv() => {}
+        }
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).expect("install SIGTERM handler");
+        // Registering a handler replaces the default action (exit); the signals are never read.
+        let _hup = signal(SignalKind::hangup()).expect("install SIGHUP handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
     }
 }
 
