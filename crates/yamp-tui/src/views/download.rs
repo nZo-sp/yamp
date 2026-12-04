@@ -264,6 +264,16 @@ impl RemoteSearch {
         self.providers = providers;
     }
 
+    /// Replaces one provider status delivered by a `provider_changed` event.
+    pub fn update_provider(&mut self, provider: ProviderInfo) {
+        if let Some(current) = self.providers.iter_mut().find(|p| p.name == provider.name) {
+            *current = provider;
+        } else {
+            self.providers.push(provider);
+        }
+        self.provider = self.provider.min(self.providers.len().saturating_sub(1));
+    }
+
     fn current_provider(&self) -> Option<&ProviderInfo> {
         self.providers.get(self.provider)
     }
@@ -323,7 +333,8 @@ impl RemoteSearch {
 
     /// `⏎` on the filter row submits the query (→ [`Action::Fetch`]); `o` picks the next
     /// provider (and searches again); on a hit `⏎`/`a`/`A` download and enqueue (a `✓`
-    /// hit is enqueued at once), `d` downloads only, `i` opens a `✓` hit's song.
+    /// hit is enqueued at once), `d` downloads only, `i` opens a `✓` hit's song. `f`
+    /// explicitly installs a listed ffmpeg dependency; `c` cancels that install.
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
         match self.pane.on_key(key) {
             ListKey::Moved => return Action::Redraw,
@@ -348,6 +359,26 @@ impl RemoteSearch {
                 self.set_remote(Vec::new());
                 Action::Fetch
             };
+        }
+        if !self.pane.on_filter() {
+            if let Some(provider) = self.current_provider() {
+                if key.code == KeyCode::Char('f')
+                    && provider.installable.iter().any(|c| c == "ffmpeg")
+                    && provider.install.is_none()
+                {
+                    return Action::Command(Method::ProviderInstall {
+                        name: provider.name.clone(),
+                        component: "ffmpeg".into(),
+                    });
+                }
+                if key.code == KeyCode::Char('c')
+                    && provider.install.as_ref().is_some_and(|i| i.running)
+                {
+                    return Action::Command(Method::ProviderInstallCancel {
+                        name: provider.name.clone(),
+                    });
+                }
+            }
         }
         let Some(target) = self.target() else {
             return Action::Ignored;
@@ -386,8 +417,27 @@ impl RemoteSearch {
     fn info(&self) -> String {
         match self.current_provider() {
             None => "no provider".into(),
-            Some(p) if p.available => format!("o provider: {}", p.name),
-            Some(p) => format!("o provider: {} (unavailable)", p.name),
+            Some(p) => {
+                let mut text = if p.available {
+                    format!("o provider: {}", p.name)
+                } else {
+                    format!("o provider: {} (unavailable)", p.name)
+                };
+                if p.installable.iter().any(|c| c == "ffmpeg") {
+                    text.push_str(" · f install ffmpeg");
+                }
+                if let Some(install) = &p.install {
+                    if install.running {
+                        text.push_str(&format!(
+                            " · c cancel · {}",
+                            install_progress(&install.progress)
+                        ));
+                    } else if let Some(error) = &install.error {
+                        text.push_str(&format!(" · ffmpeg failed: {error}"));
+                    }
+                }
+                text
+            }
         }
     }
 
@@ -454,6 +504,16 @@ impl RemoteSearch {
                 ])
             },
         );
+    }
+}
+
+fn install_progress(progress: &yamp_proto::DownloadProgress) -> String {
+    if let Some(percent) = progress.percent {
+        format!("ffmpeg {percent:.0}%")
+    } else if let (Some(done), Some(total)) = (progress.downloaded_bytes, progress.total_bytes) {
+        format!("ffmpeg {done}/{total}")
+    } else {
+        "installing ffmpeg…".into()
     }
 }
 
@@ -649,6 +709,40 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(progress_text(&j), "[#####-----]  50%  1.2 MB/s  eta 0:30");
+    }
+
+    #[test]
+    fn ffmpeg_install_and_cancel_are_explicit_actions() {
+        let mut s = RemoteSearch::default();
+        s.set_providers(vec![ProviderInfo {
+            name: "ytdlp".into(),
+            installable: vec!["ffmpeg".into()],
+            ..Default::default()
+        }]);
+        s.set_remote(vec![track("r1")]);
+        s.on_key(key(KeyCode::Down));
+        assert_eq!(
+            s.on_key(key(KeyCode::Char('f'))),
+            Action::Command(Method::ProviderInstall {
+                name: "ytdlp".into(),
+                component: "ffmpeg".into(),
+            })
+        );
+        s.update_provider(ProviderInfo {
+            name: "ytdlp".into(),
+            install: Some(yamp_proto::ProviderInstall {
+                component: "ffmpeg".into(),
+                running: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert_eq!(
+            s.on_key(key(KeyCode::Char('c'))),
+            Action::Command(Method::ProviderInstallCancel {
+                name: "ytdlp".into(),
+            })
+        );
     }
 
     fn submitted(q: &str) -> RemoteSearch {

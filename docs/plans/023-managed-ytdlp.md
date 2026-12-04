@@ -43,7 +43,7 @@ ffmpeg opt-in flow.
   `install` in provider status, `providers.install` /
   `providers.install_cancel` methods + HTTP routes, `provider_changed` event;
   tests with a fake release.
-- [ ] 5. [M] TUI: show provider status in the download view, offer the ffmpeg
+- [x] 5. [M] TUI: show provider status in the download view, offer the ffmpeg
   opt-in when `installable` lists it, show progress/errors and allow cancel.
 - [ ] 6. [S] Update module docs, README and AGENTS index; run Unix tests and
   record platform packaging/licensing limitations.

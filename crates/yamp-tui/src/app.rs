@@ -73,6 +73,8 @@ pub enum Tag {
     SongDetail(u64),
     /// `providers.list`.
     Providers,
+    /// `providers.install` / `providers.install_cancel`.
+    ProviderInstall,
     /// `downloads.list`.
     Jobs,
     /// `daemon.info` after a connect: is this the daemon we started?
@@ -642,7 +644,15 @@ impl App {
                 true
             }
             Action::Command(m) => {
-                self.command(m);
+                if matches!(
+                    m,
+                    Method::ProviderInstall { .. } | Method::ProviderInstallCancel { .. }
+                ) {
+                    self.clear_info();
+                    self.client.request(m, Tag::ProviderInstall);
+                } else {
+                    self.command(m);
+                }
                 true
             }
             Action::Open(id) => {
@@ -1340,6 +1350,17 @@ impl App {
                 self.info(text);
                 self.store.apply(Event::AudioOutputChanged(audio));
             }
+            ClientMsg::Event(Event::ProviderChanged(provider)) => {
+                let name = provider.name.clone();
+                let install = provider.install.clone();
+                self.search.update_provider(*provider);
+                if let Some(install) = install {
+                    if let Some(error) = install.error {
+                        self.error(format!("{name} {}: {error}", install.component));
+                    }
+                }
+                self.downloads.sync(&self.store);
+            }
             ClientMsg::Event(ev) => {
                 self.log_event(&ev);
                 if let Event::SongUpdated(s) = &ev {
@@ -1423,6 +1444,10 @@ impl App {
             Tag::Providers => match reply.and_then(parse::<Vec<yamp_proto::ProviderInfo>>) {
                 Ok(providers) => self.search.set_providers(providers),
                 Err(e) => self.error(format!("providers: {}", e.message)),
+            },
+            Tag::ProviderInstall => match reply.and_then(parse::<yamp_proto::ProviderInfo>) {
+                Ok(provider) => self.search.update_provider(provider),
+                Err(e) => self.error(format!("provider install: {}", e.message)),
             },
             Tag::Jobs => match reply.and_then(parse) {
                 Ok(jobs) => {

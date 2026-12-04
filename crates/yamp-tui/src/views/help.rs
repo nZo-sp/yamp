@@ -167,6 +167,8 @@ pub const KEYMAP: &[Section] = &[
     (
         "Download",
         &[
+            ("f", "explicitly install missing ffmpeg", Some("install")),
+            ("c", "cancel the ffmpeg install", Some("cancel")),
             ("↑↓  g G  PgUp PgDn", "move", None),
             ("/", "filter the jobs (provider, state, title)", None),
             (

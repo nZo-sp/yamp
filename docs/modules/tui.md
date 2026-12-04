@@ -106,7 +106,10 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   remote hits (`✓`, title, uploader, time), in-library markers; `on_key` → `Action`);
   `Downloads` (the jobs pane: a `ListPane` over `provider state title`
   lines, newest first, columns provider, state, title, progress or path; `sync(&Store)`
-  after every jobs change keeps the cursor on its job; `on_key(key, &Store)` → `Action`);
+  after every jobs change keeps the cursor on its job; `on_key(key, &Store)` → `Action`).
+  The search pane displays provider availability, ffmpeg installability and install
+  progress; `f` explicitly starts ffmpeg installation and `c` cancels it. Provider
+  status is replaced from `provider_changed` events.
   `list_pane.rs`: `ListPane` (spec 011 L1/L2), the list component: the owner gives one
   display line per item (`set_lines(lines, keep)`: cursor to item `keep`, else same row,
   clamped; `ListPane::tail()` keeps a cursor on the last item there as items arrive;
@@ -327,7 +330,8 @@ detail, `u` never played only (`played: false`), `o` sort default → recent →
 `R` rescan. Tags are filtered on the filter row (`#tag`, see `tag_filter.rs`), on the
 client only: the daemon's tag expressions aren't used by the TUI.
 
-Download (jobs, newest first; list pane keys, then): on a job finished while connected:
+Download (jobs, newest first; list pane keys, then): `f` explicitly installs a listed
+missing ffmpeg dependency and `c` cancels its running install. On a job finished while connected:
 `Enter` enqueue now, `a` end, `A` next, `i` song modal.
 
 Download search pane (default focus of Download): the field (filter row, where it starts)
