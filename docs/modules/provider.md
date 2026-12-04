@@ -129,10 +129,11 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   own tags.
 - Metadata + rename (M1, M3): `--print after_move:yamp-meta %(.{title,uploader,…})j` gives
   the raw fields as JSON → `resolve_meta` (fallback title: `track.title`) → the file is
-  renamed to `file_name()`: `Artist - Title [id].ext` (or `Title [id].ext`), `/` → `_`,
-  control chars dropped, no leading `.`, `Artist - Title` capped at 180 bytes on a char
-  boundary. A missing/unparsable meta line → `meta: None`, no rename (warning). An existing
-  target or a failed rename keeps yt-dlp's name (warning).
+  renamed to `file_name()`: `Artist - Title [id].ext` (or `Title [id].ext`), separators and
+  Windows-invalid characters → `_`, control chars dropped, no leading `.`, trailing spaces
+  or dots, and reserved Windows device names prefixed with `_`; `Artist - Title` is capped
+  at 180 bytes on a char boundary. A missing/unparsable meta line → `meta: None`, no rename
+  (warning). An existing target or a failed rename keeps yt-dlp's name (warning).
 - Cancellation: yt-dlp runs in its own process group. Dropping the future before it exits
   runs `kill -s KILL -- -<pgid>` (ffmpeg included); on drop or failure, this id's
   `*.part`, `*.part-Frag*` and `*.ytdl` files (names containing `[<id>]`) are removed.

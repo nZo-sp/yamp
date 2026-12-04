@@ -174,6 +174,7 @@ async fn an_existing_target_keeps_yt_dlps_name() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn file_names_are_safe() {
     let m = |artist: Option<&str>, title: &str| TrackMeta {
@@ -204,6 +205,22 @@ fn file_names_are_safe() {
         stem.len()
     );
     assert!(name.len() < 255);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_file_names_are_safe() {
+    let m = |title: &str| TrackMeta {
+        title: title.into(),
+        ..TrackMeta::default()
+    };
+    assert_eq!(
+        file_name(&m(r#"a<>:"/\|?*b"#), "x1", "m4a"),
+        "a_________b [x1].m4a"
+    );
+    assert_eq!(file_name(&m(" title. "), "x1", "m4a"), "title [x1].m4a");
+    assert_eq!(file_name(&m("CON"), "x1", "m4a"), "_CON [x1].m4a");
+    assert_eq!(file_name(&m("com1"), "x1", "m4a"), "_com1 [x1].m4a");
 }
 
 #[tokio::test]

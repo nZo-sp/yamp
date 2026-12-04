@@ -35,7 +35,7 @@ release artifacts.
   preserving Unix signal behavior.
 - [x] 3. [M] Port TUI editing and yt-dlp progress: `notepad`/`cmd /C` editor
   selection and UTF-8 progress decoding plus Windows encoding argument.
-- [ ] 4. [M] Make downloaded filenames valid and stable on Windows, including
+- [x] 4. [M] Make downloaded filenames valid and stable on Windows, including
   invalid characters, trailing dots/spaces and reserved device names; add
   focused tests.
 - [ ] 5. [S] Gate Unix-only test helpers and assumptions (`symlink`,

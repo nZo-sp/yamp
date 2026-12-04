@@ -205,8 +205,9 @@ fn parse_meta(json: Option<&[u8]>, track: &RemoteTrack) -> Option<TrackMeta> {
 }
 
 /// `Artist - Title [id].ext` (or `Title [id].ext`) for `meta`, safe as a file name: no
-/// `/`, NUL or control characters, no leading `.`, at most [`MAX_STEM`] bytes before the
-/// ` [id]`.
+/// separators, Windows-invalid characters, NUL or control characters, no leading `.`, no
+/// trailing spaces/dots, no reserved Windows device name, and at most [`MAX_STEM`] bytes
+/// before the ` [id]`.
 pub(super) fn file_name(meta: &TrackMeta, id: &str, ext: &str) -> String {
     let stem = match &meta.artist {
         Some(a) => format!("{a} - {}", meta.title),
@@ -214,10 +215,27 @@ pub(super) fn file_name(meta: &TrackMeta, id: &str, ext: &str) -> String {
     };
     let stem: String = stem
         .chars()
-        .map(|c| if c == '/' { '_' } else { c })
+        .map(|c| {
+            if c == '/'
+                || (cfg!(windows) && matches!(c, '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+            {
+                '_'
+            } else {
+                c
+            }
+        })
         .filter(|c| !c.is_control())
         .collect();
-    let mut stem = stem.trim().trim_start_matches('.').trim_start().to_owned();
+    let stem = stem.trim().trim_start_matches('.').trim_start();
+    let stem = if cfg!(windows) {
+        stem.trim_end_matches([' ', '.'])
+    } else {
+        stem
+    };
+    let mut stem = stem.to_owned();
+    if cfg!(windows) && is_reserved_device_name(&stem) {
+        stem.insert(0, '_');
+    }
     if stem.len() > MAX_STEM {
         let mut end = MAX_STEM;
         while !stem.is_char_boundary(end) {
@@ -236,6 +254,34 @@ pub(super) fn file_name(meta: &TrackMeta, id: &str, ext: &str) -> String {
     } else {
         format!("{name}.{ext}")
     }
+}
+
+fn is_reserved_device_name(stem: &str) -> bool {
+    matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
 }
 
 /// Renames yt-dlp's file to [`file_name`]; keeps yt-dlp's name if the target exists or the
