@@ -103,7 +103,8 @@ history.
 Active: `docs/plans/028-media-keys-and-session.md`. Paused: none.
 Draft: `docs/plans/018-ytmusic-cookies.md`.
 (spec 012). Parked ideas are in `docs/intent/`.
-Plans 001–017 and 019–027 (024 both parts) are `done` (archived).
+Completed implementation details are kept in `docs/modules/`; obsolete archived plans are
+removed after their corresponding work is documented.
 
 ## Docs index: what to read and when
 Keep this table in sync. Add a row whenever a doc is created, and remove the row when a
@@ -113,16 +114,8 @@ doc is deleted.
 |---|---|
 | `docs/specs/028-media-keys-and-session.md` | Cross-platform media keys and OS playback metadata |
 | `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
-| `docs/plans/archive/025-child-daemon.md` | Done: tasks for spec 025 |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
-| `docs/plans/archive/027-agent-instruction.md` | Done: tasks for spec 027 |
 | `docs/plans/028-media-keys-and-session.md` | Active: tasks for spec 028 |
-| `docs/plans/archive/026-windows-managed-dependencies.md` | Done: tasks for spec 026 |
-| `docs/plans/archive/024-key-routing-part1.md` | Done: spec 024 dispatch (path, phases, layer trait) |
-| `docs/plans/archive/024-key-routing-part2.md` | Done: spec 024 binding tables |
-| `docs/plans/archive/022-windows.md` | Done: Windows 11+/x86_64 support and release artifacts |
-| `docs/plans/archive/023-managed-ytdlp.md` | Done: tasks for spec 023 |
-| `docs/plans/archive/021-bugs.md` | Done: TUI editor and quit-flow bug fixes |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/delete-song.md` | Parked: delete a song from library + disk (API, queue, TUI confirm); proposed approach, open questions |
 | `docs/intent/windows-auto-update.md` | Parked: startup GitHub release checks and confirmed Windows updates |
