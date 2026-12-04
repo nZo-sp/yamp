@@ -8,6 +8,8 @@ Yamp is a lightweight music player with:
 - media keys and desktop "now playing" integration (MPRIS on Linux, system media
   controls on Windows).
 
+Made with Claude and ChatGPT.
+
 ## Install
 
 Install the single `yamp` executable from the repository:
