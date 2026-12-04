@@ -22,6 +22,25 @@ A daemon started by `yamp` keeps running after you close the terminal. To stop i
 is yes in the TUI that started the daemon, no in others), or
 `curl -X POST localhost:7373/daemon/shutdown`.
 
+### Windows builds
+
+Releases target Windows 11+ x86_64 with the MSVC ABI and a statically linked
+Visual C++ runtime. Tagged GitHub releases include `yamp-windows-x86_64.zip`
+and its SHA-256 checksum. For a local cross-build on Unix, install
+[`cargo-xwin`](https://github.com/rust-cross/cargo-xwin) and run:
+
+```sh
+RUSTFLAGS="-C target-feature=+crt-static" \
+  cargo xwin build --release -p yamp --target x86_64-pc-windows-msvc
+```
+
+In an MSVC developer prompt on Windows, use the normal target instead:
+
+```powershell
+$env:RUSTFLAGS = "-C target-feature=+crt-static"
+cargo build --release -p yamp --target x86_64-pc-windows-msvc
+```
+
 ## Run the daemon
 ```sh
 yamp --daemon                          # or, from the repo: cargo run --release -p yamp -- --daemon

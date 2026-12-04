@@ -40,7 +40,7 @@ release artifacts.
   focused tests.
 - [x] 5. [S] Gate Unix-only test helpers and assumptions (`symlink`,
   `PermissionsExt`, `/tmp`) and make the remaining tests compile on Windows.
-- [ ] 6. [M] Add Windows CI for x86_64 MSVC, configure static CRT, and produce
+- [x] 6. [M] Add Windows CI for x86_64 MSVC, configure static CRT, and produce
   tagged zip/checksum artifacts; document local `cargo-xwin`/MSVC builds.
 - [ ] 7. [S] Run the Windows Terminal smoke test, update module docs/README and
   AGENTS index, then record any remaining limitations.
