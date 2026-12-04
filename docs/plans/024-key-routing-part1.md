@@ -34,7 +34,7 @@ match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
       Modal; blocking replaces `has_focus`. Remove the adapter.
 - [x] 5. [M] `hint_context`, mouse ignore/popup layer and `on_list` gating read the path;
       remove `has_focus`, `filter_row_focused` and the leftover `match (modal, pane)`s.
-- [ ] 6. [S] Update `docs/modules/tui.md` (routing section).
+- [x] 6. [S] Update `docs/modules/tui.md` (routing section).
 
 ## Review notes
 - Task 1: the Output modal's key bar context today is `Prompts` (its `has_focus` is

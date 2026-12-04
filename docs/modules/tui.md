@@ -27,9 +27,10 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `char` indices).
 - `crates/yamp-tui/src/route.rs`: key routing (spec 024): `LayerId` (`Root`, `Overlay`,
   `Main`, `Modal`, `Song(SongLayer)`, `Pane`, `Filter`, `SettingsEdit`), `Path` (root
-  first, last = target), `Phase`, `Flow` (`Pass`/`Handled`/`Block`), `Ctx`, `KeyLayer`,
-  `Layers` (resolves an id to its handler) and `dispatch` (capture root → parent of the
-  target, then bubble target → root; first non-`Pass` ends it).
+  first, last = target), `Phase`, `Flow` (`Pass`/`Handled`/`Block`), `Ctx`, `KeyLayer` (`on_key`,
+  `child` = open sub-layer), `blocks(id)` (blocking layers), `Layers` (resolves an id to
+  its handler) and `dispatch` (capture root → parent of the target, then bubble target →
+  root; first non-`Pass` ends it).
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror, including audio devices and
   active output) and `Conn`.
@@ -306,31 +307,35 @@ bold cyan border and title when focused, dim otherwise. `Pane::section()` names 
 `KEYMAP` section for the hints (`Lyrics` → `Now playing`).
 
 ## Keymap
-Keys are dispatched along `App::path()` (`route::dispatch`, spec 024): `Root → Overlay`
-(quit prompt, help, delete confirm; at most one) while one is shown, else `Root → Main →
-top modal | focused pane → [sub-layer]` (`App::main_path`; the sub-layer is the
-modal's/pane's `KeyLayer::child`). Sub-layers: `Song(ResetConfirm|LyricsFormat|Form|
-Prompt)` (`SongView::layer()`, in that precedence), `Filter(p)` (cursor on the pane's
-filter row / the search field) and `SettingsEdit`. `App` implements
-`route::Layers`: `Root` capture = Ctrl-C (`root_capture`), overlays take every key
-(`overlay_key`), `Main` capture = `Alt`-nav (`nav_key`), `Main` bubble = the global keys
-(`global_key`); every other id goes to `view_layer`, which resolves it to a `KeyLayer` on
-its view with a `Ctx` (store, TUI settings, daemon settings): `SongView` (`Modal(Song)`;
-an `Esc` it ignores → `CloseModal`), `SongSub`, `OutputPicker` (`Modal(Output)`),
-`LyricsPane`, `QueuePane`, `Library`, `RemoteSearch`, `Downloads`, `Logs`, `Settings`,
-`ListPane` (`Filter` of Queue/Library/Jobs/Logs), `SearchField` (`Filter(Search)`),
-`SettingsEdit`. A pane layer passes while its child is open (the child is the target and
-already ran). `run_action` gets the dispatch path: `Fetch` goes to the song modal, Search
-or Library, whichever is on it. Blocking (`Action::or_block`: an ignored key stops): overlays,
-`OutputPicker`, `SongSub`, `SettingsEdit`; the rest use `Action::or_pass`. Handlers return
-`Flow<Action>`; `run_action` carries out the `Action` after the walk (App-level variants:
-`QuitNow`, `RequestQuit`, `AnswerQuit`, `OpenHelp`/`CloseHelp`, `ConfirmDelete`,
-`SwitchView`, `CloseModal`, `OpenOutput`, `SetOutput`, `Press`, `Volume`, `Seek`,
-`CycleFocus`).
+Keys are dispatched along `App::path()` (`route::dispatch`, spec 024). The path is
+derived from the state when the key arrives and stays fixed for the dispatch:
+- `Root → Overlay` (quit prompt, help, delete confirm; at most one) while one is shown;
+- else `App::main_path`: `Root → Main → top modal | focused pane → [child]`, the child
+  being the modal's/pane's `KeyLayer::child`: `Song(ResetConfirm|LyricsFormat|Form|
+  Prompt)` (`SongView::layer()`, in that precedence), `Filter(p)` (cursor on the pane's
+  filter row / the search field) or `SettingsEdit`.
 
-So the top modal's keys (else the focused pane's) are tried first; keys it ignores fall through to
-the global map, unless a prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
-`←`/`→`/`Home`/`End` move the text cursor, `Ctrl-U`/`Ctrl-W` delete).
+Handlers (`App` implements `route::Layers`):
+- `Root` capture: Ctrl-C (`root_capture`). Overlays take every key (`overlay_key`).
+- `Main` capture: `Alt`-nav (`nav_key`); `Main` bubble: the global keys (`global_key`).
+- Every other id → `view_layer`, a `KeyLayer` on its view with a `Ctx` (store, TUI
+  settings, daemon settings; a disjoint borrow of `App`): `SongView` (`Modal(Song)`; an
+  `Esc` it ignores → `CloseModal`), `SongSub` (`Song(_)`), `OutputPicker`
+  (`Modal(Output)`), `LyricsPane`, `QueuePane`, `Library`, `RemoteSearch`, `Downloads`,
+  `Logs`, `Settings` (the `Pane`s), `ListPane` (`Filter` of Queue/Library/Jobs/Logs),
+  `SearchField` (`Filter(Search)`), `SettingsEdit`. A modal/pane layer passes while its
+  child is open (the child is the target and already ran). The views' own `on_key`
+  methods stay whole; the layer impls wrap them.
+- Blocking (`Action::or_block`: an ignored key stops; `route::blocks`): overlays,
+  `OutputPicker`, `SongSub`, `SettingsEdit`. Filter rows and the rest use
+  `Action::or_pass`, so keys they ignore (`←`/`→` seek, `Tab`) reach the global keys.
+
+Handlers return `Flow<Action>`; `run_action(action, &path)` carries it out after the walk
+(`Fetch` goes to the song modal, Search or Library, whichever is on the path; App-level
+variants: `QuitNow`, `RequestQuit`, `AnswerQuit`, `OpenHelp`/`CloseHelp`,
+`ConfirmDelete`, `SwitchView`, `CloseModal`, `OpenOutput`, `SetOutput`, `Press`,
+`Volume`, `Seek`, `CycleFocus`). A prompt takes every key: `Enter` submit, `Esc` cancel,
+`←`/`→`/`Home`/`End` move the text cursor, `Ctrl-U`/`Ctrl-W` delete.
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
 ±5 s, `L` loop, `s` stop (`/` belongs to the list panes; no global search key, R1), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…5` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
