@@ -20,6 +20,7 @@ use crate::route::{
 };
 use crate::settings::TuiSettings;
 use crate::state::{Conn, CurrentLyrics, LyricsBody, Store};
+use crate::views::dependency::{DependencyModal, Retry, component_name};
 use crate::views::download::{Downloads, RemoteSearch, SearchField};
 use crate::views::library::Library;
 use crate::views::logs::Logs;
@@ -415,6 +416,8 @@ pub struct App {
     pub logs: Logs,
     /// Song ids waiting for destructive-action confirmation.
     pub delete_prompt: Option<Vec<SongId>>,
+    /// The dependency modal (spec 026 WMD9), while open.
+    pub dependency: Option<DependencyModal>,
     pub queue_view: QueuePane,
     /// Open modals, topmost last.
     pub modals: Vec<Modal>,
@@ -488,6 +491,7 @@ impl App {
             output: OutputPicker::default(),
             logs: Logs::default(),
             delete_prompt: None,
+            dependency: None,
             queue_view: QueuePane::default(),
             modals: Vec::new(),
             help: false,
@@ -619,10 +623,11 @@ impl App {
     /// Mouse over the areas of the last frame: only the topmost popup's areas react
     /// (spec 009, M4); ignored under the help and the quit prompt.
     fn on_mouse(&mut self, ev: crossterm::event::MouseEvent) -> bool {
-        // The quit prompt and the help ignore the mouse; the delete confirm doesn't.
+        // The quit prompt, the help and the dependency modal ignore the mouse; the delete
+        // confirm doesn't.
         if matches!(
             self.path().target(),
-            LayerId::Overlay(Overlay::Quit | Overlay::Help)
+            LayerId::Overlay(Overlay::Quit | Overlay::Help | Overlay::Dependency)
         ) {
             return false;
         }
@@ -758,6 +763,8 @@ impl App {
             Some(Overlay::Help)
         } else if self.delete_prompt.is_some() {
             Some(Overlay::Delete)
+        } else if self.dependency.is_some() {
+            Some(Overlay::Dependency)
         } else {
             None
         };
@@ -836,6 +843,15 @@ impl App {
                 // Kept open.
                 None => Action::Redraw,
             }),
+            Overlay::Dependency => {
+                let answer = self
+                    .dependency
+                    .as_ref()
+                    .and_then(|d| d.answer(key, self.search.provider_named(&d.provider)));
+                answer.map_or(Flow::Block, |yes| {
+                    Flow::Handled(Action::AnswerDependency(yes))
+                })
+            }
         }
     }
 
@@ -938,6 +954,10 @@ impl App {
                     self.client
                         .request(Method::DeleteSongs { ids }, Tag::DeleteSongs);
                 }
+                true
+            }
+            Action::AnswerDependency(yes) => {
+                self.answer_dependency(yes);
                 true
             }
             Action::SwitchView(view) => {
@@ -1198,9 +1218,17 @@ impl App {
             .request(Method::Song { id }, Tag::SongDetail(song.generation));
     }
 
-    /// Runs the search pane's query on the current provider.
+    /// Runs the search pane's query on the current provider; an unavailable provider
+    /// that can install yt-dlp opens the dependency modal instead (spec 026).
     fn find(&mut self) {
         self.clear_info();
+        if let Some(p) = self.search.current_provider()
+            && !p.available
+            && p.installable.iter().any(|c| c == "ytdlp")
+        {
+            self.dependency = Some(DependencyModal::new(p.name.clone(), "ytdlp", Retry::Search));
+            return;
+        }
         let s = &mut self.search;
         s.generation += 1;
         match s.remote_method() {
@@ -1213,6 +1241,52 @@ impl App {
                 s.loading = false;
                 s.error = Some(e.to_string());
             }
+        }
+    }
+
+    /// The dependency modal's answer: install (the progress comes with `provider_changed`)
+    /// or close, cancelling a running install.
+    fn answer_dependency(&mut self, yes: bool) {
+        let Some(d) = self.dependency.as_mut() else {
+            return;
+        };
+        let name = d.provider.clone();
+        if yes {
+            d.error = None;
+            let component = d.component.clone();
+            self.client.request(
+                Method::ProviderInstall { name, component },
+                Tag::ProviderInstall,
+            );
+            return;
+        }
+        let running = d.running(self.search.provider_named(&name));
+        let component = d.component.clone();
+        self.dependency = None;
+        if running {
+            self.client
+                .request(Method::ProviderInstallCancel { name }, Tag::ProviderInstall);
+        }
+        self.info(format!("{} not installed", component_name(&component)));
+    }
+
+    /// After a provider status change: once the modal's provider is available, close it
+    /// and retry its operation (once).
+    fn sync_dependency(&mut self) {
+        let Some(d) = &self.dependency else { return };
+        if d.component != "ytdlp"
+            || !self
+                .search
+                .provider_named(&d.provider)
+                .is_some_and(|p| p.available)
+        {
+            return;
+        }
+        let Some(d) = self.dependency.take() else {
+            return;
+        };
+        match d.retry {
+            Retry::Search => self.find(),
         }
     }
 
@@ -1520,11 +1594,17 @@ impl App {
                 let name = provider.name.clone();
                 let install = provider.install.clone();
                 self.search.update_provider(*provider);
+                // The dependency modal shows its own install's failure; a cancel was asked
+                // for.
+                let in_modal = self.dependency.as_ref().is_some_and(|d| d.provider == name);
                 if let Some(install) = install
                     && let Some(error) = install.error
+                    && !in_modal
+                    && error != "cancelled"
                 {
                     self.error(format!("{name} {}: {error}", install.component));
                 }
+                self.sync_dependency();
                 self.downloads.sync(&self.store);
             }
             ClientMsg::Event(ev) => {
@@ -1612,8 +1692,14 @@ impl App {
                 Err(e) => self.error(format!("providers: {}", e.message)),
             },
             Tag::ProviderInstall => match reply.and_then(parse::<yamp_proto::ProviderInfo>) {
-                Ok(provider) => self.search.update_provider(provider),
-                Err(e) => self.error(format!("provider install: {}", e.message)),
+                Ok(provider) => {
+                    self.search.update_provider(provider);
+                    self.sync_dependency();
+                }
+                Err(e) => match self.dependency.as_mut() {
+                    Some(d) => d.error = Some(e.message),
+                    None => self.error(format!("provider install: {}", e.message)),
+                },
             },
             Tag::Jobs => match reply.and_then(parse) {
                 Ok(jobs) => {
@@ -2864,6 +2950,129 @@ mod tests {
     fn page(songs: Vec<yamp_proto::Song>) -> Reply {
         let total = songs.len() as u64;
         Ok(serde_json::to_value(yamp_proto::SongPage { songs, total }).unwrap())
+    }
+
+    fn ytdlp_status(json: serde_json::Value) -> ClientMsg<Tag> {
+        ClientMsg::Event(Event::ProviderChanged(Box::new(
+            serde_json::from_value(json).unwrap(),
+        )))
+    }
+
+    fn sent(rx: &mut UnboundedReceiver<(Method, Tag)>) -> Vec<Method> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|(m, _)| m)
+            .collect()
+    }
+
+    /// Spec 026 WMD9: a search with yt-dlp missing asks first; the install retries it once.
+    #[tokio::test]
+    async fn missing_ytdlp_opens_the_dependency_modal() {
+        let (client, mut rx) = Client::capture();
+        let mut app = App::new(client, None);
+        app.store.conn = Conn::Connected;
+        app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
+        app.switch_view(View::Download);
+        app.on_reply(
+            Tag::Providers,
+            Ok(serde_json::json!([
+                {"name": "ytdlp", "available": false, "installable": ["ytdlp"]}
+            ])),
+        );
+        for c in "lofi".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        sent(&mut rx);
+        app.on_key(key(KeyCode::Enter));
+        assert!(sent(&mut rx).is_empty(), "no search without yt-dlp");
+        assert_eq!(app.path().target(), LayerId::Overlay(Overlay::Dependency));
+        let screen = rows(&render(&app, 100, 30)).join("\n");
+        assert!(screen.contains("yt-dlp is not installed"), "{screen}");
+        // Other keys are blocked.
+        assert!(!app.on_key(key(KeyCode::Char('q'))));
+        assert!(!app.quit_prompt.shown());
+
+        // Esc: closed, nothing sent, a notice.
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.dependency.is_none());
+        assert!(sent(&mut rx).is_empty());
+        assert_eq!(app.notice.as_ref().unwrap().text, "yt-dlp not installed");
+
+        // Download → providers.install; progress shows; Esc while running cancels.
+        app.on_key(key(KeyCode::Char('/')));
+        app.on_key(key(KeyCode::Enter));
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(
+            sent(&mut rx),
+            [Method::ProviderInstall {
+                name: "ytdlp".into(),
+                component: "ytdlp".into()
+            }]
+        );
+        app.on_client(ytdlp_status(serde_json::json!({
+            "name": "ytdlp", "available": false, "installable": ["ytdlp"],
+            "install": {"component": "ytdlp", "running": true, "error": null,
+                "progress": {"percent": 42.0, "downloaded_bytes": null, "total_bytes": null,
+                    "speed_bps": null, "eta_secs": null}}
+        })));
+        let screen = rows(&render(&app, 100, 30)).join("\n");
+        assert!(screen.contains("yt-dlp 42%"), "{screen}");
+        // `⏎` doesn't start a second install.
+        app.on_key(key(KeyCode::Enter));
+        assert!(sent(&mut rx).is_empty());
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(
+            sent(&mut rx),
+            [Method::ProviderInstallCancel {
+                name: "ytdlp".into()
+            }]
+        );
+        assert!(app.dependency.is_none());
+        // The cancel's own status is no error toast.
+        app.on_client(ytdlp_status(serde_json::json!({
+            "name": "ytdlp", "available": false, "installable": ["ytdlp"],
+            "install": {"component": "ytdlp", "running": false, "error": "cancelled",
+                "progress": {"percent": null, "downloaded_bytes": null, "total_bytes": null,
+                    "speed_bps": null, "eta_secs": null}}
+        })));
+        assert_eq!(app.notice.as_ref().unwrap().text, "yt-dlp not installed");
+
+        // A failed install shows in the modal (no toast); `⏎` retries.
+        app.on_key(key(KeyCode::Char('/')));
+        app.on_key(key(KeyCode::Enter));
+        app.on_key(key(KeyCode::Enter));
+        sent(&mut rx);
+        app.on_client(ytdlp_status(serde_json::json!({
+            "name": "ytdlp", "available": false, "installable": ["ytdlp"],
+            "install": {"component": "ytdlp", "running": false, "error": "checksum mismatch",
+                "progress": {"percent": null, "downloaded_bytes": null, "total_bytes": null,
+                    "speed_bps": null, "eta_secs": null}}
+        })));
+        assert!(app.dependency.is_some());
+        let screen = rows(&render(&app, 100, 30)).join("\n");
+        assert!(
+            screen.contains("install failed: checksum mismatch"),
+            "{screen}"
+        );
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(sent(&mut rx).len(), 1);
+
+        // Available: the modal closes and the search runs once.
+        app.on_client(ytdlp_status(serde_json::json!({
+            "name": "ytdlp", "available": true, "source": "managed"
+        })));
+        assert!(app.dependency.is_none());
+        assert_eq!(
+            sent(&mut rx),
+            [Method::ProviderSearch {
+                name: "ytdlp".into(),
+                q: "lofi".into(),
+                limit: Some(crate::views::download::LIMIT)
+            }]
+        );
+        app.on_client(ytdlp_status(serde_json::json!({
+            "name": "ytdlp", "available": true, "source": "managed"
+        })));
+        assert!(sent(&mut rx).is_empty());
     }
 
     #[tokio::test]

@@ -19,6 +19,8 @@ pub enum Overlay {
     Quit,
     Help,
     Delete,
+    /// The dependency modal (spec 026 WMD9).
+    Dependency,
 }
 
 /// A sub-layer of the song modal: each takes every key while open.
@@ -499,8 +501,8 @@ mod tests {
     fn tables_have_help_and_no_duplicate_keys() {
         use crate::app::*;
         use crate::views::{
-            download, input, library, list_pane, logs, meta_form, now_playing, queue, quit,
-            settings, song,
+            dependency, download, input, library, list_pane, logs, meta_form, now_playing, queue,
+            quit, settings, song,
         };
         let layers: Vec<(&str, Vec<(KeyPat, Row)>)> = vec![
             ("root", pats(&[ROOT_KEYS])),
@@ -508,6 +510,7 @@ mod tests {
             ("quit", pats(&[quit::QUIT_KEYS])),
             ("help", pats(&[HELP_OVERLAY_KEYS])),
             ("delete", pats(&[DELETE_KEYS])),
+            ("dependency", pats(&[dependency::DEPENDENCY_KEYS])),
             ("output", pats(&[now_playing::OUTPUT_KEYS])),
             ("lyrics", pats(&[now_playing::LYRICS_KEYS])),
             ("song", pats(&[song::SONG_KEYS])),

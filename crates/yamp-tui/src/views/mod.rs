@@ -1,6 +1,7 @@
 //! Rendering. Views only read the [`App`]; all changes go through the app's handlers.
 
 mod anim;
+pub mod dependency;
 pub mod download;
 mod help;
 pub mod input;
@@ -73,6 +74,8 @@ pub enum Action {
     CloseHelp,
     /// The delete confirm's answer: `true` deletes.
     ConfirmDelete(bool),
+    /// The dependency modal's answer: `true` installs, `false` closes it.
+    AnswerDependency(bool),
     /// Open a section (closes the modals).
     SwitchView(View),
     /// Close the top modal.
@@ -157,6 +160,9 @@ pub fn draw(f: &mut Frame, app: &App) {
     }
     draw_quit(f, main, app.quit_prompt);
     draw_delete(f, main, app.delete_prompt.as_deref());
+    if let Some(d) = &app.dependency {
+        d.draw(f, main, app.search.provider_named(&d.provider));
+    }
     // Last, so no backdrop dims it.
     if let Some(n) = &app.notice {
         draw_toast(f, main, n);

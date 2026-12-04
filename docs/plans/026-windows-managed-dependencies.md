@@ -15,7 +15,8 @@ dependency modal. Spec 026, all decisions.
 - `crates/yamp-provider/src/{lib,manager}.rs` (error with a need, job `needs`)
 - `crates/yamp-proto/src/dto.rs` (`DownloadJob.needs`)
 - `crates/yampd/src/dispatch.rs` (job mapping)
-- `crates/yamp-tui/src/{app,route}.rs`, `views/download.rs`, `views/mod.rs` (modal)
+- `crates/yamp-tui/src/{app,route}.rs`, `views/{dependency,download,mod}.rs` (modal),
+  `app_routing_tests.rs` + goldens
 - `docs/modules/{provider,tui,proto}.md`, README, spec 023 note
 
 ## Tasks
@@ -36,7 +37,7 @@ dependency modal. Spec 026, all decisions.
 - [x] 5. [M] `needs` (WMD8): provider error carrying a component; manager stores it on
   the job; `DownloadJob.needs` in proto + daemon mapping; set on the no-m4a failure.
   Verify: download, manager, proto and dispatch tests.
-- [ ] 6. [M] TUI dependency modal for yt-dlp (WMD9): overlay layer + keys (`⏎` download,
+- [x] 6. [M] TUI dependency modal for yt-dlp (WMD9): overlay layer + keys (`⏎` download,
   `Esc` cancel, cancels a running install), progress/error render, opened by a search
   when `ytdlp` is installable, retries the search once when the provider becomes
   available. Verify: TUI tests.
@@ -53,4 +54,7 @@ Total: 12 points (two sessions: 1–5 = 8, then 6–8).
   (`aws-lc-sys` needs the Windows SDK headers); the `cfg(windows)` helper code was
   type-checked standalone with `rustc --target x86_64-pc-windows-msvc --emit=metadata`.
   The CI release build covers the rest.
+- Task 6: the modal is `Overlay::Dependency` (`views/dependency.rs`, state in
+  `App.dependency`), mouse ignored like the quit prompt. A `cancelled` install error no
+  longer toasts (also for the ffmpeg `c` key); the modal shows its own install's errors.
 - Manual Windows smoke test (spec 026 *Testing*) is for the user; CI only builds.

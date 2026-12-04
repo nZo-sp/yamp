@@ -130,3 +130,9 @@
  ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
  ^       ^^^         ^^^^^^^       ^          ^^^^^
 
+## Dependency (Queue)
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+ ^       ^^^         ^^^^^^^       ^          ^^^^^       ^       ^
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
+ ^       ^^^         ^^^^^^^       ^          ^^^^^
+

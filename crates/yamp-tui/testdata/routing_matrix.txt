@@ -908,3 +908,28 @@ A-Right  redraw=true (nothing)
 C-c      redraw=true
     quit_prompt: Hidden -> Asking { owned: false }
 
+## Dependency
+x        redraw=false (nothing)
+a        redraw=false (nothing)
+y        redraw=false (nothing)
+n        redraw=false (nothing)
+q        redraw=false (nothing)
+?        redraw=false (nothing)
+o        redraw=false (nothing)
+/        redraw=false (nothing)
+space    redraw=false (nothing)
+Esc      redraw=true
+    dependency: true -> false
+    notice: None -> Some("yt-dlp not installed")
+Enter    redraw=true
+    request ProviderInstall ProviderInstall { name: "ytdlp", component: "ytdlp" }
+Tab      redraw=false (nothing)
+S-Tab    redraw=false (nothing)
+Left     redraw=false (nothing)
+Right    redraw=false (nothing)
+Down     redraw=false (nothing)
+A-1      redraw=false (nothing)
+A-Right  redraw=false (nothing)
+C-c      redraw=true
+    quit_prompt: Hidden -> Asking { owned: false }
+

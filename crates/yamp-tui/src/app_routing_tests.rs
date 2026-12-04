@@ -146,6 +146,9 @@ const TARGETS: &[(&str, Setup)] = &[
     }),
     ("Quit/Stopping", |a| a.stop_daemon()),
     ("Delete", |a| a.delete_prompt = Some(vec![1])),
+    ("Dependency", |a| {
+        a.dependency = Some(DependencyModal::new("ytdlp".into(), "ytdlp", Retry::Search));
+    }),
 ];
 
 fn open_song(a: &mut App) {
@@ -204,6 +207,7 @@ fn snapshot(app: &App) -> Vec<(&'static str, String)> {
         ("quit_prompt", format!("{:?}", app.quit_prompt)),
         ("quit", app.quit.to_string()),
         ("delete_prompt", format!("{:?}", app.delete_prompt)),
+        ("dependency", format!("{:?}", app.dependency.is_some())),
         ("context", app.hint_context().to_string()),
         (
             "list",

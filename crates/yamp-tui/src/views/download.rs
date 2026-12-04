@@ -283,8 +283,12 @@ impl RemoteSearch {
         self.provider = self.provider.min(self.providers.len().saturating_sub(1));
     }
 
-    fn current_provider(&self) -> Option<&ProviderInfo> {
+    pub fn current_provider(&self) -> Option<&ProviderInfo> {
         self.providers.get(self.provider)
+    }
+
+    pub fn provider_named(&self, name: &str) -> Option<&ProviderInfo> {
+        self.providers.iter().find(|p| p.name == name)
     }
 
     /// Looks up a remote hit in the library: its id appears in the file name as `[id]`.
@@ -459,10 +463,11 @@ impl RemoteSearch {
                     if install.running {
                         text.push_str(&format!(
                             " · c cancel · {}",
-                            install_progress(&install.progress)
+                            install_progress(&install.component, &install.progress)
                         ));
                     } else if let Some(error) = &install.error {
-                        text.push_str(&format!(" · ffmpeg failed: {error}"));
+                        let name = super::dependency::component_name(&install.component);
+                        text.push_str(&format!(" · {name} failed: {error}"));
                     }
                 }
                 text
@@ -536,13 +541,15 @@ impl RemoteSearch {
     }
 }
 
-fn install_progress(progress: &yamp_proto::DownloadProgress) -> String {
+/// A running install's progress text, e.g. `yt-dlp 42%`.
+pub(crate) fn install_progress(component: &str, progress: &yamp_proto::DownloadProgress) -> String {
+    let name = super::dependency::component_name(component);
     if let Some(percent) = progress.percent {
-        format!("ffmpeg {percent:.0}%")
+        format!("{name} {percent:.0}%")
     } else if let (Some(done), Some(total)) = (progress.downloaded_bytes, progress.total_bytes) {
-        format!("ffmpeg {done}/{total}")
+        format!("{name} {done}/{total}")
     } else {
-        "installing ffmpeg…".into()
+        format!("installing {name}…")
     }
 }
 
