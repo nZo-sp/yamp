@@ -1344,10 +1344,10 @@ impl App {
                 let name = provider.name.clone();
                 let install = provider.install.clone();
                 self.search.update_provider(*provider);
-                if let Some(install) = install {
-                    if let Some(error) = install.error {
-                        self.error(format!("{name} {}: {error}", install.component));
-                    }
+                if let Some(install) = install
+                    && let Some(error) = install.error
+                {
+                    self.error(format!("{name} {}: {error}", install.component));
                 }
                 self.downloads.sync(&self.store);
             }

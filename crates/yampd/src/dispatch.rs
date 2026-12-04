@@ -321,9 +321,11 @@ impl Dispatcher {
             Method::DeleteSong { id } => {
                 let result = self.delete_songs(vec![SongId(id)]).await?;
                 if let Some(failure) = result.failed.first() {
-                    let code = (failure.error == "song not found")
-                        .then_some(ErrorCode::NotFound)
-                        .unwrap_or(ErrorCode::Internal);
+                    let code = if failure.error == "song not found" {
+                        ErrorCode::NotFound
+                    } else {
+                        ErrorCode::Internal
+                    };
                     return Err(ApiError::new(code, failure.error.clone()));
                 }
                 json(serde_json::json!({}))

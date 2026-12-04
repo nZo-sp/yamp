@@ -368,7 +368,11 @@ impl Library {
                             .map(|start| start.elapsed())
                             .unwrap_or(Duration::ZERO);
                         let text = anim::marquee(&tags.0, width, true, time);
-                        let marks = (text == tags.0).then_some(tags.1).unwrap_or_default();
+                        let marks = if text == tags.0 {
+                            tags.1
+                        } else {
+                            Default::default()
+                        };
                         (text, marks)
                     } else {
                         tags

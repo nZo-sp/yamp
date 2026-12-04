@@ -112,7 +112,7 @@ async fn bulk_delete_is_best_effort() {
         f.ok("library.delete_songs", json!({"ids": [a, b]})).await;
     assert_eq!(result.deleted, vec![b]);
     assert_eq!(result.failed[0].id, a);
-    assert!(f.music().join("b.wav").exists() == false);
+    assert!(!f.music().join("b.wav").exists());
     assert_eq!(f.next_event().await, Event::LibraryChanged {});
 }
 

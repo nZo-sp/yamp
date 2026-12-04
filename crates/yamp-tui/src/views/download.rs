@@ -361,24 +361,24 @@ impl RemoteSearch {
                 Action::Fetch
             };
         }
-        if !self.pane.on_filter() {
-            if let Some(provider) = self.current_provider() {
-                if key.code == KeyCode::Char('f')
-                    && provider.installable.iter().any(|c| c == "ffmpeg")
-                    && provider.install.is_none()
-                {
-                    return Action::Command(Method::ProviderInstall {
-                        name: provider.name.clone(),
-                        component: "ffmpeg".into(),
-                    });
-                }
-                if key.code == KeyCode::Char('c')
-                    && provider.install.as_ref().is_some_and(|i| i.running)
-                {
-                    return Action::Command(Method::ProviderInstallCancel {
-                        name: provider.name.clone(),
-                    });
-                }
+        if !self.pane.on_filter()
+            && let Some(provider) = self.current_provider()
+        {
+            if key.code == KeyCode::Char('f')
+                && provider.installable.iter().any(|c| c == "ffmpeg")
+                && provider.install.is_none()
+            {
+                return Action::Command(Method::ProviderInstall {
+                    name: provider.name.clone(),
+                    component: "ffmpeg".into(),
+                });
+            }
+            if key.code == KeyCode::Char('c')
+                && provider.install.as_ref().is_some_and(|i| i.running)
+            {
+                return Action::Command(Method::ProviderInstallCancel {
+                    name: provider.name.clone(),
+                });
             }
         }
         let Some(target) = self.target() else {
