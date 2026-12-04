@@ -6,7 +6,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
 
-use crate::route::{Binding, KeyPat};
+use crate::route::{Binding, KeyPat, Phase, lookup};
 
 #[derive(Debug, Clone)]
 pub struct Prompt {
@@ -129,47 +129,55 @@ impl Prompt {
             .map_or(self.text.len(), |(b, _)| b)
     }
 
-    /// `←`/`→`/`Home`/`End` (`C-a`/`C-e`) move the cursor; `Backspace`/`Delete` erase
-    /// around it; `C-u` erases up to it, `C-w` the word before it.
+    /// A key on the prompt ([`PROMPT_KEYS`]); a key not in the table does nothing.
     pub fn on_key(&mut self, key: KeyEvent) -> PromptKey {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match lookup(&[PROMPT_KEYS], key, Phase::Bubble) {
+            Some(k) => self.on_text(k, key),
+            None => PromptKey::Editing,
+        }
+    }
+
+    /// Runs a text key (`key` gives the typed char): `←`/`→`/`Home`/`End` (`C-a`/`C-e`)
+    /// move the cursor; `Backspace`/`Delete` erase around it; `C-u` erases up to it, `C-w`
+    /// the word before it.
+    pub fn on_text(&mut self, k: TextKey, key: KeyEvent) -> PromptKey {
         let len = self.text.chars().count();
         self.cursor = self.cursor.min(len);
-        match key.code {
-            KeyCode::Enter => return PromptKey::Submit,
-            KeyCode::Esc => return PromptKey::Cancel,
-            KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
-            KeyCode::Right => self.cursor = (self.cursor + 1).min(len),
-            KeyCode::Home => self.cursor = 0,
-            KeyCode::Char('a') if ctrl => self.cursor = 0,
-            KeyCode::End => self.cursor = len,
-            KeyCode::Char('e') if ctrl => self.cursor = len,
-            KeyCode::Backspace if self.cursor > 0 => {
+        match k {
+            TextKey::Submit => return PromptKey::Submit,
+            TextKey::Cancel => return PromptKey::Cancel,
+            TextKey::Left => self.cursor = self.cursor.saturating_sub(1),
+            TextKey::Right => self.cursor = (self.cursor + 1).min(len),
+            TextKey::Home => self.cursor = 0,
+            TextKey::End => self.cursor = len,
+            TextKey::Backspace if self.cursor > 0 => {
                 self.cursor -= 1;
                 let b = self.byte(self.cursor);
                 self.text.remove(b);
             }
-            KeyCode::Delete if self.cursor < len => {
+            TextKey::Delete if self.cursor < len => {
                 let b = self.byte(self.cursor);
                 self.text.remove(b);
             }
-            KeyCode::Char('u') if ctrl => {
+            TextKey::Backspace | TextKey::Delete => {}
+            TextKey::ClearBefore => {
                 let b = self.byte(self.cursor);
                 self.text.replace_range(..b, "");
                 self.cursor = 0;
             }
-            KeyCode::Char('w') if ctrl => {
+            TextKey::DeleteWord => {
                 let b = self.byte(self.cursor);
                 let keep = self.text[..b].trim_end().rfind(' ').map_or(0, |i| i + 1);
                 self.text.replace_range(keep..b, "");
                 self.cursor = self.text[..keep].chars().count();
             }
-            KeyCode::Char(c) if !ctrl => {
-                let b = self.byte(self.cursor);
-                self.text.insert(b, c);
-                self.cursor += 1;
+            TextKey::Type => {
+                if let KeyCode::Char(c) = key.code {
+                    let b = self.byte(self.cursor);
+                    self.text.insert(b, c);
+                    self.cursor += 1;
+                }
             }
-            _ => {}
         }
         PromptKey::Editing
     }

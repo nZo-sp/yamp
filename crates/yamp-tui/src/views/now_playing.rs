@@ -9,7 +9,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use yamp_proto::{PlaybackState, Song, Status};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 
 use super::{Action, anim, fmt_ms};
 use crate::app::{App, Pane};
@@ -155,23 +155,20 @@ pub const LYRICS_KEYS: &[Binding<LyricsKey>] = &[
 impl KeyLayer for LyricsPane {
     fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action> {
         let lyrics = ctx.store.lyrics.as_ref();
-        if phase == Phase::Capture
-            || !matches!(lyrics.map(|l| &l.body), Some(LyricsBody::Plain(_)))
-            || key
-                .modifiers
-                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        {
+        if !matches!(lyrics.map(|l| &l.body), Some(LyricsBody::Plain(_))) {
             return Flow::Pass;
         }
+        let Some(k) = lookup(&[LYRICS_KEYS], key, phase) else {
+            return Flow::Pass;
+        };
         let page = self.rows.get().max(1) as isize;
-        let by = match key.code {
-            KeyCode::Up => -1,
-            KeyCode::Down => 1,
-            KeyCode::PageUp => -page,
-            KeyCode::PageDown => page,
-            KeyCode::Char('g') | KeyCode::Home => isize::MIN / 2,
-            KeyCode::Char('G') | KeyCode::End => isize::MAX / 2,
-            _ => return Flow::Pass,
+        let by = match k {
+            LyricsKey::Up => -1,
+            LyricsKey::Down => 1,
+            LyricsKey::PageUp => -page,
+            LyricsKey::PageDown => page,
+            LyricsKey::Top => isize::MIN / 2,
+            LyricsKey::Bottom => isize::MAX / 2,
         };
         self.scroll_by(lyrics, by);
         Flow::Handled(Action::Redraw)

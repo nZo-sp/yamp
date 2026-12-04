@@ -9,8 +9,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use yamp_proto::{Method, Song, SongId};
 
-use super::input::{Prompt, PromptKey};
-use crate::route::{Binding, KeyPat};
+use super::input::{FORM_TEXT_KEYS, Prompt, PromptKey};
+use crate::route::{Binding, KeyPat, Phase, lookup};
 
 const LABELS: [&str; 5] = ["title", "artist", "album", "year", "genre"];
 const LABEL_WIDTH: usize = 8;
@@ -70,13 +70,18 @@ impl MetaForm {
         }
     }
 
+    /// A key on the form: [`FIELD_KEYS`] move between fields, else the focused field's
+    /// [`FORM_TEXT_KEYS`]; a key in neither does nothing.
     pub fn on_key(&mut self, key: KeyEvent) -> FormKey {
         let n = self.fields.len();
-        match key.code {
-            KeyCode::Tab | KeyCode::Down => self.focus = (self.focus + 1) % n,
-            KeyCode::BackTab | KeyCode::Up => self.focus = (self.focus + n - 1) % n,
-            _ => {
-                return match self.fields[self.focus].on_key(key) {
+        match lookup(&[FIELD_KEYS], key, Phase::Bubble) {
+            Some(FieldKey::Next) => self.focus = (self.focus + 1) % n,
+            Some(FieldKey::Prev) => self.focus = (self.focus + n - 1) % n,
+            None => {
+                let Some(k) = lookup(&[FORM_TEXT_KEYS], key, Phase::Bubble) else {
+                    return FormKey::Editing;
+                };
+                return match self.fields[self.focus].on_text(k, key) {
                     PromptKey::Editing => FormKey::Editing,
                     PromptKey::Cancel => FormKey::Cancel,
                     PromptKey::Submit => FormKey::Submit(self.method()),

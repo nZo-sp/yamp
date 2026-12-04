@@ -454,10 +454,12 @@ and the quit dialog. Connect (T2): the first connect gives no toast when `owned_
   `LYRICS_FORMAT_KEYS` sub-layers), the list panes (`QUEUE_KEYS`, `LIBRARY_KEYS`,
   `LOGS_KEYS`, `JOBS_KEYS`, `SEARCH_KEYS` + `INSTALL_KEYS`) and the filter rows
   (`FILTER_KEYS`, `SEARCH_FIELD_KEYS`) dispatch through `route::lookup` on their tables
-  and match on the action; overlay and sub-layer tables have no help section. Text
-  inputs (`Prompt`, `MetaForm`, the song form / tag prompt), Settings and the lyrics pane
-  still match on `KeyCode` until plan 024 part 2 task 3b: change a key there in both, and
-  in this doc. Help keys text is written out (not derived), and keys
+  and match on the action, as do the text inputs (`Prompt::on_key` → `PROMPT_KEYS`;
+  `MetaForm` → `FIELD_KEYS`, then the field's `FORM_TEXT_KEYS` via `Prompt::on_text`),
+  Settings (`SETTINGS_KEYS`; its library path confirm `PATH_CONFIRM_KEYS`, `y`/`Y`, other
+  keys cancel) and the lyrics pane (`LYRICS_KEYS`). Overlay and sub-layer tables have no
+  help section. A key not in a layer's table does nothing there; only typed text reads
+  the char from the event. Help keys text is written out (not derived), and keys
   without their own help row are grouped under a related row (e.g. `Backspace` under
   `C-u  C-w`). Every `Pane::section()` (and `Song`, `Song form`, `Search field`,
   `Prompts`, `Filter`) must name a help section (tested).

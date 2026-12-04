@@ -26,7 +26,7 @@ part 1).
 - [x] 3a. [L] `ListPane` (list actions, filter row) and its owners dispatch through their
       tables: queue, library, logs, download jobs, search results, search field
       (per-pane `List(..)` actions, typed-text catch-all).
-- [ ] 3b. [M] Text inputs and the remaining panes dispatch through their tables: `Prompt`,
+- [x] 3b. [M] Text inputs and the remaining panes dispatch through their tables: `Prompt`,
       `MetaForm`, the song form / tag prompt sub-layers, Settings and its edit, the
       lyrics pane.
 - [ ] 4. [S] Table consistency test (every entry has help text, no duplicate keys per
@@ -57,3 +57,7 @@ part 1).
   list action. Each owner's `on_key` = `filter_action` on the filter row, else a lookup
   in its table and a match on its action (`List(..)` forwarded). `RemoteSearch::submit`
   split out of the search field's `⏎`.
+- Task 3b: `Prompt::on_text(TextKey, key)` runs a text key; `Prompt::on_key` looks up
+  `PROMPT_KEYS`, `MetaForm` looks up `FIELD_KEYS` then `FORM_TEXT_KEYS`. New
+  `PATH_CONFIRM_KEYS` (Settings library path `[y/N]`, no help section). Settings and the
+  lyrics pane look up their existing tables. No raw `KeyCode` match is left in dispatch.

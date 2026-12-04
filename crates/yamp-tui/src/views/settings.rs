@@ -5,7 +5,7 @@
 //! selected; `Address` is read-only (D9). `Enter` on a path row edits it in place (D6);
 //! a changed `Library folder` asks `[y/N]` first (D7).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Position, Rect};
 use ratatui::style::{Color, Style, Stylize};
@@ -17,7 +17,7 @@ use super::Action;
 use super::input::{Prompt, PromptKey};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
-use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
 use crate::settings::{FPS_CHOICES, TuiSettings};
 
 /// What the daemon rows show (D4).
@@ -282,21 +282,18 @@ impl Settings {
         if self.edit.is_some() {
             return self.edit_key(key, tui, daemon);
         }
-        if key
-            .modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        {
+        let Some(k) = lookup(&[SETTINGS_KEYS], key, Phase::Bubble) else {
             return Action::Ignored;
-        }
+        };
         let item = ITEMS[self.cursor];
-        match key.code {
-            KeyCode::Up => self.move_to(-1),
-            KeyCode::Down => self.move_to(1),
-            KeyCode::Char('g') | KeyCode::Home => self.cursor = first_selectable(),
-            KeyCode::Char('G') | KeyCode::End => self.cursor = last_selectable(),
-            KeyCode::Left => return item.step(tui, daemon, &self.audio, -1, false),
-            KeyCode::Right => return item.step(tui, daemon, &self.audio, 1, false),
-            KeyCode::Enter => match (item, daemon.settings()) {
+        match k {
+            SettingsKey::Up => self.move_to(-1),
+            SettingsKey::Down => self.move_to(1),
+            SettingsKey::Top => self.cursor = first_selectable(),
+            SettingsKey::Bottom => self.cursor = last_selectable(),
+            SettingsKey::Prev => return item.step(tui, daemon, &self.audio, -1, false),
+            SettingsKey::Next => return item.step(tui, daemon, &self.audio, 1, false),
+            SettingsKey::Enter => match (item, daemon.settings()) {
                 (Item::LibraryPath | Item::DownloadsSubdir, Some(_)) => {
                     let text = item.text(tui, daemon, &self.audio);
                     self.edit = Some(Edit::Typing(Prompt::new(item.label(), text)));
@@ -306,7 +303,6 @@ impl Settings {
                 }
                 _ => return item.step(tui, daemon, &self.audio, 1, true),
             },
-            _ => return Action::Ignored,
         }
         Action::Redraw
     }
@@ -355,9 +351,9 @@ impl Settings {
                 let Some(Edit::Confirm(path)) = self.edit.take() else {
                     unreachable!("matched above");
                 };
-                match key.code {
-                    KeyCode::Char('y' | 'Y') => patch(path),
-                    _ => Action::Redraw,
+                match lookup(&[PATH_CONFIRM_KEYS], key, Phase::Bubble) {
+                    Some(ConfirmKey::Yes) => patch(path),
+                    None => Action::Redraw,
                 }
             }
             None => Action::Ignored,
@@ -590,6 +586,23 @@ pub const SETTINGS_KEYS: &[Binding<SettingsKey>] = &[
     },
 ];
 
+/// The library path confirm's key (spec 024 `SettingsEdit`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmKey {
+    Yes,
+}
+
+/// The library path confirm's table (no help section: the row says it).
+pub const PATH_CONFIRM_KEYS: &[Binding<ConfirmKey>] = &[Binding {
+    pats: &[
+        (KeyPat::any(KeyCode::Char('y')), ConfirmKey::Yes),
+        (KeyPat::any(KeyCode::Char('Y')), ConfirmKey::Yes),
+    ],
+    keys: "y",
+    help: "change the library path (any other key cancels)",
+    bar: None,
+}];
+
 /// The Settings pane (spec 024 `Pane`); while a text edit is open [`SettingsEdit`] has the
 /// keys.
 impl KeyLayer for Settings {
@@ -621,6 +634,7 @@ impl KeyLayer for SettingsEdit<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crossterm::event::KeyModifiers;
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
