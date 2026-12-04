@@ -150,6 +150,8 @@ pub enum PatCode {
     Key(KeyCode),
     /// Any `Char` (typed text; the handler reads the char from the event).
     Text,
+    /// Any key at all (a layer that closes on any key).
+    Any,
 }
 
 /// A key pattern of a binding table (K6): a code, the modifiers that must be held and
@@ -164,8 +166,6 @@ pub struct KeyPat {
 
 const CTRL_ALT: KeyModifiers = KeyModifiers::CONTROL.union(KeyModifiers::ALT);
 
-// Dispatch reads the tables from plan 024 part 2 task 2 on; until then only help does.
-#[cfg_attr(not(test), allow(dead_code))]
 impl KeyPat {
     /// `code` with any modifiers (bubble).
     pub const fn any(code: KeyCode) -> Self {
@@ -202,6 +202,16 @@ impl KeyPat {
         }
     }
 
+    /// Any key, with any modifiers.
+    pub const fn any_key() -> Self {
+        Self {
+            code: PatCode::Any,
+            need: KeyModifiers::NONE,
+            deny: KeyModifiers::NONE,
+            phase: Phase::Bubble,
+        }
+    }
+
     pub const fn need(mut self, m: KeyModifiers) -> Self {
         self.need = m;
         self
@@ -222,6 +232,7 @@ impl KeyPat {
         let code = match self.code {
             PatCode::Key(c) => c == key.code,
             PatCode::Text => matches!(key.code, KeyCode::Char(_)),
+            PatCode::Any => true,
         };
         code && phase == self.phase
             && key.modifiers.contains(self.need)
@@ -229,12 +240,13 @@ impl KeyPat {
     }
 
     /// Patterns that need a modifier win over those that don't (`A-↑` over `↑`), then
-    /// keys over typed text.
+    /// keys over typed text over any key.
     fn rank(&self) -> u8 {
         match (self.need.is_empty(), self.code) {
             (false, _) => 0,
             (true, PatCode::Key(_)) => 1,
             (true, PatCode::Text) => 2,
+            (true, PatCode::Any) => 3,
         }
     }
 }
@@ -245,7 +257,6 @@ impl KeyPat {
 /// not derived from the patterns, so ranges and groups read as before.
 #[derive(Debug)]
 pub struct Binding<A: 'static> {
-    #[cfg_attr(not(test), allow(dead_code))]
     pub pats: &'static [(KeyPat, A)],
     pub keys: &'static str,
     pub help: &'static str,
@@ -271,7 +282,6 @@ pub fn rows<A>(tables: &[&[Binding<A>]]) -> Vec<Row> {
 
 /// The action `key` stands for in `tables` during `phase`: the best-ranked matching
 /// pattern ([`KeyPat::rank`]), the first one in table order among equals.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn lookup<A: Copy>(tables: &[&[Binding<A>]], key: KeyEvent, phase: Phase) -> Option<A> {
     tables
         .iter()
@@ -455,5 +465,13 @@ mod tests {
             Some(MainKey::NavPrev)
         );
         assert_eq!(m(k('='), Phase::Bubble), Some(MainKey::VolumeUp));
+        // Any key, with any modifiers, in bubble only.
+        use crate::app::{HELP_OVERLAY_KEYS, HelpKey};
+        let h = |e, ph| lookup(&[HELP_OVERLAY_KEYS], e, ph);
+        assert_eq!(
+            h(ev(KeyCode::F(5), ctrl), Phase::Bubble),
+            Some(HelpKey::Close)
+        );
+        assert_eq!(h(k('x'), Phase::Capture), None);
     }
 }

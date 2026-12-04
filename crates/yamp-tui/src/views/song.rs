@@ -14,7 +14,7 @@ use super::meta_form::{FormKey, MetaForm};
 use super::{Action, fmt_ago, fmt_ms, now_secs};
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
-use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, SongLayer};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, SongLayer, lookup};
 
 /// Edited lyrics waiting for the plain/lrc choice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,86 +116,119 @@ impl SongView {
         None
     }
 
+    /// A key for the open sub-layer ([`Self::layer`]), else for the modal itself.
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
-        if self.confirm_reset {
-            // Only `y` resets; any other key cancels.
-            self.confirm_reset = false;
-            return match (key.code, &self.detail) {
-                (KeyCode::Char('y'), Some(d)) => Action::ResetPlays(d.song.id),
-                _ => Action::Redraw,
-            };
+        match self.layer() {
+            Some(SongLayer::ResetConfirm) => self.reset_key(key),
+            Some(SongLayer::LyricsFormat) => self.format_key(key),
+            Some(SongLayer::Form) => self.form_key(key),
+            Some(SongLayer::Prompt) => self.prompt_key(key),
+            None => self.modal_key(key),
         }
-        if let Some(p) = &self.pending {
-            let format = match key.code {
-                KeyCode::Char('p') => LyricsFormat::Plain,
-                KeyCode::Char('l') => LyricsFormat::Lrc,
-                KeyCode::Enter => p.guess,
-                KeyCode::Esc => {
-                    self.pending = None;
-                    return Action::Redraw;
-                }
-                _ => return Action::Redraw,
-            };
-            let p = self.pending.take().expect("checked above");
-            return Action::Command(Method::SetLyrics {
-                id: p.id,
-                text: p.text,
-                format,
-            });
+    }
+
+    /// "Reset play stats? [y/N]" ([`RESET_KEYS`]): only `y` resets; any other key cancels.
+    fn reset_key(&mut self, key: KeyEvent) -> Action {
+        self.confirm_reset = false;
+        match (lookup(&[RESET_KEYS], key, Phase::Bubble), &self.detail) {
+            (Some(ResetKey::Yes), Some(d)) => Action::ResetPlays(d.song.id),
+            _ => Action::Redraw,
         }
-        if let Some(form) = &mut self.form {
-            return match form.on_key(key) {
-                FormKey::Editing => Action::Redraw,
-                FormKey::Cancel => {
-                    self.form = None;
-                    Action::Redraw
+    }
+
+    /// The lyrics format choice ([`LYRICS_FORMAT_KEYS`]); other keys keep it open.
+    fn format_key(&mut self, key: KeyEvent) -> Action {
+        let Some(p) = &self.pending else {
+            return Action::Ignored;
+        };
+        let format = match lookup(&[LYRICS_FORMAT_KEYS], key, Phase::Bubble) {
+            Some(FormatKey::Plain) => LyricsFormat::Plain,
+            Some(FormatKey::Lrc) => LyricsFormat::Lrc,
+            Some(FormatKey::Guess) => p.guess,
+            Some(FormatKey::Discard) => {
+                self.pending = None;
+                return Action::Redraw;
+            }
+            None => return Action::Redraw,
+        };
+        let p = self.pending.take().expect("checked above");
+        Action::Command(Method::SetLyrics {
+            id: p.id,
+            text: p.text,
+            format,
+        })
+    }
+
+    fn form_key(&mut self, key: KeyEvent) -> Action {
+        let Some(form) = &mut self.form else {
+            return Action::Ignored;
+        };
+        match form.on_key(key) {
+            FormKey::Editing => Action::Redraw,
+            FormKey::Cancel => {
+                self.form = None;
+                Action::Redraw
+            }
+            // Stay in the form so the user can fix it.
+            FormKey::Submit(Err(e)) => Action::Notice(Level::Error, e),
+            FormKey::Submit(Ok(method)) => {
+                self.form = None;
+                match method {
+                    Some(m) => Action::EditSong(m),
+                    None => Action::Notice(Level::Info, "no changes".into()),
                 }
-                // Stay in the form so the user can fix it.
-                FormKey::Submit(Err(e)) => Action::Notice(Level::Error, e),
-                FormKey::Submit(Ok(method)) => {
-                    self.form = None;
-                    match method {
-                        Some(m) => Action::EditSong(m),
-                        None => Action::Notice(Level::Info, "no changes".into()),
-                    }
-                }
-            };
+            }
         }
-        if let Some(prompt) = &mut self.prompt {
-            return match prompt.on_key(key) {
-                PromptKey::Editing => Action::Redraw,
-                PromptKey::Cancel => {
-                    self.prompt = None;
-                    Action::Redraw
+    }
+
+    fn prompt_key(&mut self, key: KeyEvent) -> Action {
+        let Some(prompt) = &mut self.prompt else {
+            return Action::Ignored;
+        };
+        match prompt.on_key(key) {
+            PromptKey::Editing => Action::Redraw,
+            PromptKey::Cancel => {
+                self.prompt = None;
+                Action::Redraw
+            }
+            PromptKey::Submit => {
+                let text = self.prompt.take().expect("checked above").text;
+                match (self.id, text.trim()) {
+                    (Some(id), tag) if !tag.is_empty() => Action::Command(Method::AddTag {
+                        id,
+                        tag: tag.to_string(),
+                    }),
+                    _ => Action::Redraw,
                 }
-                PromptKey::Submit => {
-                    let text = self.prompt.take().expect("checked above").text;
-                    match (self.id, text.trim()) {
-                        (Some(id), tag) if !tag.is_empty() => Action::Command(Method::AddTag {
-                            id,
-                            tag: tag.to_string(),
-                        }),
-                        _ => Action::Redraw,
-                    }
-                }
-            };
+            }
+        }
+    }
+
+    /// The modal's own keys ([`SONG_KEYS`]); `Esc` closes it, the rest need the details.
+    fn modal_key(&mut self, key: KeyEvent) -> Action {
+        let Some(k) = lookup(&[SONG_KEYS], key, Phase::Bubble) else {
+            return Action::Ignored;
+        };
+        if k == SongKey::Close {
+            return Action::CloseModal;
         }
         let Some(detail) = &self.detail else {
             return Action::Ignored;
         };
         let id = detail.song.id;
         let tags = &detail.song.tags;
-        match key.code {
-            KeyCode::Down if self.selected_tag + 1 < tags.len() => {
+        match k {
+            SongKey::TagDown if self.selected_tag + 1 < tags.len() => {
                 self.selected_tag += 1;
             }
-            KeyCode::Up => {
+            SongKey::TagDown => return Action::Ignored,
+            SongKey::TagUp => {
                 self.selected_tag = self.selected_tag.saturating_sub(1);
             }
-            KeyCode::PageDown | KeyCode::Char('J') => self.scroll = self.scroll.saturating_add(5),
-            KeyCode::PageUp | KeyCode::Char('K') => self.scroll = self.scroll.saturating_sub(5),
-            KeyCode::Char('t') => self.prompt = Some(Prompt::new("add tag", "")),
-            KeyCode::Char('d') | KeyCode::Delete => {
+            SongKey::ScrollDown => self.scroll = self.scroll.saturating_add(5),
+            SongKey::ScrollUp => self.scroll = self.scroll.saturating_sub(5),
+            SongKey::AddTag => self.prompt = Some(Prompt::new("add tag", "")),
+            SongKey::RemoveTag => {
                 return tags.get(self.selected_tag).map_or(Action::Ignored, |tag| {
                     Action::Command(Method::RemoveTag {
                         id,
@@ -203,26 +236,26 @@ impl SongView {
                     })
                 });
             }
-            KeyCode::Char('e') => return Action::EditLyrics,
-            KeyCode::Char('F') => return Action::FetchLyrics(id),
-            KeyCode::Char('S') => {
+            SongKey::EditLyrics => return Action::EditLyrics,
+            SongKey::FetchLyrics => return Action::FetchLyrics(id),
+            SongKey::MarkSynced => {
                 return match &detail.lyrics {
                     Some(l) if l.needs_sync => Action::MarkLyricsSynced(id),
                     Some(_) => Action::Notice(Level::Info, "lyrics are already synced".into()),
                     None => Action::Notice(Level::Info, "no lyrics".into()),
                 };
             }
-            KeyCode::Char('E') => self.form = Some(MetaForm::new(&detail.song)),
-            KeyCode::Char('X') => self.confirm_reset = true,
-            KeyCode::Char('D') => return Action::Delete(vec![id]),
-            KeyCode::Enter => {
+            SongKey::Edit => self.form = Some(MetaForm::new(&detail.song)),
+            SongKey::ResetPlays => self.confirm_reset = true,
+            SongKey::Delete => return Action::Delete(vec![id]),
+            SongKey::Play => {
                 return Action::Command(Method::QueueAdd {
                     songs: Some(vec![id]),
                     tags: None,
                     position: EnqueuePosition::Now,
                 });
             }
-            _ => return Action::Ignored,
+            SongKey::Close => unreachable!("handled above"),
         }
         Action::Redraw
     }
@@ -430,6 +463,58 @@ pub enum SongKey {
     Close,
 }
 
+/// The reset confirm's key (spec 024 `Song(ResetConfirm)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResetKey {
+    Yes,
+}
+
+/// The reset confirm's table (no help section: the footer says it).
+pub const RESET_KEYS: &[Binding<ResetKey>] = &[Binding {
+    pats: &[(KeyPat::any(KeyCode::Char('y')), ResetKey::Yes)],
+    keys: "y",
+    help: "reset play stats (any other key cancels)",
+    bar: None,
+}];
+
+/// The lyrics format choice's keys (spec 024 `Song(LyricsFormat)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormatKey {
+    Plain,
+    Lrc,
+    /// Enter: the guessed format.
+    Guess,
+    Discard,
+}
+
+/// The lyrics format choice's table (no help section: the footer says it).
+pub const LYRICS_FORMAT_KEYS: &[Binding<FormatKey>] = &[
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('p')), FormatKey::Plain)],
+        keys: "p",
+        help: "save as plain lyrics",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('l')), FormatKey::Lrc)],
+        keys: "l",
+        help: "save as timed (lrc) lyrics",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Enter), FormatKey::Guess)],
+        keys: "⏎",
+        help: "save in the guessed format",
+        bar: None,
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Esc), FormatKey::Discard)],
+        keys: "Esc",
+        help: "discard the edit",
+        bar: None,
+    },
+];
+
 /// The song modal's table (help section `Song`).
 pub const SONG_KEYS: &[Binding<SongKey>] = &[
     Binding {
@@ -512,17 +597,14 @@ pub const SONG_KEYS: &[Binding<SongKey>] = &[
     },
 ];
 
-/// The song modal (spec 024 `Modal(Song)`): `Esc` it doesn't use closes it. While a
-/// sub-layer is open [`SongSub`] has the keys.
+/// The song modal (spec 024 `Modal(Song)`): `Esc` closes it. While a sub-layer is open
+/// [`SongSub`] has the keys.
 impl KeyLayer for SongView {
     fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
         if phase == Phase::Capture || self.layer().is_some() {
             return Flow::Pass;
         }
-        match SongView::on_key(self, key) {
-            Action::Ignored if key.code == KeyCode::Esc => Flow::Handled(Action::CloseModal),
-            a => a.or_pass(),
-        }
+        self.modal_key(key).or_pass()
     }
 
     fn child(&self) -> Option<LayerId> {

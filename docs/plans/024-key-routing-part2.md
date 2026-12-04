@@ -22,7 +22,7 @@ part 1).
 - [x] 1. [M] `Binding`/`KeyPat` types and lookup; a `bindings()` per layer with tables
       that mirror `KEYMAP`; help and key bar render from them; `KEYMAP` removed. Goldens
       unchanged.
-- [ ] 2. [L] Root, Main, overlays and modals dispatch through their tables.
+- [x] 2. [L] Root, Main, overlays and modals dispatch through their tables.
 - [ ] 3. [L] Panes, filter rows, text inputs and `ListPane` dispatch through their tables
       (per-pane `List(..)` actions, typed-text catch-all).
 - [ ] 4. [S] Table consistency test (every entry has help text, no duplicate keys per
@@ -40,3 +40,11 @@ part 1).
   patterns: those keys go on to the globals (seek), as today.
 - Task 1: overlays and the song lyrics-format / reset-confirm sub-layers have no help
   rows today; task 2 decides their tables without changing the help output.
+- Task 2: Root's `q` now runs in Root bubble (Main no longer has it); Main's `o` passes
+  outside Now playing, `Tab`/`S-Tab` pass while a modal is open, `A-6…9` pass (no such
+  section). New `KeyPat::any_key()` (`PatCode::Any`, ranked last) for the help overlay.
+  Overlay tables: `QUIT_KEYS` (`⏎` = the default answer), `HELP_OVERLAY_KEYS`,
+  `DELETE_KEYS`; song sub-layers `RESET_KEYS` (other keys cancel) and
+  `LYRICS_FORMAT_KEYS` (other keys keep it open). None has a help section, so help is
+  unchanged. The song form and tag prompt sub-layers stay on their `KeyCode` handlers
+  until task 3 (text inputs).

@@ -30,7 +30,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   first, last = target), `Phase`, `Flow` (`Pass`/`Handled`/`Block`), `Ctx`, `KeyLayer` (`on_key`,
   `child` = open sub-layer), `blocks(id)` (blocking layers), `Layers` (resolves an id to
   its handler) and `dispatch` (capture root → parent of the target, then bubble target →
-  root; first non-`Pass` ends it).
+  root; first non-`Pass` ends it); `Binding`/`KeyPat` (key, typed text or any key)
+  and `lookup` (best-ranked match: needs-a-modifier > key > text > any key).
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror, including audio devices and
   active output) and `Conn`.
@@ -445,8 +446,12 @@ and the quit dialog. Connect (T2): the first connect gives no toast when `owned_
 ## Invariants / gotchas
 - Each layer's const binding table (`route::Binding`: key patterns → layer action, help
   keys text, help text, bar label) feeds `help::sections()`, so the `?` help and the key
-  bar. The handlers still match on `KeyCode` until plan 024 part 2 tasks 2–3: change a
-  key in both, and in this doc. Help keys text is written out (not derived), and keys
+  bar. Root, Main, the overlays (`QUIT_KEYS`, `HELP_OVERLAY_KEYS` = any key,
+  `DELETE_KEYS`), the Output popup and the song modal (with its `RESET_KEYS` and
+  `LYRICS_FORMAT_KEYS` sub-layers) dispatch through `route::lookup` on their tables and
+  match on the action; overlay and sub-layer tables have no help section. Panes, filter
+  rows and text inputs still match on `KeyCode` until plan 024 part 2 task 3: change a
+  key there in both, and in this doc. Help keys text is written out (not derived), and keys
   without their own help row are grouped under a related row (e.g. `Backspace` under
   `C-u  C-w`). Every `Pane::section()` (and `Song`, `Song form`, `Search field`,
   `Prompts`, `Filter`) must name a help section (tested).

@@ -14,7 +14,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::{Action, anim, fmt_ms};
 use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
-use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, Phase};
+use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, Phase, lookup};
 use crate::state::{CurrentLyrics, LyricsBody};
 
 /// The output-device popup (`o`, spec 024 `Modal(Output)`). It takes every key.
@@ -70,21 +70,23 @@ impl KeyLayer for OutputPicker {
             return Flow::Pass;
         }
         let choices = output_choices(&ctx.store.audio);
-        Flow::Handled(match key.code {
-            KeyCode::Esc => Action::CloseModal,
-            KeyCode::Up => {
+        let Some(k) = lookup(&[OUTPUT_KEYS], key, phase) else {
+            return Flow::Block;
+        };
+        Flow::Handled(match k {
+            OutputKey::Cancel => Action::CloseModal,
+            OutputKey::Up => {
                 self.cursor = self.cursor.saturating_sub(1);
                 Action::Redraw
             }
-            KeyCode::Down => {
+            OutputKey::Down => {
                 self.cursor = (self.cursor + 1).min(choices.len() - 1);
                 Action::Redraw
             }
-            KeyCode::Enter => match choices.get(self.cursor) {
+            OutputKey::Apply => match choices.get(self.cursor) {
                 Some(name) => Action::SetOutput(name.clone()),
                 None => return Flow::Block,
             },
-            _ => return Flow::Block,
         })
     }
 }

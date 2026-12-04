@@ -262,6 +262,49 @@ pub const NOW_PLAYING_KEYS: &[Binding<MainKey>] = &[Binding {
     bar: None,
 }];
 
+/// The help overlay's key: any key closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelpKey {
+    Close,
+}
+
+/// The help overlay's table (no help section).
+pub const HELP_OVERLAY_KEYS: &[Binding<HelpKey>] = &[Binding {
+    pats: &[(KeyPat::any_key(), HelpKey::Close)],
+    keys: "any key",
+    help: "close the help",
+    bar: None,
+}];
+
+/// The delete prompt's keys (spec 024 `Overlay(Delete)`); any other key keeps it open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteKey {
+    Yes,
+    No,
+}
+
+/// The delete prompt's table (no help section: the dialog says it).
+pub const DELETE_KEYS: &[Binding<DeleteKey>] = &[
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Char('y')), DeleteKey::Yes),
+            (KeyPat::any(KeyCode::Enter), DeleteKey::Yes),
+        ],
+        keys: "y  ⏎",
+        help: "delete",
+        bar: None,
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Char('n')), DeleteKey::No),
+            (KeyPat::any(KeyCode::Esc), DeleteKey::No),
+        ],
+        keys: "n  Esc",
+        help: "keep",
+        bar: None,
+    },
+];
+
 /// The top-level views, in `Tab` order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -762,20 +805,19 @@ impl App {
         }
     }
 
-    /// Root, capture: Ctrl-C asks to quit, or quits at once while the prompt is shown.
-    fn root_capture(&self, key: KeyEvent) -> Flow<Action> {
-        if !(key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')) {
-            return Flow::Pass;
+    /// Root ([`ROOT_KEYS`]): `C-c` (capture) asks to quit, or quits at once while the
+    /// prompt is shown; `q` (bubble) asks.
+    fn root_key(&self, key: KeyEvent, phase: Phase) -> Flow<Action> {
+        match route::lookup(&[ROOT_KEYS], key, phase) {
+            Some(RootKey::Quit) if self.quit_prompt.shown() => Flow::Handled(Action::QuitNow),
+            Some(RootKey::Quit) => Flow::Handled(Action::RequestQuit),
+            None => Flow::Pass,
         }
-        Flow::Handled(if self.quit_prompt.shown() {
-            Action::QuitNow
-        } else {
-            Action::RequestQuit
-        })
     }
 
     /// An overlay (the target): it takes every key.
     fn overlay_key(&self, overlay: Overlay, key: KeyEvent) -> Flow<Action> {
+        let phase = Phase::Bubble;
         match overlay {
             Overlay::Quit => match self.quit_prompt {
                 QuitPrompt::Asking { owned } => {
@@ -784,13 +826,15 @@ impl App {
                 // Under `Stopping` every other key is dropped.
                 QuitPrompt::Stopping | QuitPrompt::Hidden => Flow::Block,
             },
-            // Any key only closes the help.
-            Overlay::Help => Flow::Handled(Action::CloseHelp),
-            Overlay::Delete => Flow::Handled(match key.code {
-                KeyCode::Char('y') | KeyCode::Enter => Action::ConfirmDelete(true),
-                KeyCode::Char('n') | KeyCode::Esc => Action::ConfirmDelete(false),
+            Overlay::Help => match route::lookup(&[HELP_OVERLAY_KEYS], key, phase) {
+                Some(HelpKey::Close) => Flow::Handled(Action::CloseHelp),
+                None => Flow::Block,
+            },
+            Overlay::Delete => Flow::Handled(match route::lookup(&[DELETE_KEYS], key, phase) {
+                Some(DeleteKey::Yes) => Action::ConfirmDelete(true),
+                Some(DeleteKey::No) => Action::ConfirmDelete(false),
                 // Kept open.
-                _ => Action::Redraw,
+                None => Action::Redraw,
             }),
         }
     }
@@ -930,19 +974,6 @@ impl App {
                 self.cycle_focus(step);
                 true
             }
-        }
-    }
-
-    /// The section `Alt+1…` / `Alt+←/→` asks for (N1), if `key` is one of those.
-    fn nav_key(&self, key: KeyEvent) -> Option<View> {
-        if !key.modifiers.contains(KeyModifiers::ALT) {
-            return None;
-        }
-        match key.code {
-            KeyCode::Char(c @ '1'..='9') => View::ALL.get(c as usize - '1' as usize).copied(),
-            KeyCode::Left => Some(self.view.prev()),
-            KeyCode::Right => Some(self.view.next()),
-            _ => None,
         }
     }
 
@@ -1208,15 +1239,17 @@ impl App {
             .request(self.library.page_method(0), Tag::LibraryPage(generation, 0));
     }
 
-    /// Main, bubble: the player and global keys, for keys nothing below handled.
-    fn global_key(&self, key: KeyEvent) -> Flow<Action> {
-        if self.view == View::NowPlaying && key.code == KeyCode::Char('o') {
-            return Flow::Handled(Action::OpenOutput);
-        }
-        let action = match key.code {
-            KeyCode::Char('q') => Action::RequestQuit,
-            KeyCode::Char('?') => Action::OpenHelp,
-            KeyCode::Char(' ') => {
+    /// Main ([`MAIN_KEYS`], [`NOW_PLAYING_KEYS`]): section navigation (capture), the
+    /// player and global keys (bubble, for keys nothing below handled).
+    fn main_key(&self, key: KeyEvent, phase: Phase) -> Flow<Action> {
+        let Some(k) = route::lookup(&[MAIN_KEYS, NOW_PLAYING_KEYS], key, phase) else {
+            return Flow::Pass;
+        };
+        let press = |b, m| Flow::Handled(Action::Press(b, m));
+        let step = VOLUME_STEP as i16;
+        let seek = SEEK_STEP_MS as i64;
+        match k {
+            MainKey::Toggle => {
                 // Flash the key space switches to.
                 let playing = self
                     .store
@@ -1224,23 +1257,31 @@ impl App {
                     .as_ref()
                     .is_some_and(|s| s.state == yamp_proto::PlaybackState::Playing);
                 let b = if playing { Button::Pause } else { Button::Play };
-                Action::Press(b, Method::Toggle {})
+                press(b, Method::Toggle {})
             }
-            KeyCode::Char('n') => Action::Press(Button::Next, Method::Next {}),
-            KeyCode::Char('p') => Action::Press(Button::Prev, Method::Prev {}),
-            KeyCode::Char('s') => Action::Press(Button::Stop, Method::Stop {}),
-            KeyCode::Char('L') => Action::Press(Button::Loop, Method::Loop { enabled: None }),
-            KeyCode::Char('+' | '=') => Action::Volume(VOLUME_STEP as i16),
-            KeyCode::Char('-') => Action::Volume(-(VOLUME_STEP as i16)),
-            KeyCode::Right => Action::Seek(SEEK_STEP_MS as i64),
-            KeyCode::Left => Action::Seek(-(SEEK_STEP_MS as i64)),
+            MainKey::Next => press(Button::Next, Method::Next {}),
+            MainKey::Prev => press(Button::Prev, Method::Prev {}),
+            MainKey::Stop => press(Button::Stop, Method::Stop {}),
+            MainKey::Loop => press(Button::Loop, Method::Loop { enabled: None }),
+            MainKey::VolumeUp => Flow::Handled(Action::Volume(step)),
+            MainKey::VolumeDown => Flow::Handled(Action::Volume(-step)),
+            MainKey::SeekForward => Flow::Handled(Action::Seek(seek)),
+            MainKey::SeekBack => Flow::Handled(Action::Seek(-seek)),
             // Popups hold the focus while open (F1).
-            KeyCode::Tab | KeyCode::BackTab if !self.modals.is_empty() => return Flow::Pass,
-            KeyCode::Tab => Action::CycleFocus(1),
-            KeyCode::BackTab => Action::CycleFocus(-1),
-            _ => return Flow::Pass,
-        };
-        Flow::Handled(action)
+            MainKey::FocusNext | MainKey::FocusPrev if !self.modals.is_empty() => Flow::Pass,
+            MainKey::FocusNext => Flow::Handled(Action::CycleFocus(1)),
+            MainKey::FocusPrev => Flow::Handled(Action::CycleFocus(-1)),
+            // `Alt+N` / `Alt+←/→` (capture) switch sections from anywhere, even over a
+            // prompt (N1).
+            MainKey::Nav(i) => View::ALL
+                .get(i)
+                .map_or(Flow::Pass, |v| Flow::Handled(Action::SwitchView(*v))),
+            MainKey::NavPrev => Flow::Handled(Action::SwitchView(self.view.prev())),
+            MainKey::NavNext => Flow::Handled(Action::SwitchView(self.view.next())),
+            MainKey::Help => Flow::Handled(Action::OpenHelp),
+            MainKey::Output if self.view == View::NowPlaying => Flow::Handled(Action::OpenOutput),
+            MainKey::Output => Flow::Pass,
+        }
     }
 
     fn open_output(&mut self) {
@@ -1773,14 +1814,10 @@ impl App {
 impl Layers<Action> for App {
     fn handle(&mut self, id: LayerId, key: KeyEvent, phase: Phase) -> Flow<Action> {
         match (id, phase) {
-            (LayerId::Root, Phase::Capture) => self.root_capture(key),
+            (LayerId::Root, _) => self.root_key(key, phase),
+            (LayerId::Main, _) => self.main_key(key, phase),
             (LayerId::Overlay(o), Phase::Bubble) => self.overlay_key(o, key),
-            // `Alt+N` / `Alt+←/→` switch sections from anywhere, even over a prompt (N1).
-            (LayerId::Main, Phase::Capture) => self
-                .nav_key(key)
-                .map_or(Flow::Pass, |v| Flow::Handled(Action::SwitchView(v))),
-            (LayerId::Main, Phase::Bubble) => self.global_key(key),
-            (LayerId::Root | LayerId::Overlay(_), _) => Flow::Pass,
+            (LayerId::Overlay(_), Phase::Capture) => Flow::Pass,
             _ => self.view_layer(id, key, phase),
         }
     }
