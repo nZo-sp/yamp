@@ -134,9 +134,10 @@ All yt-dlp calls pass `--ignore-config` so a user config can't change formats or
   or dots, and reserved Windows device names prefixed with `_`; `Artist - Title` is capped
   at 180 bytes on a char boundary. A missing/unparsable meta line → `meta: None`, no rename
   (warning). An existing target or a failed rename keeps yt-dlp's name (warning).
-- Cancellation: yt-dlp runs in its own process group. Dropping the future before it exits
-  runs `kill -s KILL -- -<pgid>` (ffmpeg included); on drop or failure, this id's
-  `*.part`, `*.part-Frag*` and `*.ytdl` files (names containing `[<id>]`) are removed.
+- Cancellation: yt-dlp runs in its own process group on Unix; Windows uses `taskkill /T`
+  for the process tree. Dropping the future before it exits kills yt-dlp and ffmpeg; on
+  drop or failure, this id's `*.part`, `*.part-Frag*` and `*.ytdl` files (names containing
+  `[<id>]`) are removed.
 - `ytdlp/meta.rs` (M1, M2): `RawMeta::from_json` (yt-dlp info fields; `artists` list
   joined when `artist` is missing) and `resolve_meta(raw, fallback_title) -> TrackMeta`.
   `track` present → title = track, artist = `artist` or the uploader. Else the video
