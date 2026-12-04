@@ -39,8 +39,8 @@ on Unix and Windows.
   real `yamp` in a pty killed with SIGHUP and SIGKILL → daemon logged `parent process
   gone` and exited in ~200 ms.
 - Not verified: Windows (no MSVC toolchain here for the C deps). The Windows change is only
-  the dropped `DETACHED_PROCESS` flag; the pipe mechanism is std. The CI Windows job runs
-  `child_daemon.rs`; the console-close case needs a manual check on Windows.
+  the dropped `DETACHED_PROCESS` flag; the pipe mechanism is std. CI only builds (no tests);
+  on Windows, run `cargo test -p yamp --test child_daemon` and check console close by hand.
 - The normal-quit path (`release` after the TUI returns) was not driven end to end; it
   reuses the same pipe close and a bounded `try_wait`.
 - Also fixed: the README still described the pre-spec-021 owned quit prompt.
