@@ -116,6 +116,7 @@ doc is deleted.
 | `docs/specs/012-ytmusic-cookies.md` | `ytmusic` provider (InnerTube search, music.youtube.com downloads), browser cookies for yt-dlp (auto-detect, setting, TUI row) |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
 | `docs/plans/028-media-keys-and-session.md` | Active: tasks for spec 028 |
+| `docs/reference.md` | Human-facing daemon, TUI, HTTP API, lyrics, and download reference |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
 | `docs/intent/delete-song.md` | Parked: delete a song from library + disk (API, queue, TUI confirm); proposed approach, open questions |
 | `docs/intent/windows-auto-update.md` | Parked: startup GitHub release checks and confirmed Windows updates |
