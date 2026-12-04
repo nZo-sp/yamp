@@ -127,6 +127,7 @@ doc is deleted.
 | `docs/plans/archive/023-managed-ytdlp.md` | Done: tasks for spec 023 |
 | `docs/plans/archive/021-bugs.md` | Done: TUI editor and quit-flow bug fixes |
 | `docs/intent/loudness.md` | Parked: EBU R128 loudness normalization; agreed points and open questions |
+| `docs/intent/openapi-agent-discovery.md` | Parked: link generated OpenAPI clients to `/llms.txt` agent instructions |
 | `docs/intent/managed-ytdlp.md` | Specced: auto-download + self-update yt-dlp; see spec 023 and plan 023 |
 | `docs/intent/key-routing.md` | Specced: layered TUI key routing; see spec 024 and plans 024 part 1/2 |
 | `docs/intent/daemon.md` | Specced: daemon stops with the terminal that auto-started it; see spec 025 |
