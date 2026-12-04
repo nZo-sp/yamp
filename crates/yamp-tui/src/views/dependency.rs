@@ -5,7 +5,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Color, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Wrap};
 use yamp_proto::ProviderInfo;
@@ -126,20 +126,23 @@ impl DependencyModal {
         let name = component_name(&self.component);
         let question = format!("{name} is not installed. Download a managed copy?");
         let (status, hint) = match self.stage(p) {
-            Stage::Asking => (Line::raw(""), "Enter: download · Esc: cancel".to_string()),
+            Stage::Asking => (
+                Line::raw(""),
+                super::hints(&[("⏎", "download"), ("Esc", "cancel")]),
+            ),
             Stage::Running(progress) => (
                 Line::styled(
                     super::download::install_progress(&self.component, progress),
                     Style::new().fg(Color::Cyan),
                 ),
-                "Esc: cancel the download".into(),
+                super::hints(&[("Esc", "cancel the download")]),
             ),
             Stage::Failed(e) => (
                 Line::styled(
                     format!("install failed: {e}"),
                     Style::new().fg(Color::Red).bold(),
                 ),
-                "Enter: retry · Esc: cancel".into(),
+                super::hints(&[("⏎", "retry"), ("Esc", "cancel")]),
             ),
         };
         let width = 60.min(area.width);
@@ -154,7 +157,7 @@ impl DependencyModal {
             Line::styled(question, Style::new().fg(Color::Yellow).bold()).centered(),
             status.centered(),
             Line::raw(""),
-            Line::raw(hint).dim().centered(),
+            hint.centered(),
         ];
         f.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), inner);
     }

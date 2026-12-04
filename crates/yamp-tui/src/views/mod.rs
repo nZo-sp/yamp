@@ -157,6 +157,15 @@ pub fn draw(f: &mut Frame, app: &App) {
         }
     }
     draw_key_bar(f, bar, app);
+    // A popup owns the keys: its own hints say them, so the global bar steps back.
+    let popup_open = !app.modals.is_empty()
+        || app.help
+        || app.quit_prompt != QuitPrompt::Hidden
+        || app.delete_prompt.is_some()
+        || app.dependency.is_some();
+    if popup_open {
+        backdrop(f.buffer_mut(), bar);
+    }
     if app.help {
         help::draw(f, main);
     }
@@ -201,6 +210,20 @@ pub fn pane_block<'a>(title: impl Into<Line<'a>>, focused: bool) -> Block<'a> {
     } else {
         b.border_style(Style::new().dim())
     }
+}
+
+/// A popup's key hints: each entry's keys black on cyan (like the key bar), then its
+/// label in plain text, entries two cells apart. Bright, so they stand out from the
+/// dimmed key bar while a popup is open.
+pub fn hints(entries: &[(&str, &str)]) -> Line<'static> {
+    let key_style = Style::new().fg(Color::Black).bg(Color::Cyan).bold();
+    let mut spans = Vec::new();
+    for (i, (keys, label)) in entries.iter().enumerate() {
+        spans.push(Span::raw(if i == 0 { " " } else { "  " }));
+        spans.push(Span::styled(keys.to_string(), key_style));
+        spans.push(Span::raw(format!(" {label}")));
+    }
+    Line::from(spans)
 }
 
 /// Clears a box over `area` (2-cell margin left/right, 1 top/bottom), draws it as a
@@ -360,11 +383,17 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 fn draw_quit(f: &mut Frame, area: Rect, prompt: QuitPrompt) {
     let (question, hint) = match prompt {
         QuitPrompt::Hidden => return,
-        QuitPrompt::Asking { owned: true } => ("Stop the daemon too? [Y/n]", "Esc: don't quit"),
-        QuitPrompt::Asking { owned: false } => ("Stop the daemon too? [y/N]", "Esc: don't quit"),
-        QuitPrompt::Stopping => ("stopping the daemon…", ""),
+        QuitPrompt::Asking { owned: true } => (
+            "Stop the daemon too? [Y/n]",
+            hints(&[("y", "stop"), ("n", "keep"), ("Esc", "don't quit")]),
+        ),
+        QuitPrompt::Asking { owned: false } => (
+            "Stop the daemon too? [y/N]",
+            hints(&[("y", "stop"), ("n", "keep"), ("Esc", "don't quit")]),
+        ),
+        QuitPrompt::Stopping => ("stopping the daemon…", Line::raw("")),
     };
-    let width = (Span::raw(question).width() as u16 + 6).min(area.width);
+    let width = (Span::raw(question).width().max(hint.width()) as u16 + 6).min(area.width);
     let [r] = Layout::horizontal([Constraint::Length(width)])
         .flex(ratatui::layout::Flex::Center)
         .areas(area);
@@ -374,7 +403,7 @@ fn draw_quit(f: &mut Frame, area: Rect, prompt: QuitPrompt) {
     let inner = floating(f, area, r, " Quit ");
     let text = vec![
         Line::styled(question, Style::new().fg(Color::Yellow).bold()).centered(),
-        Line::raw(hint).dim().centered(),
+        hint.centered(),
     ];
     f.render_widget(Paragraph::new(text), inner);
 }
@@ -384,7 +413,8 @@ fn draw_delete(f: &mut Frame, area: Rect, ids: Option<&[SongId]>) {
         return;
     };
     let question = format!("Delete {} song(s) and file(s)? [y/N]", ids.len());
-    let width = (Span::raw(&question).width() as u16 + 6).min(area.width);
+    let hint = hints(&[("⏎/y", "delete"), ("Esc/n", "cancel")]);
+    let width = (Span::raw(&question).width().max(hint.width()) as u16 + 6).min(area.width);
     let [r] = Layout::horizontal([Constraint::Length(width)])
         .flex(ratatui::layout::Flex::Center)
         .areas(area);
@@ -394,9 +424,7 @@ fn draw_delete(f: &mut Frame, area: Rect, ids: Option<&[SongId]>) {
     let inner = floating(f, area, r, " Delete ");
     let text = vec![
         Line::styled(question, Style::new().fg(Color::Yellow).bold()).centered(),
-        Line::raw("Enter/y: delete · Esc/n: cancel")
-            .dim()
-            .centered(),
+        hint.centered(),
     ];
     f.render_widget(Paragraph::new(text), inner);
 }

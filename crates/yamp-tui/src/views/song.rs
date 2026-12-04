@@ -320,7 +320,11 @@ impl SongView {
         if let Some(form) = &self.form {
             form.draw(f, body);
             f.render_widget(
-                Line::from(" Tab ↑↓ field · ⏎ save · esc cancel · empty clears").dim(),
+                super::hints(&[("Tab ↑↓", "field"), ("⏎", "save"), ("Esc", "cancel")])
+                    .spans
+                    .into_iter()
+                    .chain([Span::raw("  empty clears").dim()])
+                    .collect::<Line>(),
                 footer,
             );
             return;
@@ -382,36 +386,46 @@ impl SongView {
         );
 
         if self.confirm_reset {
-            f.render_widget(Line::from(" Reset play stats? [y/N]").bold(), footer);
+            let mut line = Line::from(" Reset play stats?  ").bold();
+            line.extend(super::hints(&[("y", "reset"), ("n/Esc", "keep")]).spans);
+            f.render_widget(line, footer);
         } else if let Some(p) = &self.pending {
             let guess = match p.guess {
                 LyricsFormat::Plain => "plain",
                 LyricsFormat::Lrc => "lrc",
             };
-            f.render_widget(
-                Line::from(format!(
-                    " save lyrics as: p plain · l lrc · enter {guess} · esc discard"
-                ))
-                .bold(),
-                footer,
+            let mut line = Line::from(" Save lyrics as: ").bold();
+            line.extend(
+                super::hints(&[
+                    ("p", "plain"),
+                    ("l", "lrc"),
+                    ("⏎", guess),
+                    ("Esc", "discard"),
+                ])
+                .spans,
             );
+            f.render_widget(line, footer);
         } else if let Some(p) = &self.prompt {
             p.draw(f, footer);
         } else {
-            let sync = if d.lyrics.as_ref().is_some_and(|l| l.needs_sync) {
-                "S mark synced · "
-            } else {
-                ""
-            };
-            f.render_widget(
-                Line::from(format!(
-                    " ⏎ play now · t add tag · d remove tag · ↑↓ select tag · \
-                     e edit lyrics · F fetch lyrics · {sync}E edit metadata · X reset plays · \
-                     J/K scroll lyrics · esc close",
-                ))
-                .dim(),
-                footer,
-            );
+            let mut entries = vec![
+                ("⏎", "play now"),
+                ("t", "add tag"),
+                ("d", "remove tag"),
+                ("↑↓", "select tag"),
+                ("e", "edit lyrics"),
+                ("F", "fetch lyrics"),
+            ];
+            if d.lyrics.as_ref().is_some_and(|l| l.needs_sync) {
+                entries.push(("S", "mark synced"));
+            }
+            entries.extend([
+                ("E", "edit metadata"),
+                ("X", "reset plays"),
+                ("J/K", "scroll lyrics"),
+                ("Esc", "close"),
+            ]);
+            f.render_widget(super::hints(&entries), footer);
         }
     }
 }

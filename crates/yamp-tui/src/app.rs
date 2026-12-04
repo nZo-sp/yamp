@@ -2100,7 +2100,7 @@ mod tests {
         let r = rows(&render(&app, 60, 20));
         let (y, line) = row_with(&r, "Stop the daemon too? [y/N]").unwrap();
         assert!(r[y - 1].contains(" Quit "), "{}", r[y - 1]);
-        assert!(r[y + 1].contains("Esc: don't quit"));
+        assert!(r[y + 1].contains("Esc don't quit"), "{}", r[y + 1]);
         assert!((8..=11).contains(&y), "centred: {y}");
         let x = col(line, "Stop");
         assert!((15..=20).contains(&x), "centred: {x}");

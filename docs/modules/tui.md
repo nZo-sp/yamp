@@ -308,8 +308,10 @@ modal shows the new values once the `song_updated` event triggers a refetch.
 `App.modals` is a stack (topmost last) of `Modal`s drawn over the view (`views::popup`:
 a bordered box with a 2/1-cell margin, drawn by `floating`). Every floating box (popups,
 help, quit dialog) first dims the screen above the key bar (`backdrop`, P1: fixed grey
-fg/bg, so stacked popups look the same); the key bar and the toast are drawn after it and
-stay bright. The only modal is `Song` (state in `App.song`). `i` on a queue entry,
+fg/bg, so stacked popups look the same); the toast is drawn after it and stays bright.
+While any popup is open (modal, help, quit, delete, dependency) the key bar is dimmed with
+the same backdrop: the popup's own hints (`views::hints(&[(keys, label)])`, keys black on
+cyan bold like the key bar) say which keys apply. The only modal is `Song` (state in `App.song`). `i` on a queue entry,
 library row, finished download or `✓` search hit opens it (`Action::Open`,
 `App::open_song`). Keys go to the top modal instead of the view; an `Esc` the modal
 ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav click)
@@ -464,7 +466,7 @@ entries as `help::fit` lets in. Key tokens are black on cyan, labels plain. Ever
 `space`, one printable char, `C-x`) is a `Hit::Key(KeyEvent)`; the label presses the
 entry's first such key. A click → `MouseAction::Key` → `App::on_key`, so it goes through the
 same routing as the key. The bar is drawn after the popups, so its hits sit on the top layer.
-The key bar takes the whole row.
+The key bar takes the whole row; it is dimmed (still clickable) while a popup is open.
 
 ## Toasts
 `App.notice` (spec 011 T1), set by `App::notify` (`info` / `error`; also logged); a newer one
