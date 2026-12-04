@@ -1,5 +1,5 @@
 ---
-status: paused
+status: active
 spec: docs/specs/022-windows.md
 depends_on: [docs/plans/archive/023-managed-ytdlp.md]
 ---
@@ -27,7 +27,7 @@ release artifacts.
 
 ## Tasks
 
-- [ ] 1. [M] Add platform-aware path resolution for daemon and TUI config:
+- [x] 1. [M] Add platform-aware path resolution for daemon and TUI config:
   `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%`, with injected-environment
   tests and unchanged XDG behavior on Unix.
 - [ ] 2. [M] Port auto-start and daemon shutdown: Windows process creation
@@ -47,5 +47,5 @@ release artifacts.
 
 ## Review notes
 
-Paused until plan 023 provides the managed yt-dlp prerequisite for the
-self-contained Windows distribution.
+The managed yt-dlp prerequisite is complete. GitHub Actions is available for
+the Windows/Linux release workflow in Task 6.

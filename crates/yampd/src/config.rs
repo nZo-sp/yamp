@@ -1,4 +1,5 @@
-//! Daemon configuration: a TOML file at `$XDG_CONFIG_HOME/yamp/config.toml`.
+//! Daemon configuration: a TOML file at `$XDG_CONFIG_HOME/yamp/config.toml`
+//! (Unix) or `%APPDATA%\yamp\config.toml` (Windows).
 //!
 //! Missing fields fall back to defaults. On first run the default config is written.
 
@@ -13,15 +14,15 @@ use yamp_provider::ytdlp::BinarySetting;
 pub const DEFAULT_PORT: u16 = 7373;
 pub const DEFAULT_VOLUME: u8 = 70;
 
-/// Well-known locations, resolved from the XDG environment.
+/// Well-known locations, resolved from the platform's per-user environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
     pub config_file: PathBuf,
-    /// Default parent of the DB (`$XDG_DATA_HOME/yamp`).
+    /// Default parent of the DB (`$XDG_DATA_HOME/yamp` or `%LOCALAPPDATA%\yamp`).
     pub data_dir: PathBuf,
-    /// Logs of a background daemon (`$XDG_STATE_HOME/yamp`).
+    /// Logs of a background daemon (`$XDG_STATE_HOME/yamp` or `%LOCALAPPDATA%\yamp`).
     pub state_dir: PathBuf,
-    /// Default library folder (`$HOME/Music`).
+    /// Default library folder (`$HOME/Music` or `%USERPROFILE%\Music`).
     pub music_dir: PathBuf,
     pub home: PathBuf,
 }
@@ -34,19 +35,35 @@ impl Paths {
     /// Resolves paths through `get`, so tests can inject variables.
     pub fn from_vars(get: impl Fn(&str) -> Option<OsString>) -> Result<Self> {
         let nonempty = |k: &str| get(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-        let home = nonempty("HOME").context("HOME is not set")?;
-        // The XDG spec says relative values must be ignored.
-        let xdg = |k: &str| nonempty(k).filter(|p| p.is_absolute());
-        let config_home = xdg("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
-        let data_home = xdg("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
-        let state_home = xdg("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
-        Ok(Self {
-            config_file: config_home.join("yamp/config.toml"),
-            data_dir: data_home.join("yamp"),
-            state_dir: state_home.join("yamp"),
-            music_dir: home.join("Music"),
-            home,
-        })
+        #[cfg(windows)]
+        {
+            let config_home = nonempty("APPDATA").context("APPDATA is not set")?;
+            let local_home = nonempty("LOCALAPPDATA").context("LOCALAPPDATA is not set")?;
+            let home = nonempty("USERPROFILE").context("USERPROFILE is not set")?;
+            return Ok(Self {
+                config_file: config_home.join("yamp/config.toml"),
+                data_dir: local_home.join("yamp"),
+                state_dir: local_home.join("yamp"),
+                music_dir: home.join("Music"),
+                home,
+            });
+        }
+        #[cfg(unix)]
+        {
+            let home = nonempty("HOME").context("HOME is not set")?;
+            // The XDG spec says relative values must be ignored.
+            let xdg = |k: &str| nonempty(k).filter(|p| p.is_absolute());
+            let config_home = xdg("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+            let data_home = xdg("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+            let state_home = xdg("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
+            Ok(Self {
+                config_file: config_home.join("yamp/config.toml"),
+                data_dir: data_home.join("yamp"),
+                state_dir: state_home.join("yamp"),
+                music_dir: home.join("Music"),
+                home,
+            })
+        }
     }
 }
 
@@ -193,7 +210,7 @@ pub(crate) fn expand_tilde(p: &Path, home: &Path) -> PathBuf {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -295,5 +312,29 @@ mod tests {
         changed.volume = 10;
         changed.save(&p.config_file).unwrap();
         assert_eq!(Config::load_or_init(&p).unwrap().volume, 10);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn windows_paths_use_native_user_locations() {
+        let p = Paths::from_vars(|k| match k {
+            "APPDATA" => Some(r"C:\Users\me\AppData\Roaming".into()),
+            "LOCALAPPDATA" => Some(r"C:\Users\me\AppData\Local".into()),
+            "USERPROFILE" => Some(r"C:\Users\me".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(
+            p.config_file,
+            PathBuf::from(r"C:\Users\me\AppData\Roaming\yamp\config.toml")
+        );
+        assert_eq!(p.data_dir, PathBuf::from(r"C:\Users\me\AppData\Local\yamp"));
+        assert_eq!(p.state_dir, p.data_dir);
+        assert_eq!(p.music_dir, PathBuf::from(r"C:\Users\me\Music"));
+        assert!(Paths::from_vars(|_| None).is_err());
     }
 }

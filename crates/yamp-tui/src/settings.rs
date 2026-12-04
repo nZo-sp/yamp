@@ -1,4 +1,5 @@
-//! TUI preferences: a TOML file at `$XDG_CONFIG_HOME/yamp/tui.toml` (spec 011 S6).
+//! TUI preferences: a TOML file at `$XDG_CONFIG_HOME/yamp/tui.toml` (Unix) or
+//! `%APPDATA%\yamp\tui.toml` (Windows) (spec 011 S6).
 //!
 //! A missing file gives the defaults (nothing is written until a setting changes); an
 //! unreadable or invalid one gives the defaults and a warning. Values outside the allowed
@@ -83,24 +84,37 @@ impl TuiSettings {
     }
 }
 
-/// `$XDG_CONFIG_HOME/yamp/tui.toml` (relative values ignored, as the XDG spec says),
-/// else `$HOME/.config/yamp/tui.toml`; `None` without a usable `HOME`.
+/// `$XDG_CONFIG_HOME/yamp/tui.toml` (Unix; relative values ignored, as the XDG
+/// spec says), else `$HOME/.config/yamp/tui.toml`; on Windows,
+/// `%APPDATA%\yamp\tui.toml`; `None` without a usable home/config variable.
 pub fn path_from_env() -> Option<PathBuf> {
     path_from_vars(|k| std::env::var_os(k))
 }
 
 fn path_from_vars(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    let var = |k: &str| {
-        get(k)
+    #[cfg(windows)]
+    {
+        return get("APPDATA")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-    };
-    let config_home = var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| h.join(".config")))?;
-    Some(config_home.join("yamp/tui.toml"))
+            .map(|p| p.join("yamp/tui.toml"));
+    }
+    #[cfg(unix)]
+    {
+        let var = |k: &str| {
+            get(k)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+        };
+        let config_home =
+            var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| h.join(".config")))?;
+        Some(config_home.join("yamp/tui.toml"))
+    }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -158,5 +172,21 @@ mod tests {
         }
         std::fs::write(&path, "").unwrap();
         assert_eq!(TuiSettings::load(&path), (TuiSettings::default(), None));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn path_follows_appdata() {
+        let path =
+            path_from_vars(|k| (k == "APPDATA").then(|| r"C:\Users\me\AppData\Roaming".into()));
+        assert_eq!(
+            path,
+            Some(PathBuf::from(r"C:\Users\me\AppData\Roaming\yamp\tui.toml"))
+        );
+        assert_eq!(path_from_vars(|_| None), None);
     }
 }
