@@ -11,7 +11,7 @@ hosts the services and the dispatcher that every API call goes through.
   `client_addr()` (config `bind:port`,
   unspecified bind → loopback) and `daemon_log_path()` (`Paths::state_dir/daemon.log`).
 - `crates/yampd/src/config.rs`: `Paths` (XDG resolution: config, data, state dirs) and `Config` (TOML;
-  `providers.ytdlp.{subdir, binary}`, `binary` = `auto` | `managed` | `path`, config file only).
+  `providers.ytdlp.{subdir, binary}`, `binary` = `auto` | `managed` | `path`, `agent_instruction`).
 - `crates/yampd/src/settings.rs`: `SettingsStore` (live config, `settings.set`, saving).
 - `crates/yampd/src/http/`: HTTP server (see `api.md`).
 - `crates/yampd/src/dispatch.rs`: `Dispatcher` (D2) and player/library → proto conversions;
@@ -109,7 +109,8 @@ runs `lookup_lyrics(id, Auto)`; results are logged at `info`, errors at `warn` (
 stored, so the next play retries).
 
 ## Settings
-`settings.get` returns `library_path`, `downloads_subdir`, `volume`, `lyrics_auto_fetch`, and read-only `bind`/`port`.
+`settings.get` returns `library_path`, `downloads_subdir`, `volume`, `lyrics_auto_fetch`,
+`agent_instruction`, and read-only `bind`/`port`.
 `settings.set` validates (library path: absolute after `~` expansion and an existing dir;
 subdir: relative, no `..`; volume ≤ 100), saves the file atomically, then applies: a volume
 change goes to the player; a `library_path` change sends `SetLibraryRoot` and starts a
@@ -137,6 +138,7 @@ first run. Fields (all optional):
 | `providers.ytdlp.subdir` | `downloads` (relative to `library_path`) |
 | `providers.ytdlp.binary` | `auto` (`managed` / `path`; read at startup) |
 | `lyrics.auto_fetch` | `true` (setting `lyrics_auto_fetch`) |
+| `agent_instruction` | empty; built-in `/llms.txt` instructions |
 
 ## Invariants / gotchas
 - Unknown keys are rejected (`deny_unknown_fields`) so typos fail loudly.

@@ -21,7 +21,7 @@ agent-discovery documents, and add an external-editor row to the TUI Settings se
 ## Tasks
 
 - [x] 1. [M] Extend config, protocol, settings dispatch, and agent documents. `cargo check --workspace` passed; workspace tests passed except the pre-existing timing-sensitive `yamp-audio` pause test.
-- [ ] 2. [L] Add the Settings row and external-editor save flow.
+- [x] 2. [L] Add the Settings row and external-editor save flow. `cargo test -p yamp-tui --lib` passed.
 - [ ] 3. [M] Run focused/full validation and update module documentation.
 
 ## Review notes

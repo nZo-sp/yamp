@@ -33,7 +33,8 @@ with the JSON result, or `ErrorBody` with `ErrorCode::http_status()`.
 
 ## Agent index (D7)
 `GET /` and `GET /llms.txt` serve Markdown (`text/markdown`); `GET /openapi.json` serves an
-OpenAPI 3.0.3 document. Both are generated once at router build from `ROUTES` (no `utoipa`),
+OpenAPI 3.0.3 document. Route documentation is generated from `ROUTES` (no `utoipa`), while
+the Markdown index reads the live `agent_instruction` setting on each request,
 with the base URL from the settings' `bind:port`. The Markdown has an intro (errors, tag
 syntax, agent download/tagging rules including the one-hour duration threshold), one `###` per route (summary, params, a curl example with path/query sample values
 and the route's `example` body), and a WebSocket section listing every method with all its
@@ -41,7 +42,8 @@ routes (`queue.remove` has two: `DELETE /queue/{index}` and `POST /queue/remove`
   `queue.shuffle` is `POST /queue/shuffle` and keeps the current song at its index;
   `audio.devices` is `GET /audio/devices` and `audio.set_device` is `POST /audio/device`.
   OpenAPI
-operations carry `operationId` (`.` → `_`), path/query `parameters`, a JSON `requestBody`
+operations carry `operationId` (`.` → `_`), an `externalDocs` link to `/llms.txt`, path/query
+`parameters`, a JSON `requestBody`
 built from body params, and `x-ws-method`; result schemas are left open (`{}`).
 
 ## WebSocket (`GET /ws`)

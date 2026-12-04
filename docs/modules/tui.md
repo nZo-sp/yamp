@@ -157,7 +157,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   never types a `/`); `highlighted(text, marks, base)` spans;
   `settings.rs`: `Settings` (the Settings section's one pane, S6 + spec 013: a table of
   `ITEMS` = heading `Daemon` (`config.toml`), `Library folder`, `Downloads folder`,
-  `Auto lyrics`, `Address`, `Output device`, `Output`, heading `TUI` (`tui.toml`),
+   `Auto lyrics`, `Agent instruction`, `Address`, `Output device`, `Output`, heading `TUI` (`tui.toml`),
   `Spectrum fps`, `Editor`; columns label,
   value (choices `◂ 10 [20] 30 ▸`, a path, or `…` waiting / `—` disconnected via the
   `Daemon` enum built by `app::settings_rows`), description, plus a help line under the
@@ -167,7 +167,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   nothing without daemon values. `Enter` on a path row opens `Edit::Typing(Prompt)` drawn
   over the value cell (scrolled to the text cursor); a trimmed, changed value is sent,
   except `Library folder`, which goes to `Edit::Confirm` (`rescan library at <path>?
-  [y/N]`, only `y` sends). `Editor` is a text setting; `Address` and `Output` are read-only. Output choices use the
+   [y/N]`, only `y` sends). `Agent instruction` is a daemon text setting: Enter opens the configured
+   external editor and submits its multiline contents through `settings.set`; blank restores the
+   built-in instructions. `Editor` is a text setting; `Address` and `Output` are read-only. Output choices use the
   current device list and send `settings.set`; while `edit` is open the path ends in
   `SettingsEdit` (every key goes to it, no row clicks). Rows are `Hit::List(ListId::Settings)` with
   row = `ITEMS` index, so a double-click = `Enter`; no filter row);

@@ -1,6 +1,7 @@
 # Intent: OpenAPI agent discovery
 
-Status: **parked** (2026-12-04). Not specced yet; start with the interview, then spec + plan.
+Status: **specced and implemented** (2026-12-04). See `docs/specs/027-agent-instruction.md`
+and `docs/plans/027-agent-instruction.md`.
 
 ## Idea
 

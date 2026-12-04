@@ -425,6 +425,7 @@ pub struct App {
     pub help: bool,
     /// Set by `e` in the song view; the run loop hands the terminal to the editor.
     edit_lyrics: bool,
+    edit_agent_instruction: bool,
     /// Number of successful connects; data fetched under an older count is refetched.
     connects: u64,
     /// The daemon's settings (spec 013), from this connect's `settings.get` / `settings.set`
@@ -496,6 +497,7 @@ impl App {
             modals: Vec::new(),
             help: false,
             edit_lyrics: false,
+            edit_agent_instruction: false,
             connects: 0,
             daemon_settings: None,
             daemon_settings_for: None,
@@ -570,6 +572,15 @@ impl App {
                 crate::set_mouse_capture(false);
                 ratatui::restore();
                 self.run_lyrics_editor().await;
+                resume_terminal(terminal)?;
+                input = EventStream::new();
+                dirty = true;
+            }
+            if std::mem::take(&mut self.edit_agent_instruction) {
+                drop(input);
+                crate::set_mouse_capture(false);
+                ratatui::restore();
+                self.run_agent_instruction_editor().await;
                 resume_terminal(terminal)?;
                 input = EventStream::new();
                 dirty = true;
@@ -904,6 +915,10 @@ impl App {
                 self.edit_lyrics = true;
                 false
             }
+            Action::EditAgentInstruction => {
+                self.edit_agent_instruction = true;
+                false
+            }
             Action::EditSong(m) => {
                 self.clear_info();
                 self.client.request(m, Tag::SongEdit);
@@ -1128,6 +1143,33 @@ impl App {
                 Some(None) => self.info("lyrics unchanged".into()),
                 None => {}
             },
+            Err(e) => self.error(format!("editor: {e:#}")),
+        }
+    }
+
+    async fn run_agent_instruction_editor(&mut self) {
+        let Some(current) = self
+            .daemon_settings
+            .as_ref()
+            .map(|settings| settings.agent_instruction.clone())
+        else {
+            return;
+        };
+        match editor::edit(&current, "md", &self.settings.editor).await {
+            Ok(new) if new != current => {
+                self.client.request(
+                    Method::SettingsSet {
+                        library_path: None,
+                        downloads_subdir: None,
+                        volume: None,
+                        lyrics_auto_fetch: None,
+                        output_device: None,
+                        agent_instruction: Some(new),
+                    },
+                    Tag::SettingsSet,
+                );
+            }
+            Ok(_) => self.info("agent instruction unchanged".into()),
             Err(e) => self.error(format!("editor: {e:#}")),
         }
     }
@@ -3772,7 +3814,7 @@ mod tests {
         assert!(row.contains("[10]"), "{row}");
 
         // → changes the value (not a seek) and writes the file.
-        assert!(app.on_list(ListId::Settings, ListOp::Select(8)));
+        assert!(app.on_list(ListId::Settings, ListOp::Select(9)));
         app.on_key(key(KeyCode::Right));
         assert_eq!(app.settings.spectrum_fps, 20);
         assert_eq!(TuiSettings::load(&path).0.spectrum_fps, 20);
@@ -3780,7 +3822,7 @@ mod tests {
         assert!(r.iter().any(|l| l.contains("[20]")));
 
         // A double-click on the row = Enter: next value.
-        assert!(app.on_list(ListId::Settings, ListOp::Activate(8)));
+        assert!(app.on_list(ListId::Settings, ListOp::Activate(9)));
         assert_eq!(app.settings.spectrum_fps, 30);
         assert_eq!(TuiSettings::load(&path).0.spectrum_fps, 30);
         // A heading row can't be clicked.

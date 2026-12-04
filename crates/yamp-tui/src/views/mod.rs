@@ -47,6 +47,8 @@ pub enum Action {
     Open(SongId),
     /// Edit the song view's lyrics in `$EDITOR`.
     EditLyrics,
+    /// Edit the daemon's agent instruction in `$EDITOR`.
+    EditAgentInstruction,
     /// Send `library.update_song`; the reply says whether the file was written.
     EditSong(Method),
     /// Send `library.fetch_lyrics` for this song; the reply goes to a toast.

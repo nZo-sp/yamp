@@ -47,6 +47,7 @@ enum Item {
     LibraryPath,
     DownloadsSubdir,
     AutoLyrics,
+    AgentInstruction,
     Address,
     SpectrumFps,
     OutputDevice,
@@ -59,6 +60,7 @@ const ITEMS: &[Item] = &[
     Item::LibraryPath,
     Item::DownloadsSubdir,
     Item::AutoLyrics,
+    Item::AgentInstruction,
     Item::Address,
     Item::OutputDevice,
     Item::Output,
@@ -80,6 +82,7 @@ impl Item {
             Item::LibraryPath => "Library folder",
             Item::DownloadsSubdir => "Downloads folder",
             Item::AutoLyrics => "Auto lyrics",
+            Item::AgentInstruction => "Agent instruction",
             Item::Address => "Address",
             Item::SpectrumFps => "Spectrum fps",
             Item::Editor => "Editor",
@@ -94,6 +97,7 @@ impl Item {
             Item::LibraryPath => "absolute; a change rescans the library",
             Item::DownloadsSubdir => "inside the library folder",
             Item::AutoLyrics => "fetch lyrics when a song starts",
+            Item::AgentInstruction => "replaces the built-in /llms.txt workflow",
             Item::Address => "edit config.toml + restart",
             Item::SpectrumFps => "live equalizer rate in Now playing",
             Item::Editor => "command; blank uses VISUAL, EDITOR, then vi",
@@ -165,6 +169,13 @@ impl Item {
             Item::LibraryPath => d.library_path.clone(),
             Item::DownloadsSubdir => d.downloads_subdir.clone(),
             Item::Address => format!("{}:{}", d.bind, d.port),
+            Item::AgentInstruction => {
+                if d.agent_instruction.is_empty() {
+                    "built-in".into()
+                } else {
+                    d.agent_instruction.clone()
+                }
+            }
             _ => String::new(),
         }
     }
@@ -228,6 +239,7 @@ impl Item {
                 | Item::AutoLyrics
                 | Item::Address
                 | Item::OutputDevice
+                | Item::AgentInstruction
         )
     }
 }
@@ -300,6 +312,7 @@ impl Settings {
                     let text = item.text(tui, daemon, &self.audio);
                     self.edit = Some(Edit::Typing(Prompt::new(item.label(), text)));
                 }
+                (Item::AgentInstruction, Some(_)) => return Action::EditAgentInstruction,
                 (Item::Editor, _) => {
                     self.edit = Some(Edit::Typing(Prompt::new(item.label(), tui.editor.clone())));
                 }
@@ -500,6 +513,7 @@ impl Settings {
                     Item::LibraryPath | Item::DownloadsSubdir => {
                         "⏎ edit the path (checked by the daemon)"
                     }
+                    Item::AgentInstruction => "⏎ edit in the configured external editor",
                     _ => "←/→ change · ⏎ next value · saved at once",
                 },
             };
@@ -704,7 +718,7 @@ mod tests {
             Item::LibraryPath,
             "the heading isn't selectable"
         );
-        for _ in 0..3 {
+        for _ in 0..4 {
             v.on_key(key(KeyCode::Down), &mut s, d);
         }
         assert_eq!(ITEMS[v.cursor], Item::Address);
@@ -726,7 +740,7 @@ mod tests {
         assert_eq!(ITEMS[v.cursor], Item::Editor);
 
         assert!(!v.select(0), "heading");
-        assert!(!v.select(7), "heading");
+        assert!(!v.select(8), "heading");
         assert!(!v.select(ITEMS.len()));
         assert!(v.select(3));
         assert_eq!(ITEMS[v.cursor], Item::AutoLyrics);
@@ -755,6 +769,17 @@ mod tests {
         let d = Daemon::Loaded(&off);
         assert_eq!(v.on_key(key(KeyCode::Enter), &mut s, d), patch(true));
         assert_eq!(v.on_key(key(KeyCode::Left), &mut s, d), Action::Redraw);
+    }
+
+    #[test]
+    fn agent_instruction_opens_external_editor() {
+        let mut v = at(Item::AgentInstruction);
+        let mut s = TuiSettings::default();
+        let daemon = daemon_settings(true);
+        assert_eq!(
+            v.on_key(key(KeyCode::Enter), &mut s, Daemon::Loaded(&daemon),),
+            Action::EditAgentInstruction
+        );
     }
 
     #[test]

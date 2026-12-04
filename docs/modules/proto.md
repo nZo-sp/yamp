@@ -29,7 +29,7 @@ yamp crates (the TUI links it without SQLite or audio).
   Unknown param fields are rejected.
 - Names mirror REST: `status`, `player.{play,pause,toggle,stop,next,prev,seek,volume,loop,jump}`,
   `queue.{get,add,clear,remove,move}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,fetch_lyrics,mark_lyrics_synced,update_song,delete_song,delete_songs,reset_plays,tags,rescan}`,
-   `settings.{get,set}`, `providers.{list,search,install,install_cancel}`,
+   `settings.{get,set}` (including the daemon `agent_instruction`), `providers.{list,search,install,install_cancel}`,
    `downloads.{list,add}`, `daemon.{info,shutdown}`,
   `spectrum.subscribe` (WebSocket only: `Method::ws_only`; `fps` 0..=`SPECTRUM_MAX_FPS` (30)). Defaults: `queue.add` position `end`, `library.songs` `sort` `default` (left out when serialized; `played` optional bool), `set_lyrics` format `plain`; `downloads.add`
   `enqueue` is optional (none = don't queue).
