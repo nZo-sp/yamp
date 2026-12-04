@@ -1,0 +1,52 @@
+---
+status: draft
+spec: docs/specs/026-windows-managed-dependencies.md
+depends_on: [docs/plans/archive/023-managed-ytdlp.md, docs/plans/archive/022-windows.md]
+---
+# Plan 026: Windows managed provider dependencies
+
+## Scope
+Hidden provider subprocesses, ffmpeg-free m4a downloads, consent-only yt-dlp install
+(`providers.install ytdlp`), PATH-first `auto`, `needs` on failed jobs, and the TUI
+dependency modal. Spec 026, all decisions.
+
+## Files / modules touched
+- `crates/yamp-provider/src/ytdlp/{mod,download,startup,binary,managed}.rs` + tests
+- `crates/yamp-provider/src/{lib,manager}.rs` (error with a need, job `needs`)
+- `crates/yamp-proto/src/dto.rs` (`DownloadJob.needs`)
+- `crates/yampd/src/dispatch.rs` (job mapping)
+- `crates/yamp-tui/src/{app,route}.rs`, `views/download.rs`, `views/mod.rs` (modal)
+- `docs/modules/{provider,tui,proto}.md`, README, spec 023 note
+
+## Tasks
+- [ ] 1. [S] Process helper (WMD1): one `command(bin)` builder in `ytdlp/mod.rs` (stdin
+  null, piped out/err, `kill_on_drop`, Windows `CREATE_NO_WINDOW`); `run()`, the download
+  spawn and `taskkill` use it. Verify: tests + `cargo check --target x86_64-pc-windows-msvc
+  -p yamp-provider`.
+- [ ] 2. [S] Downloads without ffmpeg (WMD2): no `--embed-metadata` when ffmpeg is
+  missing. Verify: `download_tests` args cases.
+- [ ] 3. [M] Resolution + startup (WMD3–WMD5): `auto` = `[path, managed]` on all
+  platforms, managed only when selected; startup never installs a missing yt-dlp;
+  `installable` lists `ytdlp` when unavailable and an asset exists; messages. Verify:
+  `binary.rs` table, `startup_tests`.
+- [ ] 4. [M] `install("ytdlp")` (WMD7): `Updater` reports byte progress and cleans its
+  `.part` on drop (cancel); on success probe + select managed, clear the message,
+  `ProviderChanged`. Verify: `managed_tests`/`startup_tests` with the fake release server
+  (progress, checksum failure, cancel, becomes available).
+- [ ] 5. [M] `needs` (WMD8): provider error carrying a component; manager stores it on
+  the job; `DownloadJob.needs` in proto + daemon mapping; set on the no-m4a failure.
+  Verify: download, manager, proto and dispatch tests.
+- [ ] 6. [M] TUI dependency modal for yt-dlp (WMD9): overlay layer + keys (`⏎` download,
+  `Esc` cancel, cancels a running install), progress/error render, opened by a search
+  when `ytdlp` is installable, retries the search once when the provider becomes
+  available. Verify: TUI tests.
+- [ ] 7. [S] TUI ffmpeg modal: starting a download of a track whose last job failed with
+  `needs: "ffmpeg"` opens the modal; on success the download is queued once. Verify: TUI
+  tests.
+- [ ] 8. [S] Docs: `provider.md`, `tui.md`, `proto.md`, README (Downloads/Windows), note
+  in spec 023 that 026 supersedes M4–M6 for first install and Windows `auto`.
+
+Total: 12 points (two sessions: 1–5 = 8, then 6–8).
+
+## Review notes
+- Manual Windows smoke test (spec 026 *Testing*) is for the user; CI only builds.

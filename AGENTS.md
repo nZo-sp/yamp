@@ -101,7 +101,7 @@ history.
 
 ## Current state
 Active: none. Paused: none.
-Draft: `docs/plans/018-ytmusic-cookies.md`.
+Draft: `docs/plans/018-ytmusic-cookies.md`, `docs/plans/026-windows-managed-dependencies.md`.
 (spec 012). Parked ideas are in `docs/intent/`.
 Plans 001–017 and 019–025 (024 both parts) are `done` (archived).
 
@@ -120,6 +120,7 @@ doc is deleted.
 | `docs/specs/021-bugs.md` | TUI editor configuration and ownership-aware quit behavior |
 | `docs/plans/archive/025-child-daemon.md` | Done: tasks for spec 025 |
 | `docs/plans/018-ytmusic-cookies.md` | Draft: tasks for spec 012 |
+| `docs/plans/026-windows-managed-dependencies.md` | Draft: tasks for spec 026 |
 | `docs/plans/archive/024-key-routing-part1.md` | Done: spec 024 dispatch (path, phases, layer trait) |
 | `docs/plans/archive/024-key-routing-part2.md` | Done: spec 024 binding tables |
 | `docs/plans/archive/022-windows.md` | Done: Windows 11+/x86_64 support and release artifacts |

@@ -1,167 +1,135 @@
 # Spec 026: Windows managed provider dependencies
 
-Status: **draft** (2026-12-04).
+Status: **agreed** (2026-12-04; interview answers).
 
-Depends on `docs/specs/023-managed-ytdlp.md` and `docs/specs/022-windows.md`.
-Touches `yamp-provider`, `yampd`, `yamp-tui`, the provider protocol and Windows
-documentation.
+Depends on `docs/specs/023-managed-ytdlp.md` and `docs/specs/022-windows.md`;
+supersedes parts of spec 023 M4–M6 (see WMD3, WMD4). Touches `yamp-provider`,
+`yampd`, `yamp-proto`, `yamp-tui` and the README.
 
 ## Problem
 
 The Windows provider path has two user-facing failures:
 
-1. Running yt-dlp for search or download can open a console window. The
-   provider already starts a child process and captures its output, but its
-   Windows child creation does not request a no-console process.
-2. A download can reach yt-dlp postprocessing without a usable ffmpeg, producing
-   `Postprocessing: ffmpeg not found` instead of giving the user a setup choice.
+1. Running yt-dlp (search, download, version probes) can flash a console
+   window. The provider's child processes (`ytdlp/mod.rs` `run()`, the download
+   spawn, the `taskkill` cancel helper) are created without `CREATE_NO_WINDOW`.
+2. A download without ffmpeg ends with `Postprocessing: ffmpeg not found`.
+   Downloads always pass `--embed-metadata`, which is an ffmpeg postprocessor,
+   so even a native m4a download fails when ffmpeg is missing.
 
-The Windows single-binary experience should discover existing dependencies,
-offer managed installation only with consent, use managed copies immediately
-after installation, and keep those copies current.
+Also, on Windows `auto` currently downloads yt-dlp at startup without asking.
+Dependency downloads should happen only with the user's consent, from a modal
+that explains what is missing.
 
 ## Goals
 
-1. Run yt-dlp and its provider-side helper processes as hidden subprocesses on
-   Windows; no terminal window appears for search, download, dependency
-   detection or installation.
-2. On daemon/provider startup, detect usable PATH and managed yt-dlp and ffmpeg
-   copies before accepting provider operations.
-3. When a required Windows dependency is missing, show a TUI modal explaining
-   what is missing and offering **Download managed dependency** or **Cancel**.
-4. Download and verify the accepted dependency in the background with progress,
-   cancellation and an actionable error.
-5. Select the managed executable immediately after a successful install. Later
-   searches/downloads must use that managed copy without restarting yamp.
-6. On startup, check for updates to managed dependencies in the background and
-   preserve the last known-good copy if the check or update fails.
+1. No console window appears for any provider subprocess on Windows.
+2. A download without ffmpeg succeeds for tracks with an m4a stream.
+3. yamp never downloads yt-dlp or ffmpeg without an explicit user action.
+4. A missing dependency is offered through a TUI modal (download / cancel)
+   at the moment an operation needs it, with progress and cancellation.
+5. A managed copy is used immediately after a successful install, without
+   restarting yamp.
+6. An existing managed yt-dlp keeps being updated in the background at startup.
 
 ## Decisions
 
 | # | Decision | Why |
 |---|---|---|
-| WMD1 | All Windows yt-dlp commands use `tokio::process::Command` directly, with piped stdout/stderr and `CREATE_NO_WINDOW`; no `cmd.exe`, shell or visible console is used. | Search and download are already subprocess operations; the missing creation flag causes the popout. |
-| WMD2 | Apply the no-window process policy to provider version probes, yt-dlp searches/downloads and any provider-launched ffmpeg/helper process. | A probe or postprocessor must not briefly flash a console either. |
-| WMD3 | Discovery checks PATH first as an existing installation, then the per-user managed locations from spec 023. PATH copies are never overwritten or updated by yamp. | Existing user installations remain usable and yamp does not become a system installer. |
-| WMD4 | A missing dependency is represented in provider status as installable and is offered by the TUI when the user starts an operation that needs it. Search requires yt-dlp; conversion/postprocessing requires ffmpeg. | Discovery can be complete at startup without silently downloading large binaries or blocking operations that do not need ffmpeg. |
-| WMD5 | The modal is an explicit consent boundary. Cancel leaves the operation unstarted (or reports that the operation was cancelled); yamp never downloads yt-dlp or ffmpeg silently on Windows. | Dependency downloads are network and disk actions that need user approval. |
-| WMD6 | A successful managed install atomically replaces the target, re-probes it, updates provider status and is the source for subsequent operations. | A restart should not be required, and an unverified binary must never be selected. |
-| WMD7 | Managed yt-dlp and managed ffmpeg are checked for updates when the daemon opens. Checks/downloads run in the background, do not delay TUI startup, and retain the current copy on failure. | Startup remains responsive while managed dependencies are maintained. |
-| WMD8 | Every managed archive/binary is checksum-verified and installed in the existing `<data_dir>/bin` location, using the platform-specific assets and Rust extraction already established by spec 023. | Reuse the existing trust, path and Windows archive rules instead of adding a second installer. |
-| WMD9 | A missing ffmpeg does not prevent provider search. A download that can use a native m4a stream may remain available without ffmpeg; a conversion-required download must prompt before it starts and must never invoke yt-dlp with an unusable ffmpeg path. | ffmpeg is not technically required for every track, while avoiding the reported postprocessing failure. |
+| WMD1 | Every provider child process (yt-dlp, ffmpeg/JS-runtime probes, `taskkill`) is built by one helper: direct exec, stdin null, stdout/stderr piped, `kill_on_drop`, and on Windows `CREATE_NO_WINDOW`. No shell. | One place to get the flags right; probes must not flash either. |
+| WMD2 | Without a working ffmpeg, downloads drop `--embed-metadata` and request `bestaudio[ext=m4a]` only. yamp's own rename and library metadata are unchanged; the file just carries no yt-dlp-embedded tags. | m4a needs no postprocessing; this removes the reported failure. |
+| WMD3 | `auto` uses PATH first, then the managed copy, on **all** platforms (spec 023 M5 had Windows prefer managed). A usable PATH copy means no prompt, no management. `managed` prefers the managed copy, then PATH; `path` uses PATH only. PATH copies are never modified. | User choice; one precedence rule; existing installations respected. |
+| WMD4 | The first install of yt-dlp always needs consent, on every platform: startup never downloads a missing yt-dlp (supersedes spec 023 M4/M6 for first install). When no yt-dlp is usable and a managed build exists for the platform, the provider is unavailable and lists `ytdlp` in `installable`. | Network and disk actions need user approval; one code path for all platforms. |
+| WMD5 | An existing managed yt-dlp that is the selected executable is updated in the background at startup (spec 023 M4), keeping the current copy on failure. A managed copy that is not selected (PATH wins under `auto`) is left alone. | Keeps the copy current without delaying startup or touching unused files. |
+| WMD6 | Managed ffmpeg is installed only on request and never updated automatically. | User choice; ffmpeg is large and changes rarely matter for yamp. |
+| WMD7 | `providers.install` accepts `ytdlp` with the same progress/cancel contract as `ffmpeg`. A successful install verifies the checksum (spec 023 M3), probes the copy and selects it at once. Cancelling or failing removes partial files and keeps any existing copy. | Reuses the existing API and installer. |
+| WMD8 | A download that fails because the track has no m4a and ffmpeg is missing reports a machine-readable need (`needs: "ffmpeg"`) on the failed job. The TUI uses it to offer the ffmpeg modal. | The need is only known after yt-dlp resolves formats; the TUI must not parse error text. |
+| WMD9 | The dependency modal is an explicit consent boundary: **Download** starts the install and shows its progress; **Cancel** (or `Esc`) closes it, leaves the operation unstarted and cancels a running install. After a successful install the original operation is retried once. | Consent, no surprises, no restart. |
 
 ## Behaviour
 
 ### Startup and discovery
 
-On Windows daemon startup, the provider probes:
-
-- yt-dlp on PATH;
-- the managed yt-dlp executable;
-- ffmpeg/ffprobe on PATH;
-- the managed ffmpeg directory and both required executables.
-
-The provider publishes the selected source and missing/installable components
-through `providers.list` and `provider_changed`. A managed copy is preferred
-when the configured source is `managed` or `auto`, while a usable PATH copy
-remains the fallback described by spec 023.
-
-If a managed dependency is selected, its update check starts in the
-background. An update failure is visible in provider status but does not
-disable the installed copy. Update/install operations must not replace an
-executable that is still in use; the existing Windows side-by-side/rename
-strategy remains required.
+The provider probes, in parallel: yt-dlp on PATH, the managed yt-dlp (if the
+file exists and the setting isn't `path`), ffmpeg on PATH, the managed ffmpeg,
+and the JS runtimes (as today). It selects yt-dlp per WMD3 and ffmpeg as today
+(PATH wins, else a working managed copy). If the selected yt-dlp is the
+managed copy, its update runs in the background (WMD5). With no usable yt-dlp:
+`available = false`, `installable` contains `ytdlp` when a managed build exists
+for the platform, and the message says `yt-dlp not installed` (or `... no
+managed build for this platform`). Nothing is downloaded.
 
 ### Search
 
-Before a provider search, the TUI checks the provider status. If yt-dlp is
-missing or currently being installed, it opens a dependency modal rather than
-launching a visible or failing child process. Accepting starts the managed
-yt-dlp install and shows its progress; completion refreshes status and retries
-the original search once. Declining returns to the search view with a concise
-notice.
+When the user submits a provider search and the provider is unavailable with
+`ytdlp` installable, the TUI opens the dependency modal for yt-dlp instead of
+searching. Download → `providers.install ytdlp`, progress in the modal; when
+`provider_changed` reports the provider available, the modal closes and the
+search runs once. Cancel → the modal closes with a notice
+(`yt-dlp not installed`). A failed install shows its error in the modal; the
+user can retry or cancel.
 
 ### Download
 
-Before queueing a remote track, the TUI uses provider status to determine
-whether yt-dlp and the selected download mode have their dependencies. If
-ffmpeg is required and missing, the modal identifies ffmpeg and offers the same
-managed-install choice. A queued job must not begin until the selected
-executable and required ffmpeg are verified.
-
-If the user declines, the operation is not silently retried with a different
-format. If a native m4a-only download is valid without ffmpeg, it may proceed
-using the existing no-conversion path. If yt-dlp nevertheless reports that
-postprocessing needs ffmpeg, the job fails with an actionable provider error
-and offers the dependency modal on the next user action.
+With ffmpeg missing, downloads run per WMD2. If yt-dlp reports no m4a format,
+the job fails with the existing actionable message and `needs: "ffmpeg"`. The
+next time the user starts a download of that track in the Download view, and
+ffmpeg is installable, the TUI opens the ffmpeg modal; Download installs it and
+then queues the download once; Cancel leaves it unqueued. The existing `f`
+(install ffmpeg) and `c` (cancel install) keys stay.
 
 ### Process creation
 
-The provider has one Windows-aware child-spawn path used by probes, search,
-downloads and installer helpers. It:
-
-- executes the resolved path directly;
-- sets stdin to null and captures stdout/stderr;
-- sets `CREATE_NO_WINDOW` (and does not attach a new console);
-- retains timeout and kill-on-drop/process-tree cleanup behavior.
-
-The implementation must not rely on the parent daemon's detached state to hide
-provider children.
+The helper (WMD1) is the only way provider code creates child processes. It
+keeps the existing timeouts, Unix process group for downloads and the Windows
+`taskkill /T` tree kill. The daemon's own detached state is not relied on.
 
 ## API and configuration
 
-Reuse `providers.list`, `providers.install`, `providers.install_cancel` and
-`provider_changed`. Extend provider status only as needed to distinguish:
+- `providers.install { name, component }`: `component` may be `ytdlp` or `ffmpeg`.
+- `ProviderInfo.installable`: may contain `ytdlp` (WMD4) and/or `ffmpeg`.
+- `DownloadJob.needs: Option<String>` (absent unless set): a component whose
+  absence caused the failure (`ffmpeg`).
+- `providers.ytdlp.binary = "auto" | "managed" | "path"` keeps its values;
+  `auto` now means PATH first on Windows too (WMD3).
 
-- `yt-dlp` and `ffmpeg` availability;
-- PATH versus managed source;
-- an install/update in progress;
-- an update/install error;
-- components that can be installed on this Windows platform.
-
-If yt-dlp installation is exposed through `providers.install`, it is the
-`ytdlp` component and follows the same progress/cancellation contract as
-ffmpeg. Existing `providers.ytdlp.binary = "auto" | "managed" | "path"`
-remains valid; this spec changes Windows first-use prompting and process
-creation, not the setting's meaning.
-
-No system-wide installation, PATH mutation or Windows installer is added.
+No system-wide installation, PATH change or Windows installer.
 
 ## Testing and acceptance
 
-- Windows tests verify that provider child commands use no-console creation
-  flags and do not invoke a shell.
-- Search and download integration tests use fake Windows-compatible
-  executables and confirm stdout/stderr capture, status handling and no
-  visible-console configuration.
-- Startup tests cover all combinations of PATH/managed yt-dlp and ffmpeg,
-  including managed selection after installation and PATH fallback.
-- Installer tests cover checksum failure, cancellation, atomic replacement,
-  missing `ffprobe`, update failure and preservation of the last good copy.
-- TUI tests cover the missing-yt-dlp and missing-ffmpeg modal choices,
-  progress, retry after acceptance, cancellation and decline.
-- A Windows smoke test searches and downloads with no terminal popout, first
-  with dependencies absent and then using the managed copies.
-- A Windows smoke test starts yamp with managed dependencies present and
-  verifies that update checks do not block startup or break an active copy.
-- The existing Unix process behavior and spec 023 managed-dependency tests
-  continue to pass.
+- The process helper sets no-window flags on Windows (`cargo check --target
+  x86_64-pc-windows-msvc` builds; a unit test on the helper's configuration
+  where std exposes it), and every provider spawn goes through it.
+- Download args: without ffmpeg there is no `--embed-metadata` and no `-x`;
+  with ffmpeg, unchanged.
+- Startup tests (fake executables): PATH/managed yt-dlp combinations under all
+  three settings; no network access when yt-dlp is missing; `installable`
+  contains `ytdlp`; a selected managed copy is updated, an unselected one isn't.
+- Install tests (fake release server): `ytdlp` install with progress, checksum
+  failure, cancellation removes the partial file and keeps the old copy, the
+  provider becomes available and selects the managed copy.
+- A no-m4a failure without ffmpeg sets `needs: "ffmpeg"` on the job and in
+  `download_failed`.
+- TUI tests: search with yt-dlp missing opens the modal; Download sends
+  `providers.install ytdlp`, completion retries the search once; Cancel
+  sends nothing (or cancels the install) and shows a notice; ffmpeg modal on a
+  `needs: "ffmpeg"` track.
+- Manual Windows smoke test (CI only builds): fresh data dir, no yt-dlp/ffmpeg
+  on PATH → search prompts, install, search and download with no console
+  window; restart → managed copy used and updated in the background.
+- Existing Unix tests keep passing.
 
 ## Out of scope
 
 - Managing Deno, Node or Bun.
-- Installing dependencies system-wide or editing PATH.
-- A Windows service, installer or scheduled updater.
-- Automatic dependency downloads without a user action.
-- Changing yt-dlp format policy beyond preventing an unusable ffmpeg
-  postprocessing invocation.
+- Updating managed ffmpeg (WMD6).
+- System-wide installs, PATH edits, a Windows installer or service.
+- Changing the format policy beyond WMD2.
 
 ## Risks
 
-- `CREATE_NO_WINDOW` and process-tree cleanup need validation on Windows
-  Terminal and the supported Windows runner.
-- yt-dlp may launch ffmpeg itself; the selected managed directory and
-  executable validation must agree with yt-dlp's `--ffmpeg-location` rules.
-- Prompting before a download cannot know every format decision without doing
-  network work; the provider must retain a clear, retryable error path when
-  ffmpeg becomes necessary only after format resolution.
+- `CREATE_NO_WINDOW` can't be tested on Linux; the Windows smoke test is the
+  real check.
+- Unix users relying on `auto` to fetch yt-dlp silently now get a prompt (WMD4).
+- Files downloaded without ffmpeg carry no yt-dlp-embedded tags; library
+  metadata still comes from yamp.
