@@ -28,16 +28,31 @@ pub fn markdown(base: &str, agent_instruction: &str) -> String {
          - OpenAPI 3 document: {base}/openapi.json\n"
     );
     let instruction = if agent_instruction.trim().is_empty() {
-        "## Agent download rules\n\n\
-         When a user asks for music by a category, vibe, year, genre, mood or language, \
-         first use `GET /library/songs` to retrieve every matching song (page with `limit` \
-         and `offset` as needed) and sum their `duration_ms`. Missing durations count as zero. \
-         If the total is less than 3,600,000 ms (one hour), search a provider and download \
-         enough new songs to bring that category to at least one hour.\n\n\
-         Always tag every downloaded song with all applicable facets using \
-         `POST /library/songs/{{id}}/tags/{{tag}}` after `download_finished` supplies its library \
-         id. Use these normalized tag forms: `year:<value>`, `genre:<value>`, \
-         `language:<ISO-639-code>`, `vibe:<value>`, and `category:<value>`."
+        "## Agent download rules (MANDATORY)\n\n\
+         These rules are required, not suggestions. Follow every one of them on every \
+         download. A download is not finished until its song is tagged and its lyrics \
+         lookup has run.\n\n\
+         1. **Tag every downloaded song.** When `download_finished` gives the song's library \
+         `id` (or the job is `done` in `GET /downloads`), add every tag that applies with \
+         `POST /library/songs/{{id}}/tags/{{tag}}`: genre, language, mood or vibe, decade or \
+         year, and any category the user asked for. Never skip this step.\n\
+         2. **Tags are bare words, with no prefix.** Write `alt-rock`, `italian`, `chill`, `90s`. \
+         Never write `genre:alt-rock`, `language:italian`, `#italian` or `mood:chill`. Use \
+         lowercase, and join words with `-` (`hip-hop`, `alt-rock`, `lo-fi`). Before you add a \
+         tag, check `GET /library/tags` and reuse a tag that already exists \
+         (for example `alt-rock`, not a new `alternative-rock`).\n\
+         3. **Fetch lyrics for every downloaded song.** Call \
+         `POST /library/songs/{{id}}/lyrics/fetch` once the song is in the library. It stores \
+         timed (LRC) lyrics when they exist and plain lyrics otherwise. A `not_found` or \
+         `instrumental` result is fine; do not write lyrics yourself.\n\
+         4. **The one-hour minimum applies only to a requested genre or mood.** It applies \
+         when the user asks for music of a specific genre or mood (for example \"play some \
+         italian alt-rock\") without naming exact songs. Then first list the matching songs \
+         with `GET /library/songs?tags=...` (use `limit` and `offset` to get every page) and add up \
+         their `duration_ms`; a missing duration counts as zero. If the total is less than \
+         3,600,000 ms (one hour), search a provider and download enough new songs to reach one \
+         hour, following rules 1 to 3 for each one. If the user asks for specific songs, \
+         artists or albums, download only those."
     } else {
         agent_instruction
     };
@@ -304,10 +319,10 @@ mod tests {
         ] {
             assert_eq!(md.matches(&format!("\n## {t}\n")).count(), 1, "## {t}");
         }
-        assert!(md.contains("## Agent download rules"));
+        assert!(md.contains("## Agent download rules (MANDATORY)"));
         assert!(md.contains("3,600,000 ms"));
-        assert!(md.contains("language:<ISO-639-code>"));
-        assert!(md.contains("category:<value>"));
+        assert!(md.contains("`alt-rock`, `italian`"));
+        assert!(md.contains("POST /library/songs/{id}/lyrics/fetch"));
         for r in ROUTES {
             let head = format!("### `{} {}`", r.verb.as_str(), r.path);
             assert!(md.contains(&head), "markdown lacks {head}");

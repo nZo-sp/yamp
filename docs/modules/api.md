@@ -36,7 +36,9 @@ with the JSON result, or `ErrorBody` with `ErrorCode::http_status()`.
 OpenAPI 3.0.3 document. Route documentation is generated from `ROUTES` (no `utoipa`), while
 the Markdown index reads the live `agent_instruction` setting on each request,
 with the base URL from the settings' `bind:port`. The Markdown has an intro (errors, tag
-syntax, agent download/tagging rules including the one-hour duration threshold), one `###` per route (summary, params, a curl example with path/query sample values
+syntax, mandatory agent download rules: tag every download with bare tags such as `alt-rock`
+or `italian` (no `facet:` prefix), fetch its lyrics, and the one-hour minimum only for a
+requested genre or mood), one `###` per route (summary, params, a curl example with path/query sample values
 and the route's `example` body), and a WebSocket section listing every method with all its
 routes (`queue.remove` has two: `DELETE /queue/{index}` and `POST /queue/remove`);
   `queue.shuffle` is `POST /queue/shuffle` and keeps the current song at its index;
