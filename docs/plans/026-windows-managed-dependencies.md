@@ -41,7 +41,7 @@ dependency modal. Spec 026, all decisions.
   `Esc` cancel, cancels a running install), progress/error render, opened by a search
   when `ytdlp` is installable, retries the search once when the provider becomes
   available. Verify: TUI tests.
-- [ ] 7. [S] TUI ffmpeg modal: starting a download of a track whose last job failed with
+- [x] 7. [S] TUI ffmpeg modal: starting a download of a track whose last job failed with
   `needs: "ffmpeg"` opens the modal; on success the download is queued once. Verify: TUI
   tests.
 - [ ] 8. [S] Docs: `provider.md`, `tui.md`, `proto.md`, README (Downloads/Windows), note
@@ -57,4 +57,8 @@ Total: 12 points (two sessions: 1–5 = 8, then 6–8).
 - Task 6: the modal is `Overlay::Dependency` (`views/dependency.rs`, state in
   `App.dependency`), mouse ignored like the quit prompt. A `cancelled` install error no
   longer toasts (also for the ffmpeg `c` key); the modal shows its own install's errors.
+- Task 7: the check sits on `Action::Command(DownloadAdd)` (`App::download_need`): the
+  track's newest job (by id) must be `failed` with `needs` that the provider lists in
+  `installable`. The modal's `Retry::Command` resends the `downloads.add` once
+  `ProviderInfo.ffmpeg` is `true`.
 - Manual Windows smoke test (spec 026 *Testing*) is for the user; CI only builds.

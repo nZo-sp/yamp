@@ -879,6 +879,18 @@ impl App {
                 ) {
                     self.clear_info();
                     self.client.request(m, Tag::ProviderInstall);
+                } else if let Some(component) = self.download_need(&m) {
+                    // The track's last job failed for lack of an installable component:
+                    // ask first (spec 026 WMD8/WMD9).
+                    let Method::DownloadAdd { provider, .. } = &m else {
+                        unreachable!("download_need only matches downloads")
+                    };
+                    self.clear_info();
+                    self.dependency = Some(DependencyModal::new(
+                        provider.clone(),
+                        &component,
+                        Retry::Command(m),
+                    ));
                 } else {
                     self.command(m);
                 }
@@ -1270,16 +1282,39 @@ impl App {
         self.info(format!("{} not installed", component_name(&component)));
     }
 
-    /// After a provider status change: once the modal's provider is available, close it
-    /// and retry its operation (once).
+    /// The component a `downloads.add` needs first: the track's latest job failed with
+    /// `needs` set and the provider can install it now.
+    fn download_need(&self, m: &Method) -> Option<String> {
+        let Method::DownloadAdd { provider, id, .. } = m else {
+            return None;
+        };
+        let job = self
+            .store
+            .downloads
+            .values()
+            .rev()
+            .find(|j| j.provider == *provider && j.track.id == *id)?;
+        let need = job
+            .needs
+            .as_ref()
+            .filter(|_| job.state == yamp_proto::DownloadState::Failed)?;
+        let p = self.search.provider_named(provider)?;
+        p.installable.contains(need).then(|| need.clone())
+    }
+
+    /// After a provider status change: once the modal's component works, close it and
+    /// retry its operation (once).
     fn sync_dependency(&mut self) {
         let Some(d) = &self.dependency else { return };
-        if d.component != "ytdlp"
-            || !self
-                .search
-                .provider_named(&d.provider)
-                .is_some_and(|p| p.available)
-        {
+        let Some(p) = self.search.provider_named(&d.provider) else {
+            return;
+        };
+        let ready = match d.component.as_str() {
+            "ytdlp" => p.available,
+            "ffmpeg" => p.ffmpeg == Some(true),
+            _ => false,
+        };
+        if !ready {
             return;
         }
         let Some(d) = self.dependency.take() else {
@@ -1287,6 +1322,7 @@ impl App {
         };
         match d.retry {
             Retry::Search => self.find(),
+            Retry::Command(m) => self.command(m),
         }
     }
 
@@ -3073,6 +3109,101 @@ mod tests {
             "name": "ytdlp", "available": true, "source": "managed"
         })));
         assert!(sent(&mut rx).is_empty());
+    }
+
+    /// Spec 026 WMD8/WMD9: downloading a track whose last job needs ffmpeg asks first;
+    /// the install queues the download once.
+    #[tokio::test]
+    async fn needs_ffmpeg_opens_the_dependency_modal() {
+        let (client, mut rx) = Client::capture();
+        let mut app = App::new(client, None);
+        app.store.conn = Conn::Connected;
+        app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
+        app.switch_view(View::Download);
+        app.on_reply(
+            Tag::Providers,
+            Ok(serde_json::json!([
+                {"name": "ytdlp", "available": true, "ffmpeg": false, "installable": ["ffmpeg"]}
+            ])),
+        );
+        for c in "lofi".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        app.on_key(key(KeyCode::Enter));
+        let rem = app.search.generation;
+        app.on_reply(
+            Tag::FindRemote(rem),
+            Ok(serde_json::to_value(vec![remote("a")]).unwrap()),
+        );
+        sent(&mut rx);
+        let add = Method::DownloadAdd {
+            provider: "ytdlp".into(),
+            id: "a".into(),
+            enqueue: Some(EnqueuePosition::End),
+        };
+
+        // No failed job: the download goes out as usual.
+        app.on_key(key(KeyCode::Char('a')));
+        assert_eq!(sent(&mut rx), std::slice::from_ref(&add));
+        assert!(app.dependency.is_none());
+
+        // Its job failed for lack of ffmpeg: the modal opens, nothing is sent.
+        let mut job: yamp_proto::DownloadJob = serde_json::from_value(serde_json::json!({
+            "id": 1, "provider": "ytdlp",
+            "track": {"id": "a", "title": "a", "uploader": null, "duration_ms": null,
+                "url": null},
+            "state": "failed", "progress": {"percent": null, "downloaded_bytes": null,
+                "total_bytes": null, "speed_bps": null, "eta_secs": null},
+            "path": null, "error": "no m4a format; install ffmpeg", "needs": "ffmpeg"
+        }))
+        .unwrap();
+        app.store.set_downloads(vec![job.clone()]);
+        app.on_key(key(KeyCode::Char('a')));
+        assert!(sent(&mut rx).is_empty());
+        assert_eq!(app.path().target(), LayerId::Overlay(Overlay::Dependency));
+        let screen = rows(&render(&app, 100, 30)).join("\n");
+        assert!(screen.contains("ffmpeg is not installed"), "{screen}");
+
+        // Esc: closed, not sent.
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.dependency.is_none());
+        assert!(sent(&mut rx).is_empty());
+        assert_eq!(app.notice.as_ref().unwrap().text, "ffmpeg not installed");
+
+        // Download: installs; once ffmpeg works the download is queued once.
+        app.on_key(key(KeyCode::Char('a')));
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(
+            sent(&mut rx),
+            [Method::ProviderInstall {
+                name: "ytdlp".into(),
+                component: "ffmpeg".into()
+            }]
+        );
+        let ready = || {
+            ytdlp_status(serde_json::json!({
+                "name": "ytdlp", "available": true, "ffmpeg": true
+            }))
+        };
+        app.on_client(ready());
+        assert!(app.dependency.is_none());
+        assert_eq!(sent(&mut rx), std::slice::from_ref(&add));
+        app.on_client(ready());
+        assert!(sent(&mut rx).is_empty());
+
+        // A newer job for the track wins over the failed one.
+        job.id = 2;
+        job.state = yamp_proto::DownloadState::Done;
+        job.needs = None;
+        job.error = None;
+        let failed = app.store.downloads[&1].clone();
+        app.store.set_downloads(vec![failed, job]);
+        app.on_client(ytdlp_status(serde_json::json!({
+            "name": "ytdlp", "available": true, "ffmpeg": false, "installable": ["ffmpeg"]
+        })));
+        app.on_key(key(KeyCode::Char('a')));
+        assert_eq!(sent(&mut rx), [add]);
+        assert!(app.dependency.is_none());
     }
 
     #[tokio::test]

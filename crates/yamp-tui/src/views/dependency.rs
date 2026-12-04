@@ -17,6 +17,8 @@ use crate::route::{Binding, KeyPat, Phase, lookup};
 pub enum Retry {
     /// Run the search pane's query.
     Search,
+    /// Send this command again (a `downloads.add`).
+    Command(yamp_proto::Method),
 }
 
 #[derive(Debug, Clone, PartialEq)]
