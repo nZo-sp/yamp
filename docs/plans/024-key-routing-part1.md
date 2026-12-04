@@ -29,7 +29,7 @@ match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
 - [x] 3. [M] `App::path()` + Root, Main and overlay layers (quit, help, delete); `on_key`
       dispatches through the walk, panes/modals still called via one adapter layer.
       Matrix + existing tests pass.
-- [ ] 4. [L] Panes and modals as `KeyLayer` impls with their sub-layers (Filter,
+- [x] 4. [L] Panes and modals as `KeyLayer` impls with their sub-layers (Filter,
       SettingsEdit, Song form/prompt/lyrics-format/reset-confirm); Esc-close moves into
       Modal; blocking replaces `has_focus`. Remove the adapter.
 - [ ] 5. [M] `hint_context`, mouse ignore/popup layer and `on_list` gating read the path;
@@ -41,3 +41,7 @@ match `KeyCode` by hand; the binding tables (K6) are part 2. Behavior unchanged.
   true), not `Output` as the spec's layer tree suggests; `key_bar.txt` locks `Prompts`.
 - Task 1: while help is shown, Ctrl-C opens the quit prompt and leaves `help` set
   (matrix records it).
+- Task 4: sub-layers are wrapper layers (`SongSub`, `SearchField`, `SettingsEdit`) or the
+  sub-state itself (`ListPane` for filter rows); the views' own `on_key` stay whole (their
+  unit tests use them), and a pane layer passes while its sub-layer is open. Output
+  cursor and lyrics scroll moved into `OutputPicker` / `LyricsPane` so they can be layers.

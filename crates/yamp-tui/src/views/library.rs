@@ -20,6 +20,7 @@ use super::{Action, fit, fmt_ago, fmt_ms, now_secs};
 use crate::app::{App, Pane};
 use crate::fuzzy::song_line;
 use crate::mouse::{Hit, Hits, ListId};
+use crate::route::{Ctx, Flow, KeyLayer, Phase};
 
 /// Songs per `library.songs` request while loading (the daemon's maximum page).
 pub const PAGE: u32 = 1000;
@@ -495,6 +496,16 @@ fn plays(n: u64) -> String {
     match n {
         0 => String::new(),
         n => n.to_string(),
+    }
+}
+
+/// The library pane (spec 024 `Pane`); on its filter row the `Filter` layer has the keys.
+impl KeyLayer for Library {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture || self.pane.on_filter() {
+            return Flow::Pass;
+        }
+        Library::on_key(self, key).or_pass()
     }
 }
 

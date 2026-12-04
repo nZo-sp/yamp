@@ -17,6 +17,7 @@ use super::list_pane::{ListKey, ListPane, highlighted};
 use super::{Action, fit, fmt_ms};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
+use crate::route::{Ctx, Flow, KeyLayer, Phase};
 use crate::state::Store;
 
 #[derive(Debug, Default)]
@@ -581,6 +582,41 @@ fn progress_text(job: &DownloadJob) -> String {
         "starting…".into()
     } else {
         parts.join("  ")
+    }
+}
+
+/// The downloads pane (spec 024 `Pane(Jobs)`); on its filter row the `Filter` layer has
+/// the keys.
+impl KeyLayer for Downloads {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture || self.pane.on_filter() {
+            return Flow::Pass;
+        }
+        Downloads::on_key(self, key, ctx.store).or_pass()
+    }
+}
+
+/// The search pane (spec 024 `Pane(Search)`); in the search field [`SearchField`] has the
+/// keys.
+impl KeyLayer for RemoteSearch {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture || self.pane.on_filter() {
+            return Flow::Pass;
+        }
+        RemoteSearch::on_key(self, key).or_pass()
+    }
+}
+
+/// The search field, the Search pane's filter row (spec 024 `Filter(Search)`): typing
+/// edits the query, `⏎` searches. Like other filter rows it doesn't block.
+pub struct SearchField<'a>(pub &'a mut RemoteSearch);
+
+impl KeyLayer for SearchField<'_> {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture {
+            return Flow::Pass;
+        }
+        self.0.on_key(key).or_pass()
     }
 }
 

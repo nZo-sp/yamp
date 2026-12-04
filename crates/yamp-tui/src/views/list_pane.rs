@@ -18,6 +18,7 @@ use ratatui::widgets::Paragraph;
 use super::Action;
 use crate::fuzzy::Fuzzy;
 use crate::mouse::{Hit, Hits, ListId};
+use crate::route::{Ctx, Flow, KeyLayer, Phase};
 use crate::tag_filter;
 
 #[derive(Debug, Default)]
@@ -565,6 +566,17 @@ pub fn highlighted_parts(parts: &[(&str, Style)], marks: &[usize]) -> Vec<Span<'
         start += len;
     }
     spans
+}
+
+/// A pane's filter row as a layer (spec 024 `Filter`). It doesn't block: keys it ignores
+/// (`←`/`→`, `Tab`, …) go on to the global keys.
+impl KeyLayer for ListPane {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture {
+            return Flow::Pass;
+        }
+        self.on_key_action(key).or_pass()
+    }
 }
 
 #[cfg(test)]

@@ -9,10 +9,102 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use yamp_proto::{PlaybackState, Song, Status};
 
-use super::{anim, fmt_ms};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::{Action, anim, fmt_ms};
 use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
-use crate::state::LyricsBody;
+use crate::route::{Ctx, Flow, KeyLayer, Phase};
+use crate::state::{CurrentLyrics, LyricsBody};
+
+/// The output-device popup (`o`, spec 024 `Modal(Output)`). It takes every key.
+#[derive(Debug, Default)]
+pub struct OutputPicker {
+    /// Selected row of [`output_choices`].
+    pub cursor: usize,
+}
+
+/// The popup's rows: the system default (`None`), then the daemon's devices.
+pub fn output_choices(audio: &yamp_proto::AudioStatus) -> Vec<Option<String>> {
+    std::iter::once(None)
+        .chain(audio.devices.iter().cloned().map(Some))
+        .collect()
+}
+
+impl KeyLayer for OutputPicker {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture {
+            return Flow::Pass;
+        }
+        let choices = output_choices(&ctx.store.audio);
+        Flow::Handled(match key.code {
+            KeyCode::Esc => Action::CloseModal,
+            KeyCode::Up => {
+                self.cursor = self.cursor.saturating_sub(1);
+                Action::Redraw
+            }
+            KeyCode::Down => {
+                self.cursor = (self.cursor + 1).min(choices.len() - 1);
+                Action::Redraw
+            }
+            KeyCode::Enter => match choices.get(self.cursor) {
+                Some(name) => Action::SetOutput(name.clone()),
+                None => return Flow::Block,
+            },
+            _ => return Flow::Block,
+        })
+    }
+}
+
+/// The lyrics pane's scroll state (plain lyrics only; timed lyrics roll by themselves).
+#[derive(Debug, Default)]
+pub struct LyricsPane {
+    /// First shown line of plain lyrics (reset when lyrics arrive).
+    pub scroll: usize,
+    /// Text rows at the last draw (scroll limit and page size).
+    pub rows: std::cell::Cell<usize>,
+}
+
+impl LyricsPane {
+    /// Scrolls plain lyrics by `by` lines, clamped so the last line stays at the bottom.
+    /// False when `lyrics` aren't plain.
+    pub fn scroll_by(&mut self, lyrics: Option<&CurrentLyrics>, by: isize) -> bool {
+        let Some(LyricsBody::Plain(lines)) = lyrics.map(|l| &l.body) else {
+            return false;
+        };
+        let max = lines.len().saturating_sub(self.rows.get());
+        self.scroll = self.scroll.saturating_add_signed(by).min(max);
+        true
+    }
+}
+
+/// The lyrics pane (spec 024 `Pane(Lyrics)`): plain lyrics scroll (`↑↓`, `PgUp`/`PgDn`,
+/// `g`/`G`, `Home`/`End`).
+impl KeyLayer for LyricsPane {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action> {
+        let lyrics = ctx.store.lyrics.as_ref();
+        if phase == Phase::Capture
+            || !matches!(lyrics.map(|l| &l.body), Some(LyricsBody::Plain(_)))
+            || key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return Flow::Pass;
+        }
+        let page = self.rows.get().max(1) as isize;
+        let by = match key.code {
+            KeyCode::Up => -1,
+            KeyCode::Down => 1,
+            KeyCode::PageUp => -page,
+            KeyCode::PageDown => page,
+            KeyCode::Char('g') | KeyCode::Home => isize::MIN / 2,
+            KeyCode::Char('G') | KeyCode::End => isize::MAX / 2,
+            _ => return Flow::Pass,
+        };
+        self.scroll_by(lyrics, by);
+        Flow::Handled(Action::Redraw)
+    }
+}
 
 /// A transport key of the player box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,7 +273,7 @@ pub fn draw_output_popup(f: &mut Frame, area: Rect, app: &App) {
         .map(|(i, (name, selected))| {
             let marker = if selected { " · requested" } else { "" };
             let line = Line::from(format!("{}{}", name, marker));
-            if i == app.output_cursor {
+            if i == app.output.cursor {
                 line.reversed()
             } else {
                 line
@@ -205,7 +297,7 @@ pub fn draw_output_popup(f: &mut Frame, area: Rect, app: &App) {
 /// The lyrics pane (S1): timed lyrics roll (L9: the current line highlighted in the middle
 /// row; before the first stamp the first line sits there, not highlighted; lyrics that need
 /// sync roll with no line highlighted), plain lyrics are static text scrolled from
-/// `App.lyrics_scroll`, none → `no lyrics`.
+/// `LyricsPane::scroll`, none → `no lyrics`.
 fn draw_lyrics(f: &mut Frame, area: Rect, app: &App) {
     app.hits.push(area, Hit::Pane(Pane::Lyrics));
     let lyrics = app.store.lyrics.as_ref();
@@ -217,7 +309,7 @@ fn draw_lyrics(f: &mut Frame, area: Rect, app: &App) {
     let block = super::pane_block(title, app.focused(Pane::Lyrics));
     let inner = block.inner(area);
     f.render_widget(block, area);
-    app.lyrics_rows.set(usize::from(inner.height));
+    app.lyrics_pane.rows.set(usize::from(inner.height));
     let lines: Vec<Line> = match lyrics.map(|l| (&l.body, l.needs_sync)) {
         None => {
             let [mid] = Layout::vertical([Constraint::Length(1)])
@@ -236,7 +328,7 @@ fn draw_lyrics(f: &mut Frame, area: Rect, app: &App) {
             );
             let max = text.len().saturating_sub(usize::from(inner.height));
             text.iter()
-                .skip(app.lyrics_scroll.min(max))
+                .skip(app.lyrics_pane.scroll.min(max))
                 .take(usize::from(inner.height))
                 .map(|l| Line::raw(l.clone()))
                 .collect()

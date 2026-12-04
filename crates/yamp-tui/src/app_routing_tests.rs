@@ -231,8 +231,8 @@ fn snapshot(app: &App) -> Vec<(&'static str, String)> {
         ),
         ("settings_edit", app.settings_view.has_focus().to_string()),
         ("settings", format!("{:?}", app.settings)),
-        ("output_cursor", app.output_cursor.to_string()),
-        ("lyrics_scroll", app.lyrics_scroll.to_string()),
+        ("output_cursor", app.output.cursor.to_string()),
+        ("lyrics_scroll", app.lyrics_pane.scroll.to_string()),
         (
             "player",
             status.map_or("-".into(), |s| {

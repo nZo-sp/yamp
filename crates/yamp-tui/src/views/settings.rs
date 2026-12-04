@@ -17,6 +17,7 @@ use super::Action;
 use super::input::{Prompt, PromptKey};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
+use crate::route::{Ctx, Flow, KeyLayer, Phase};
 use crate::settings::{FPS_CHOICES, TuiSettings};
 
 /// What the daemon rows show (D4).
@@ -538,6 +539,39 @@ impl Settings {
             cell,
         );
         f.set_cursor_position(Position::new(cell.x + (prompt.cursor() - skip) as u16, y));
+    }
+}
+
+impl Settings {
+    /// [`Settings::on_key`] with the shared state from `ctx`.
+    fn ctx_key(&mut self, key: KeyEvent, ctx: &mut Ctx) -> Action {
+        self.set_audio(&ctx.store.audio);
+        let daemon = crate::app::settings_rows(&ctx.store.conn, ctx.daemon);
+        self.on_key(key, ctx.settings, daemon)
+    }
+}
+
+/// The Settings pane (spec 024 `Pane`); while a text edit is open [`SettingsEdit`] has the
+/// keys.
+impl KeyLayer for Settings {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture || self.edit.is_some() {
+            return Flow::Pass;
+        }
+        self.ctx_key(key, ctx).or_pass()
+    }
+}
+
+/// The Settings pane's open text edit or library confirm (spec 024 `SettingsEdit`): it
+/// takes every key.
+pub struct SettingsEdit<'a>(pub &'a mut Settings);
+
+impl KeyLayer for SettingsEdit<'_> {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture {
+            return Flow::Pass;
+        }
+        self.0.ctx_key(key, ctx).or_block()
     }
 }
 

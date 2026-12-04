@@ -15,6 +15,7 @@ use super::{Action, fmt_ms};
 use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
 use crate::notice::Level;
+use crate::route::{Ctx, Flow, KeyLayer, Phase};
 
 /// The queue cursor. It starts on the current entry when the queue fills, then stays on
 /// its index (track changes don't move it), clamped when the queue shrinks.
@@ -164,6 +165,16 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
             Line::from(spans)
         },
     );
+}
+
+/// The queue pane (spec 024 `Pane`); on its filter row the `Filter` layer has the keys.
+impl KeyLayer for QueuePane {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, ctx: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture || self.pane.on_filter() {
+            return Flow::Pass;
+        }
+        QueuePane::on_key(self, key, &ctx.store.queue).or_pass()
+    }
 }
 
 #[cfg(test)]

@@ -27,6 +27,7 @@ use yamp_proto::{Method, SongId};
 use crate::app::{App, Modal, Pane, View};
 use crate::mouse::Hit;
 use crate::notice::Level;
+use crate::route::Flow;
 use crate::state::Conn;
 use crate::views::now_playing::Button;
 use crate::views::quit::{Answer, QuitPrompt};
@@ -77,6 +78,8 @@ pub enum Action {
     /// Close the top modal.
     CloseModal,
     OpenOutput,
+    /// Ask for this output device (`None` = the system default) and close the popup.
+    SetOutput(Option<String>),
     /// Flash a transport key and send its command.
     Press(Button, Method),
     /// Change the volume by this much.
@@ -85,6 +88,24 @@ pub enum Action {
     Seek(i64),
     /// Focus the next (`1`) / previous (`-1`) pane.
     CycleFocus(isize),
+}
+
+impl Action {
+    /// A layer that lets keys it ignores go on (spec 024 K3).
+    pub fn or_pass(self) -> Flow<Action> {
+        match self {
+            Action::Ignored => Flow::Pass,
+            a => Flow::Handled(a),
+        }
+    }
+
+    /// A blocking layer: keys it ignores stop here.
+    pub fn or_block(self) -> Flow<Action> {
+        match self {
+            Action::Ignored => Flow::Block,
+            a => Flow::Handled(a),
+        }
+    }
 }
 
 pub fn draw(f: &mut Frame, app: &App) {

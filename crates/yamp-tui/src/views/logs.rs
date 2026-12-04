@@ -15,6 +15,7 @@ use super::list_pane::{ListPane, highlighted_parts};
 use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
+use crate::route::{Ctx, Flow, KeyLayer, Phase};
 
 /// Entries kept; older ones are dropped.
 pub const CAP: usize = 500;
@@ -112,6 +113,16 @@ impl Logs {
                 Line::from(spans)
             },
         );
+    }
+}
+
+/// The log pane (spec 024 `Pane`); on its filter row the `Filter` layer has the keys.
+impl KeyLayer for Logs {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture || self.pane.on_filter() {
+            return Flow::Pass;
+        }
+        Logs::on_key(self, key).or_pass()
     }
 }
 

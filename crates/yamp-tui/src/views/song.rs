@@ -14,6 +14,7 @@ use super::meta_form::{FormKey, MetaForm};
 use super::{Action, fmt_ago, fmt_ms, now_secs};
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
+use crate::route::{Ctx, Flow, KeyLayer, Phase, SongLayer};
 
 /// Edited lyrics waiting for the plain/lrc choice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +65,22 @@ impl SongView {
     }
 
     pub fn has_focus(&self) -> bool {
-        self.prompt.is_some() || self.pending.is_some() || self.form.is_some() || self.confirm_reset
+        self.layer().is_some()
+    }
+
+    /// The open sub-layer that takes the keys, in [`Self::on_key`]'s order.
+    pub fn layer(&self) -> Option<SongLayer> {
+        if self.confirm_reset {
+            Some(SongLayer::ResetConfirm)
+        } else if self.pending.is_some() {
+            Some(SongLayer::LyricsFormat)
+        } else if self.form.is_some() {
+            Some(SongLayer::Form)
+        } else if self.prompt.is_some() {
+            Some(SongLayer::Prompt)
+        } else {
+            None
+        }
     }
 
     /// The lyrics to put in the editor, and the file extension to use.
@@ -398,6 +414,33 @@ fn looks_like_lrc(text: &str) -> bool {
             && mm.chars().all(|c| c.is_ascii_digit())
             && rest.starts_with(|c: char| c.is_ascii_digit())
     })
+}
+
+/// The song modal (spec 024 `Modal(Song)`): `Esc` it doesn't use closes it. While a
+/// sub-layer is open [`SongSub`] has the keys.
+impl KeyLayer for SongView {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture || self.layer().is_some() {
+            return Flow::Pass;
+        }
+        match SongView::on_key(self, key) {
+            Action::Ignored if key.code == KeyCode::Esc => Flow::Handled(Action::CloseModal),
+            a => a.or_pass(),
+        }
+    }
+}
+
+/// The song modal's open sub-layer (spec 024 `Song(_)`: form, tag prompt, lyrics format,
+/// reset confirm): it takes every key; `Esc` closes it, not the modal.
+pub struct SongSub<'a>(pub &'a mut SongView);
+
+impl KeyLayer for SongSub<'_> {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture {
+            return Flow::Pass;
+        }
+        self.0.on_key(key).or_block()
+    }
 }
 
 #[cfg(test)]

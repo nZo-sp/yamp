@@ -6,9 +6,6 @@
 //! fixed for the whole dispatch, so a handler that closes a layer doesn't change who
 //! sees the rest of this key.
 
-// `KeyLayer` / `Ctx` get their first impls in plan 024 part 1, task 4.
-#![allow(dead_code)]
-
 use crossterm::event::KeyEvent;
 
 use crate::app::{Modal, Pane};
@@ -54,6 +51,8 @@ pub enum LayerId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Path(pub Vec<LayerId>);
 
+// `target`/`contains` get their app callers in plan 024 part 1, task 5.
+#[allow(dead_code)]
 impl Path {
     /// The deepest layer (`Root` for an empty path).
     pub fn target(&self) -> LayerId {

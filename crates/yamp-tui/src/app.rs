@@ -14,18 +14,17 @@ use crate::client::{Client, ClientMsg, Reply};
 use crate::editor;
 use crate::mouse::{self, Clicks, Hits, ListId, MouseAction};
 use crate::notice::{Level, Notice};
-use crate::route::{self, Flow, LayerId, Layers, Outcome, Overlay, Path, Phase};
+use crate::route::{self, Ctx, Flow, KeyLayer, LayerId, Layers, Outcome, Overlay, Path, Phase};
 use crate::settings::TuiSettings;
 use crate::state::{Conn, CurrentLyrics, LyricsBody, Store};
-use crate::views::download::Downloads;
-use crate::views::download::RemoteSearch;
+use crate::views::download::{Downloads, RemoteSearch, SearchField};
 use crate::views::library::Library;
 use crate::views::logs::Logs;
-use crate::views::now_playing::Button;
+use crate::views::now_playing::{Button, LyricsPane, OutputPicker, output_choices};
 use crate::views::queue::QueuePane;
 use crate::views::quit::{self, Answer, QuitPrompt};
-use crate::views::settings::Settings as SettingsView;
-use crate::views::song::SongView;
+use crate::views::settings::{Settings as SettingsView, SettingsEdit};
+use crate::views::song::{SongSub, SongView};
 use crate::views::{self, Action};
 
 /// Takes the terminal back after `ratatui::restore()` (e.g. when the editor exits).
@@ -231,8 +230,8 @@ pub struct App {
     pub downloads: Downloads,
     /// The Settings section's pane.
     pub settings_view: SettingsView,
-    /// Selected row in the output-device popup.
-    pub output_cursor: usize,
+    /// The output-device popup.
+    pub output: OutputPicker,
     pub logs: Logs,
     /// Song ids waiting for destructive-action confirmation.
     pub delete_prompt: Option<Vec<SongId>>,
@@ -283,10 +282,8 @@ pub struct App {
     settings_path: Option<std::path::PathBuf>,
     /// The last `spectrum.subscribe` sent: (fps, connect count).
     spectrum_sent: Option<(u32, u64)>,
-    /// First shown line of plain lyrics in the lyrics pane (reset when lyrics arrive).
-    pub lyrics_scroll: usize,
-    /// Text rows of the lyrics pane at the last draw (scroll limit and page size).
-    pub lyrics_rows: std::cell::Cell<usize>,
+    /// The lyrics pane's scroll state.
+    pub lyrics_pane: LyricsPane,
 }
 
 impl App {
@@ -308,7 +305,7 @@ impl App {
             search: RemoteSearch::default(),
             downloads: Downloads::default(),
             settings_view: SettingsView::default(),
-            output_cursor: 0,
+            output: OutputPicker::default(),
             logs: Logs::default(),
             delete_prompt: None,
             queue_view: QueuePane::default(),
@@ -333,8 +330,7 @@ impl App {
             settings: TuiSettings::default(),
             settings_path: None,
             spectrum_sent: None,
-            lyrics_scroll: 0,
-            lyrics_rows: std::cell::Cell::new(0),
+            lyrics_pane: LyricsPane::default(),
         }
     }
 
@@ -511,7 +507,9 @@ impl App {
                 self.queue_view.pane.scroll(rows);
                 true
             }
-            ListOp::Scroll(rows) if list == ListId::Lyrics => self.scroll_lyrics(isize::from(rows)),
+            ListOp::Scroll(rows) if list == ListId::Lyrics => self
+                .lyrics_pane
+                .scroll_by(self.store.lyrics.as_ref(), isize::from(rows)),
             ListOp::Scroll(rows) if list == ListId::Search => {
                 self.search.pane.scroll(rows);
                 true
@@ -552,8 +550,8 @@ impl App {
             ListId::Logs => self.logs.pane.select(i),
             ListId::Settings => self.settings_view.select(i),
             ListId::AudioDevices => {
-                if i < self.output_choices().len() {
-                    self.output_cursor = i;
+                if i < output_choices(&self.store.audio).len() {
+                    self.output.cursor = i;
                     true
                 } else {
                     false
@@ -564,7 +562,9 @@ impl App {
     }
 
     /// The propagation path for the next key (spec 024 K1), from the state now:
-    /// `Root → Overlay` while one is shown, else `Root → Main → top modal | focused pane`.
+    /// `Root → Overlay` while one is shown, else `Root → Main → top modal | focused pane`,
+    /// then the modal's or pane's open sub-layer (song form/prompt/…, filter row, settings
+    /// edit).
     pub fn path(&self) -> Path {
         let overlay = if self.quit_prompt.shown() {
             Some(Overlay::Quit)
@@ -578,11 +578,27 @@ impl App {
         if let Some(o) = overlay {
             return Path(vec![LayerId::Root, LayerId::Overlay(o)]);
         }
-        let target = match self.modals.last() {
-            Some(m) => LayerId::Modal(*m),
-            None => LayerId::Pane(self.pane()),
-        };
-        Path(vec![LayerId::Root, LayerId::Main, target])
+        let mut path = vec![LayerId::Root, LayerId::Main];
+        match self.modals.last() {
+            Some(m) => {
+                path.push(LayerId::Modal(*m));
+                if *m == Modal::Song
+                    && let Some(l) = self.song.layer()
+                {
+                    path.push(LayerId::Song(l));
+                }
+            }
+            None => {
+                let p = self.pane();
+                path.push(LayerId::Pane(p));
+                if self.filter_row_focused() {
+                    path.push(LayerId::Filter(p));
+                } else if p == Pane::Settings && self.settings_view.has_focus() {
+                    path.push(LayerId::SettingsEdit);
+                }
+            }
+        }
+        Path(path)
     }
 
     /// Dispatches `key` along [`App::path`], then runs the action. Returns whether to
@@ -626,35 +642,6 @@ impl App {
                 // Kept open.
                 _ => Action::Redraw,
             }),
-        }
-    }
-
-    /// The top modal's or the focused pane's keys (the target). Keys it ignores go on to
-    /// the global keys, unless a prompt has the focus; an ignored `Esc` closes a modal.
-    fn view_key(&mut self, id: LayerId, key: KeyEvent) -> Flow<Action> {
-        let action = match id {
-            LayerId::Modal(Modal::Song) => self.song.on_key(key),
-            LayerId::Modal(Modal::Output) => self.output_key(key),
-            LayerId::Pane(Pane::Queue) => self.queue_view.on_key(key, &self.store.queue),
-            LayerId::Pane(Pane::Lyrics) => self.lyrics_key(key),
-            LayerId::Pane(Pane::Library) => self.library.on_key(key),
-            LayerId::Pane(Pane::Search) => self.search.on_key(key),
-            LayerId::Pane(Pane::Jobs) => self.downloads.on_key(key, &self.store),
-            LayerId::Pane(Pane::Logs) => self.logs.on_key(key),
-            LayerId::Pane(Pane::Settings) => {
-                self.settings_view.set_audio(&self.store.audio);
-                let daemon = settings_rows(&self.store.conn, self.daemon_settings.as_ref());
-                self.settings_view.on_key(key, &mut self.settings, daemon)
-            }
-            _ => Action::Ignored,
-        };
-        match action {
-            Action::Ignored if self.has_focus() => Flow::Block,
-            Action::Ignored if matches!(id, LayerId::Modal(_)) && key.code == KeyCode::Esc => {
-                Flow::Handled(Action::CloseModal)
-            }
-            Action::Ignored => Flow::Pass,
-            action => Flow::Handled(action),
         }
     }
 
@@ -773,6 +760,12 @@ impl App {
                 self.open_output();
                 true
             }
+            Action::SetOutput(name) => {
+                self.client
+                    .request(Method::AudioSetDevice { name }, Tag::AudioSetDevice);
+                self.modals.pop();
+                true
+            }
             Action::Press(b, method) => {
                 self.press(b, method);
                 true
@@ -830,42 +823,6 @@ impl App {
     /// Whether Now playing shows the lyrics pane: the full layout (from the last draw).
     pub fn lyrics_shown(&self) -> bool {
         !views::now_playing::compact(self.main_area.get())
-    }
-
-    /// The lyrics pane's keys: plain lyrics scroll (`↑↓`, `PgUp`/`PgDn`, `g`/`G`,
-    /// `Home`/`End`); timed lyrics roll by themselves.
-    fn lyrics_key(&mut self, key: KeyEvent) -> Action {
-        if !matches!(
-            self.store.lyrics.as_ref().map(|l| &l.body),
-            Some(LyricsBody::Plain(_))
-        ) || key
-            .modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        {
-            return Action::Ignored;
-        }
-        let page = self.lyrics_rows.get().max(1) as isize;
-        let by = match key.code {
-            KeyCode::Up => -1,
-            KeyCode::Down => 1,
-            KeyCode::PageUp => -page,
-            KeyCode::PageDown => page,
-            KeyCode::Char('g') | KeyCode::Home => isize::MIN / 2,
-            KeyCode::Char('G') | KeyCode::End => isize::MAX / 2,
-            _ => return Action::Ignored,
-        };
-        self.scroll_lyrics(by);
-        Action::Redraw
-    }
-
-    /// Scrolls plain lyrics by `by` lines, clamped so the last line stays at the bottom.
-    fn scroll_lyrics(&mut self, by: isize) -> bool {
-        let Some(LyricsBody::Plain(lines)) = self.store.lyrics.as_ref().map(|l| &l.body) else {
-            return false;
-        };
-        let max = lines.len().saturating_sub(self.lyrics_rows.get());
-        self.lyrics_scroll = self.lyrics_scroll.saturating_add_signed(by).min(max);
-        true
     }
 
     /// The focused pane of the current view: the one focused last, or the view's default
@@ -1167,17 +1124,11 @@ impl App {
         Flow::Handled(action)
     }
 
-    fn output_choices(&self) -> Vec<Option<String>> {
-        std::iter::once(None)
-            .chain(self.store.audio.devices.iter().cloned().map(Some))
-            .collect()
-    }
-
     fn open_output(&mut self) {
         self.client
             .request(Method::AudioDevices {}, Tag::AudioDevices);
-        let choices = self.output_choices();
-        self.output_cursor = self
+        let choices = output_choices(&self.store.audio);
+        self.output.cursor = self
             .store
             .audio
             .requested
@@ -1186,37 +1137,6 @@ impl App {
             .unwrap_or(0);
         self.modals.retain(|m| *m != Modal::Output);
         self.modals.push(Modal::Output);
-    }
-
-    fn output_key(&mut self, key: KeyEvent) -> Action {
-        let choices = self.output_choices();
-        if choices.is_empty() {
-            return Action::Ignored;
-        }
-        match key.code {
-            KeyCode::Esc => {
-                self.modals.pop();
-                Action::Redraw
-            }
-            KeyCode::Up => {
-                self.output_cursor = self.output_cursor.saturating_sub(1);
-                Action::Redraw
-            }
-            KeyCode::Down => {
-                self.output_cursor = (self.output_cursor + 1).min(choices.len() - 1);
-                Action::Redraw
-            }
-            KeyCode::Enter => {
-                let name = choices[self.output_cursor].clone();
-                self.client.request(
-                    Method::AudioSetDevice { name: name.clone() },
-                    Tag::AudioSetDevice,
-                );
-                self.modals.pop();
-                Action::Redraw
-            }
-            _ => Action::Ignored,
-        }
     }
 
     // Volume and seek update the local state at once, so repeated keys add up before the
@@ -1581,7 +1501,7 @@ impl App {
                 if self.store.current_song().is_some_and(|s| s.id == id)
                     && let Ok(detail) = reply.and_then(parse::<yamp_proto::SongDetail>)
                 {
-                    self.lyrics_scroll = 0;
+                    self.lyrics_pane.scroll = 0;
                     self.store.lyrics = detail.lyrics.and_then(|l| {
                         LyricsBody::parse(&l.text, l.format).map(|body| CurrentLyrics {
                             song: id,
@@ -1695,6 +1615,41 @@ fn fetch_message(r: &yamp_proto::LyricsFetch) -> &'static str {
     }
 }
 
+impl App {
+    /// A modal's, pane's or sub-layer's handler: each is a [`KeyLayer`] on its view, with
+    /// the shared state as [`Ctx`] (a disjoint borrow of the app).
+    fn view_layer(&mut self, id: LayerId, key: KeyEvent, phase: Phase) -> Flow<Action> {
+        let mut ctx = Ctx {
+            store: &self.store,
+            settings: &mut self.settings,
+            daemon: self.daemon_settings.as_ref(),
+        };
+        let layer: &mut dyn KeyLayer = match id {
+            LayerId::Modal(Modal::Song) => &mut self.song,
+            LayerId::Song(_) => &mut SongSub(&mut self.song),
+            LayerId::Modal(Modal::Output) => &mut self.output,
+            LayerId::Pane(Pane::Queue) => &mut self.queue_view,
+            LayerId::Pane(Pane::Lyrics) => &mut self.lyrics_pane,
+            LayerId::Pane(Pane::Library) => &mut self.library,
+            LayerId::Pane(Pane::Search) => &mut self.search,
+            LayerId::Pane(Pane::Jobs) => &mut self.downloads,
+            LayerId::Pane(Pane::Logs) => &mut self.logs,
+            LayerId::Pane(Pane::Settings) => &mut self.settings_view,
+            LayerId::Filter(Pane::Queue) => &mut self.queue_view.pane,
+            LayerId::Filter(Pane::Library) => &mut self.library.pane,
+            LayerId::Filter(Pane::Jobs) => &mut self.downloads.pane,
+            LayerId::Filter(Pane::Logs) => &mut self.logs.pane,
+            LayerId::Filter(Pane::Search) => &mut SearchField(&mut self.search),
+            LayerId::SettingsEdit => &mut SettingsEdit(&mut self.settings_view),
+            LayerId::Filter(Pane::Lyrics | Pane::Settings)
+            | LayerId::Root
+            | LayerId::Overlay(_)
+            | LayerId::Main => return Flow::Pass,
+        };
+        layer.on_key(key, phase, &mut ctx)
+    }
+}
+
 /// The app resolves each path entry to its handler (spec 024 K4).
 impl Layers<Action> for App {
     fn handle(&mut self, id: LayerId, key: KeyEvent, phase: Phase) -> Flow<Action> {
@@ -1706,8 +1661,8 @@ impl Layers<Action> for App {
                 .nav_key(key)
                 .map_or(Flow::Pass, |v| Flow::Handled(Action::SwitchView(v))),
             (LayerId::Main, Phase::Bubble) => self.global_key(key),
-            (LayerId::Modal(_) | LayerId::Pane(_), Phase::Bubble) => self.view_key(id, key),
-            _ => Flow::Pass,
+            (LayerId::Root | LayerId::Overlay(_), _) => Flow::Pass,
+            _ => self.view_layer(id, key, phase),
         }
     }
 }
@@ -3137,28 +3092,28 @@ mod tests {
         );
         let r = rows(&render(&app, 90, 30));
         assert!(row_with(&r, "line 1 ").is_some(), "{r:#?}");
-        let rows_shown = app.lyrics_rows.get();
+        let rows_shown = app.lyrics_pane.rows.get();
         assert!(rows_shown > 0 && rows_shown < 40);
         // Focused: the keys scroll it, clamped at the end; g goes back up.
         app.on_key(key(KeyCode::BackTab));
         assert_eq!(app.pane(), Pane::Lyrics);
         app.on_key(key(KeyCode::Down));
         app.on_key(key(KeyCode::PageDown));
-        assert_eq!(app.lyrics_scroll, 1 + rows_shown);
+        assert_eq!(app.lyrics_pane.scroll, 1 + rows_shown);
         app.on_key(key(KeyCode::Char('G')));
-        assert_eq!(app.lyrics_scroll, 40 - rows_shown);
+        assert_eq!(app.lyrics_pane.scroll, 40 - rows_shown);
         let r = rows(&render(&app, 90, 30));
         assert!(row_with(&r, "line 40").is_some() && row_with(&r, "line 1 ").is_none());
         app.on_key(key(KeyCode::Char('g')));
-        assert_eq!(app.lyrics_scroll, 0);
+        assert_eq!(app.lyrics_pane.scroll, 0);
         // The wheel scrolls it too.
         let r = rows(&render(&app, 90, 30));
         let (y, l) = row_with(&r, "line 2").unwrap();
         app.on_term(wheel(true, col(l, "line 2"), y as u16));
-        assert_eq!(app.lyrics_scroll, 3);
+        assert_eq!(app.lyrics_pane.scroll, 3);
         // New lyrics start at the top.
         app.on_reply(Tag::CurrentLyrics(1), lyrics_detail(1, "x", F::Plain));
-        assert_eq!(app.lyrics_scroll, 0);
+        assert_eq!(app.lyrics_pane.scroll, 0);
         // Timed lyrics: the keys do nothing here (they fall through to the global map).
         app.on_reply(Tag::CurrentLyrics(1), lyrics_detail(1, LRC, F::Lrc));
         assert!(!app.on_key(key(KeyCode::Char('g'))));

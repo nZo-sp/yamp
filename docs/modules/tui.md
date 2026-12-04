@@ -70,8 +70,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   lyrics roll (current line yellow bold in the middle row, `♪` for a blank one, others
   dim, centred; before the first stamp line 0 sits in the middle, unhighlighted; lyrics
   with `needs_sync` roll the same way with no line highlighted and ` Lyrics · needs sync `
-  as the title); plain lyrics are static centred text from `App.lyrics_scroll` (clamped
-  so the last line stays at the bottom; `App.lyrics_rows` = text rows of the last draw;
+  as the title); plain lyrics are static centred text from `App.lyrics_pane.scroll`
+  (`now_playing::LyricsPane`, clamped so the last line stays at the bottom; `.rows` = text
+  rows of the last draw;
   `Hit::List(ListId::Lyrics)` for the wheel); none → `no lyrics`. Compact layout: queue
   only. The full layout's equalizer draws the live spectrum (the fake one when the daemon
   is too old; the compact layout always uses the fake one, it doesn't subscribe);
@@ -231,7 +232,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `song_updated` for the current song resets it. The reply sets `Store.lyrics` only if that
   song is still current (`LyricsBody::parse`: `lrc` with at least one stamp → `Timed`,
   other non-blank text → `Plain` lines with blank lines around trimmed, else `None`) and
-  resets `App.lyrics_scroll`; `CurrentLyrics.needs_sync` copies the flag.
+  resets `App.lyrics_pane.scroll`; `CurrentLyrics.needs_sync` copies the flag.
   `Store::apply` clears `lyrics` as soon as the current song changes.
 - Daemon settings (spec 013): `daemon_settings: Option<proto::Settings>`, cleared on
   every connect. `sync_views` sends `settings.get` (`Tag::Settings`) while the view is
@@ -306,14 +307,23 @@ bold cyan border and title when focused, dim otherwise. `Pane::section()` names 
 ## Keymap
 Keys are dispatched along `App::path()` (`route::dispatch`, spec 024): `Root → Overlay`
 (quit prompt, help, delete confirm; at most one) while one is shown, else `Root → Main →
-top modal | focused pane`. `App` implements `route::Layers`: `Root` capture = Ctrl-C
-(`root_capture`), overlays take every key (`overlay_key`), `Main` capture = `Alt`-nav
-(`nav_key`), `Main` bubble = the global keys (`global_key`), and the modal/pane target goes
-through the `view_key` adapter (the view's `on_key`; an ignored key is blocked while
-`has_focus()`, an ignored `Esc` closes a modal, else passes). Handlers return
+top modal | focused pane → [sub-layer]`. Sub-layers: `Song(Form|Prompt|LyricsFormat|
+ResetConfirm)` (`SongView::layer()`, in that precedence), `Filter(p)` (cursor on the
+pane's filter row / the search field) and `SettingsEdit`. `App` implements
+`route::Layers`: `Root` capture = Ctrl-C (`root_capture`), overlays take every key
+(`overlay_key`), `Main` capture = `Alt`-nav (`nav_key`), `Main` bubble = the global keys
+(`global_key`); every other id goes to `view_layer`, which resolves it to a `KeyLayer` on
+its view with a `Ctx` (store, TUI settings, daemon settings): `SongView` (`Modal(Song)`;
+an `Esc` it ignores → `CloseModal`), `SongSub`, `OutputPicker` (`Modal(Output)`),
+`LyricsPane`, `QueuePane`, `Library`, `RemoteSearch`, `Downloads`, `Logs`, `Settings`,
+`ListPane` (`Filter` of Queue/Library/Jobs/Logs), `SearchField` (`Filter(Search)`),
+`SettingsEdit`. A pane layer passes while its sub-layer is open (the sub-layer is the
+target and already ran). Blocking (`Action::or_block`: an ignored key stops): overlays,
+`OutputPicker`, `SongSub`, `SettingsEdit`; the rest use `Action::or_pass`. Handlers return
 `Flow<Action>`; `run_action` carries out the `Action` after the walk (App-level variants:
 `QuitNow`, `RequestQuit`, `AnswerQuit`, `OpenHelp`/`CloseHelp`, `ConfirmDelete`,
-`SwitchView`, `CloseModal`, `OpenOutput`, `Press`, `Volume`, `Seek`, `CycleFocus`).
+`SwitchView`, `CloseModal`, `OpenOutput`, `SetOutput`, `Press`, `Volume`, `Seek`,
+`CycleFocus`).
 
 So the top modal's keys (else the focused pane's) are tried first; keys it ignores fall through to
 the global map, unless a prompt is open (then the prompt takes every key: `Enter` submit, `Esc` cancel,
