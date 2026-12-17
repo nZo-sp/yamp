@@ -22,6 +22,20 @@ Here's what you can do with it:
 
 Made with Claude and ChatGPT.
 
+## Screenshots
+
+The player, with its spectrum and queue:
+
+![Now playing](docs/screenshots/now-playing.png)
+
+Recording what your PC is playing:
+
+![Recorder](docs/screenshots/recorder.png)
+
+Cutting a recording into songs before saving them to the library:
+
+![Recorder editor](docs/screenshots/recorder-editor.png)
+
 ## Install
 
 Download the archive for your system and its `.sha256` from the
