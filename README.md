@@ -1,14 +1,24 @@
 # yamp
 
-Yamp is a lightweight music player with:
+Back in the '90s I used to sit next to my Aiwa stereo, finger on the REC button, waiting
+for my favourite song to come on the radio so I could tape it. Out of pure nostalgia I
+thought... why can't I do the same thing on my PC, and record whatever is playing, just
+like I used to? So here it is: YAMP.
 
-- a background daemon that owns the library and audio playback;
-- a terminal interface (TUI);
-- a local HTTP API and WebSocket interface;
-- a recorder for what the computer plays or a line-in/mic, with a waveform editor that
-  cuts the recording into tagged FLAC songs in the library;
-- media keys and desktop "now playing" integration (MPRIS on Linux, system media
-  controls on Windows).
+Yamp (Yet Another Music Player)
+
+Here's what you can do with it:
+
+- run it in the background as a service and control it with HTTP calls;
+- the service only answers on localhost (maybe we'll improve that one day);
+- record whatever your PC is playing (or a line-in/mic), then cut it, tag it, and file
+  it into your library as FLAC songs;
+- organise your song library with tags;
+- play with an equalizer, like the ones we all used to fiddle with on our stereos;
+- get song lyrics downloaded automatically (thanks to [LRCLIB](https://lrclib.net));
+- use your keyboard's media keys, and see what's playing on your desktop (MPRIS on
+  Linux, system media controls on Windows);
+- drive it all from a terminal interface (TUI), or let an AI agent do it for you.
 
 Made with Claude and ChatGPT.
 
@@ -16,10 +26,11 @@ Made with Claude and ChatGPT.
 
 ### Linux release binary
 
-Each release has a ready-made `yamp-<version>-linux-x86_64.tar.gz` with a `.sha256`
-file. It runs on x86_64 distros with glibc 2.28 or newer (Debian 10, Ubuntu 20.04,
-RHEL 8 and later) and needs only `libasound2` (ALSA), which desktop distros already
-have. On a minimal or headless system, install it first (`sudo apt install libasound2`).
+Every release comes with a ready-made `yamp-<version>-linux-x86_64.tar.gz` and its
+`.sha256` file. It runs on any x86_64 distro with glibc 2.28 or newer (Debian 10,
+Ubuntu 20.04, RHEL 8 and later) and only needs `libasound2` (ALSA), which desktop
+distros already have. On a minimal or headless system, install it first
+(`sudo apt install libasound2`).
 
 ```sh
 sha256sum -c yamp-<version>-linux-x86_64.tar.gz.sha256
@@ -27,14 +38,14 @@ tar xzf yamp-<version>-linux-x86_64.tar.gz
 install -Dm755 yamp-<version>/yamp ~/.local/bin/yamp
 ```
 
-To run it as a systemd service, use the `yamp.service` in the archive and change its
+Want it as a systemd service? Use the `yamp.service` in the archive and change its
 `ExecStart` to `%h/.local/bin/yamp --daemon` (see *Configuration and data* below).
 
 ### macOS release binary (Apple Silicon)
 
-Each release also has `yamp-<version>-macos-aarch64.tar.gz` with a `.sha256` file, for
-Apple Silicon Macs. The binary is not signed, so remove the quarantine flag macOS puts
-on downloads before the first run:
+There's also a `yamp-<version>-macos-aarch64.tar.gz` (with its `.sha256`) for Apple
+Silicon Macs. The binary isn't signed, so before the first run you have to remove the
+quarantine flag macOS puts on downloads:
 
 ```sh
 shasum -a 256 -c yamp-<version>-macos-aarch64.tar.gz.sha256
@@ -43,79 +54,80 @@ cd yamp-<version>
 xattr -d com.apple.quarantine ./yamp
 ```
 
-On macOS all yamp files live in `~/Library/Application Support/yamp`.
+On macOS all of yamp's files live in `~/Library/Application Support/yamp`.
 
 ### From source
 
-Install the single `yamp` executable from the repository:
+If you have Rust, you can build and install the single `yamp` executable straight
+from the repository:
 
 ```sh
 cargo install --path crates/yamp
 ```
 
-If you previously installed the old split binaries, remove them first:
+If you installed the old split binaries in the past, remove them first:
 
 ```sh
 cargo uninstall yampd yamp-tui
 ```
 
-## Start playing
+## Press play
 
 ```sh
 yamp
 ```
 
-This opens the TUI. If no daemon is running, yamp starts one for you and stops
-it when the TUI exits. Your music is read from `~/Music` by default.
+That's it: the TUI opens. If no daemon is running, yamp starts one for you and stops
+it again when you close the TUI. By default your music is read from `~/Music`.
 
-For a daemon that keeps running after the terminal closes:
+If you want the daemon to keep playing after you close the terminal:
 
 ```sh
 yamp --daemon
 yamp
 ```
 
-To stop it:
+And to stop it:
 
 ```sh
 yamp --stop
 ```
 
-Useful modes:
+All the ways to start it:
 
-| Command | Action |
+| Command | What it does |
 |---|---|
-| `yamp` | Start or attach to a daemon, then open the TUI |
-| `yamp --daemon` | Run only the daemon in the foreground |
-| `yamp --addr HOST:PORT` | Open the TUI without starting a daemon |
-| `yamp --stop` | Stop the daemon |
+| `yamp` | Starts a daemon (or attaches to a running one), then opens the TUI |
+| `yamp --daemon` | Runs only the daemon, in the foreground |
+| `yamp --addr HOST:PORT` | Opens the TUI without starting a daemon |
+| `yamp --stop` | Stops the daemon |
 
-The daemon listens on `127.0.0.1:7373` by default. It is local-only and has
-no authentication.
+The daemon listens on `127.0.0.1:7373` by default. It only answers locally and has
+no authentication, so don't expose it to the network.
 
 ## TUI basics
 
-- `space` — play/pause
-- `n` / `p` — next/previous track
-- `+` / `-` — change volume
-- `←` / `→` — seek
-- `L` — toggle loop
-- `?` — show the full keymap
+- `space`: play/pause
+- `n` / `p`: next/previous track
+- `+` / `-`: volume up/down
+- `←` / `→`: seek
+- `L`: toggle loop
+- `?`: show the full keymap
 
-The TUI includes views for the current queue, library, downloads, logs, and
-settings. Use `Alt+1` through `Alt+5` to switch views. Press `i` on a song to
-see its details, tags, and lyrics.
+The TUI has a section for everything: now playing, library, downloads, recorder,
+equalizer, logs and settings. Jump between them with `Alt+1` to `Alt+7`. Press `i` on
+a song to see its details, tags and lyrics.
 
-While the daemon runs, the keyboard's play/pause, next, previous and stop keys
-control yamp even when the TUI isn't focused, and the desktop shows the current
-track (e.g. `playerctl -p yamp status` on Linux).
+While the daemon runs, your keyboard's play/pause, next, previous and stop keys control
+yamp even when the TUI isn't in focus, and the desktop shows the current track
+(try `playerctl -p yamp status` on Linux).
 
 ## Downloads
 
-yamp has no download source of its own. Searching and downloading go through
-**providers**: programs you install and list in the config. yamp runs each
-one with a small JSON-lines contract (search, download, update), so a provider
-can be written in any language:
+yamp doesn't download anything by itself. Searching and downloading go through
+**providers**: programs you install yourself and list in the config. yamp talks to
+each one with a small JSON-lines contract (search, download, update), so you can
+write a provider in any language you like:
 
 ```toml
 # ~/.config/yamp/config.toml
@@ -124,10 +136,10 @@ name = "example"
 command = "/path/to/provider"
 ```
 
-Without providers, downloads are disabled. [docs/providers.md](docs/providers.md)
-describes the configuration, the contract, the example provider and how to
-build yamp with a provider compiled in. The
-[detailed reference](docs/reference.md#downloads) has API examples.
+No providers, no downloads. [docs/providers.md](docs/providers.md) explains the
+configuration, the contract, the example provider, and how to build yamp with a
+provider compiled in. The [detailed reference](docs/reference.md#downloads) has API
+examples.
 
 ## Configuration and data
 
@@ -136,10 +148,10 @@ build yamp with a provider compiled in. The
 - Music: `~/Music` by default
 - TUI settings: `~/.config/yamp/tui.toml`
 
-The daemon writes a default config on first run. Change `library_path`, `port`,
-`volume`, lyrics settings, and download settings there.
+The daemon writes a default config the first time it runs. That's where you change
+`library_path`, `port`, `volume`, and the lyrics and download settings.
 
-For a daemon managed by systemd (the unit runs `~/.cargo/bin/yamp`; for the release
+To have systemd manage the daemon (the unit runs `~/.cargo/bin/yamp`; for the release
 binary, change `ExecStart` to `%h/.local/bin/yamp --daemon`):
 
 ```sh
@@ -150,7 +162,7 @@ systemctl --user enable --now yamp
 
 ## HTTP API
 
-The API is useful for scripts and integrations:
+Everything the TUI does goes through the API, so your scripts can do it too:
 
 ```sh
 curl -s -X POST localhost:7373/player/play
@@ -158,23 +170,23 @@ curl -s -X POST localhost:7373/player/next
 curl -s localhost:7373/status
 ```
 
-Get the complete, generated API reference from a running daemon:
+A running daemon serves its own complete, generated API reference:
 
-- `http://localhost:7373/` or `/llms.txt` — command list
-- `http://localhost:7373/openapi.json` — OpenAPI document
-- `ws://localhost:7373/ws` — real-time events
+- `http://localhost:7373/` or `/llms.txt`: the command list
+- `http://localhost:7373/openapi.json`: the OpenAPI document
+- `ws://localhost:7373/ws`: real-time events
 
-More examples and behavior are in the [detailed reference](docs/reference.md).
+More examples and details are in the [detailed reference](docs/reference.md).
 
-## Use it with an agent
+## Let an agent play DJ
 
-An AI agent (Claude Code, Codex, etc.) can drive yamp through the HTTP API.
-Point it at `http://localhost:7373/llms.txt` and ask in plain words: "play
-something by Bach", "queue my rock songs", "download this song".
+An AI agent (Claude Code, Codex, etc.) can drive yamp through the HTTP API. Point it
+at `http://localhost:7373/llms.txt` and just ask: "play something by Bach", "queue my
+rock songs", "download this song".
 
 ## Building for Windows
 
-Releases target Windows 11+ x86_64 with the MSVC ABI. To cross-build on Unix,
+Releases target Windows 11+ x86_64 with the MSVC ABI. To cross-build from Unix,
 install [`cargo-xwin`](https://github.com/rust-cross/cargo-xwin):
 
 ```sh
@@ -199,8 +211,8 @@ responsible for making sure you have the right to download and keep what you
 download, and for following the terms of service of the sites you use.
 
 Yamp is not affiliated with or endorsed by LRCLIB. All trademarks belong to
-their owners. Lyrics lookups send the song's title,
-artist, album, and duration to [LRCLIB](https://lrclib.net).
+their owners. Lyrics lookups send the song's title, artist, album, and duration to
+[LRCLIB](https://lrclib.net).
 
 ## License
 
