@@ -24,13 +24,12 @@ Made with Claude and ChatGPT.
 
 ## Install
 
+Download the archive for your system and its `.sha256` from the
+[Releases](https://github.com/nZo-sp/yamp/releases) page.
+
 ### Linux release binary
 
-Every release comes with a ready-made `yamp-<version>-linux-x86_64.tar.gz` and its
-`.sha256` file. It runs on any x86_64 distro with glibc 2.28 or newer (Debian 10,
-Ubuntu 20.04, RHEL 8 and later) and only needs `libasound2` (ALSA), which desktop
-distros already have. On a minimal or headless system, install it first
-(`sudo apt install libasound2`).
+Needs glibc 2.28+ and `libasound2` (ALSA).
 
 ```sh
 sha256sum -c yamp-<version>-linux-x86_64.tar.gz.sha256
@@ -43,8 +42,7 @@ Want it as a systemd service? Use the `yamp.service` in the archive and change i
 
 ### macOS release binary (Apple Silicon)
 
-There's also a `yamp-<version>-macos-aarch64.tar.gz` (with its `.sha256`) for Apple
-Silicon Macs. The binary isn't signed, so before the first run you have to remove the
+The binary isn't signed, so before the first run you have to remove the
 quarantine flag macOS puts on downloads:
 
 ```sh
@@ -63,12 +61,6 @@ from the repository:
 
 ```sh
 cargo install --path crates/yamp
-```
-
-If you installed the old split binaries in the past, remove them first:
-
-```sh
-cargo uninstall yampd yamp-tui
 ```
 
 ## Press play
@@ -114,20 +106,19 @@ no authentication, so don't expose it to the network.
 - `L`: toggle loop
 - `?`: show the full keymap
 
-The TUI has a section for everything: now playing, library, downloads, recorder,
+The TUI has different tabs: now playing, library, downloads, recorder,
 equalizer, logs and settings. Jump between them with `Alt+1` to `Alt+7`. Press `i` on
 a song to see its details, tags and lyrics.
 
 While the daemon runs, your keyboard's play/pause, next, previous and stop keys control
-yamp even when the TUI isn't in focus, and the desktop shows the current track
-(try `playerctl -p yamp status` on Linux).
+yamp even when the TUI isn't in focus, and the desktop shows the current track.
 
 ## Downloads
 
-yamp doesn't download anything by itself. Searching and downloading go through
-**providers**: programs you install yourself and list in the config. yamp talks to
-each one with a small JSON-lines contract (search, download, update), so you can
-write a provider in any language you like:
+Yamp can search and download from external sources, like your NAS or any other source,
+through **providers**: programs you install yourself and list in the config or add from
+the TUI's Settings tab. Yamp talks to each one with a small JSON-lines contract (search,
+download, update), so you can write a provider in any language you like:
 
 ```toml
 # ~/.config/yamp/config.toml
@@ -136,9 +127,8 @@ name = "example"
 command = "/path/to/provider"
 ```
 
-No providers, no downloads. [docs/providers.md](docs/providers.md) explains the
-configuration, the contract, the example provider, and how to build yamp with a
-provider compiled in. The [detailed reference](docs/reference.md#downloads) has API
+[docs/providers.md](docs/providers.md) explains the configuration, the contract and the
+example provider. The [detailed reference](docs/reference.md#downloads) has API
 examples.
 
 ## Configuration and data
