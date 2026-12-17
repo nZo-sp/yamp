@@ -1,0 +1,67 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.10"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+# Added as crates start using them (cargo warns on unused ones).
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
+fastrand = "2"
+audioadapter-buffers = "5"
+cpal = "0.18"
+crossterm = { version = "0.29", features = ["event-stream"] }
+lofty = "0.25"
+# Recorder export: pure-Rust FLAC encoder (no threads, logging or serde).
+flacenc = { version = "0.5", default-features = false }
+# Linux MPRIS backend of yamp-media (pure Rust, zbus).
+mpris-server = "0.11"
+# Char (not grapheme) match indices, so highlighting maps 1:1 to the shown text.
+nucleo-matcher = { version = "0.3", default-features = false, features = ["unicode-normalization", "unicode-casefold"] }
+ratatui = "0.30"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "query"] }
+rtrb = "0.4"
+rubato = "5"
+realfft = "3"
+rusqlite = { version = "0.43", features = ["bundled"] }
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "pcm", "all-meta"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", default-features = false }
+tokio-tungstenite = "0.29"
+toml = "1"
+tracing = "0.1"
+# Song delete: Recycle Bin, freedesktop trash, Finder trash.
+trash = "5"
+walkdir = "2"
+# Windows SMTC backend of yamp-media.
+windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback"] }
+# Windows Job Objects for external providers (yamp-provider); already locked through tokio.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "ansi"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,19 @@
+[package]
+name = "yamp-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
+tracing.workspace = true
+yamp-audio = { path = "../yamp-audio" }
+yamp-library = { path = "../yamp-library" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

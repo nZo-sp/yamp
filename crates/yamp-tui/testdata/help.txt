@@ -1,0 +1,154 @@
+## 140x50
+╭ yamp ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Now playing │ Library │ Download │ Recorder │ EQ │ Logs │ Settings                                                                       │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭╭ Keys (any key closes) ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+││Global                                                                Song                                                               │
+││  space           play / pause                                          ⏎               play now                                         │
+││  n  p            next / previous                                       ↑↓              select tag                                       │
+││  +  -            volume ±5                                             t  d            add / remove tag                                 │
+││  ←  →            seek ±5 s                                             e               edit lyrics in $EDITOR                           │
+││  L               toggle loop                                           F               fetch lyrics (lrclib.net)                        │
+││  s               stop                                                  S               mark lyrics as synced                            │
+││  E  O            EQ / loudness on/off                                  X               reset play stats (asks first)                    │
+││  Tab  S-Tab      next / previous pane                                  D               move song to trash (asks first)                  │
+╰│  A-1…7  A-← A-→  open a section / previous / next (nav pane)           E               edit title / artist / album / year / genre       │
+╭│  ?               this help                                             J K  PgUp PgDn  scroll lyrics                                    │
+││  q  C-c          quit (stops a daemon this yamp started, else asks)    Esc             close                                            │
+││                                                                                                                                         │
+││Now playing                                                           Song form                                                          │
+││  ↑↓  PgUp PgDn   plain lyrics: scroll                                  Tab ↑↓  S-Tab   next / previous field                            │
+││  g G             plain lyrics: top / bottom                            ⏎  Esc          save / cancel (empty clears a field)             │
+││  o               choose the output device                              ← → Home End    move the text cursor                             │
+││  1  2  3         show / hide the Spectrum / Lyrics / Queue pane        C-u  C-w        clear before the cursor / delete word            │
+││                                                                                                                                         │
+││Queue                                                                 Filter                                                             │
+││  ↑↓  g G  PgUp PgDnselect a queue entry                                type            filter as you type (fzf syntax: ^ $ ' !)         │
+││  ⏎               play the selected entry                               ↓ ⏎             go to the items                                  │
+││  Del             remove the marked entries, or the selected one        Esc             clear the query, then go to the items            │
+││  A-↑  A-↓        move it up / down (not while filtered)                ← → Home End    move the text cursor                             │
+││  S               shuffle the queue (current song stays put)            C-u  C-w        clear before the cursor / delete word            │
+││  Ins  *          mark + down / all shown (again: none)                                                                                  │
+││  /               filter the queue                                    Prompts                                                            │
+││  i               its song details                                      ⏎  Esc          submit / cancel                                  │
+││                                                                        ← → Home End    move the text cursor                             │
+││Output                                                                  C-u  C-w        clear before the cursor / delete word            │
+││  ↑↓              select an output                                                                                                       │
+││  ⏎               apply the selection                                 Mouse                                                              │
+││  Esc             cancel                                                click a key     ⏮ ⏹ ▶ ⏸ ⏭ ↻ in Now playing, the Recorder deck's  │
+││                                                                        click  wheel    on VOL: set the volume / ±5                      │
+││                                                                        click − +       volume ±5                                        │
+││                                                                        click the bar   seek there                                       │
+││                                                                        click a section open it (nav pane at the top)                    │
+││                                                                        click ● REC     in the mini player: open the Recorder            │
+││                                                                        click  drag     on an EQ slider: set its gain                    │
+││                                                                        click a pane    focus it                                         │
+││                                                                        click a key     in the bottom bar: press it                      │
+││                                                                        click a row     select it (lists and popups)                     │
+││                                                                        double-click    what ⏎ does there                                │
+││                                                                        wheel           move / scroll 3 rows                             │
+╰╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+
+## 70x100
+╭ yamp ──────────────────────────────────────────────────────────────╮
+│ Now playing │ Library │ Download │ Recorder │ EQ │ Logs │ Settings │
+╰────────────────────────────────────────────────────────────────────╯
+╭ Now playing ───────────────────────────────────────────────────────╮
+│╭────────────────────────────────────────╮                          │
+││ ⏸ song 1                               │                          │
+││   1.mp3                                │ ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀ │
+││   EQ ON · default   LOUD off   ↻ REPEAT│                          │
+││ ●───────────────────────── 0:00 / 0:10 │ VOL ■■■■■■■■■■■■■□□□□□□□ │
+│╰────────────────────────────────────────╯     −       65%        + │
+│       ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁      │
+╭ Keys (any key closes) ─────────────────────────────────────────────╮
+│Global                                                              │
+│  space           play / pause                                      │
+│  n  p            next / previous                                   │
+│  +  -            volume ±5                                         │
+│  ←  →            seek ±5 s                                         │
+│  L               toggle loop                                       │
+│  s               stop                                              │
+│  E  O            EQ / loudness on/off                              │
+│  Tab  S-Tab      next / previous pane                              │
+│  A-1…7  A-← A-→  open a section / previous / next (nav pane)       │
+│  ?               this help                                         │
+│  q  C-c          quit (stops a daemon this yamp started, else asks)│
+│                                                                    │
+│Now playing                                                         │
+│  ↑↓  PgUp PgDn   plain lyrics: scroll                              │
+│  g G             plain lyrics: top / bottom                        │
+│  o               choose the output device                          │
+│  1  2  3         show / hide the Spectrum / Lyrics / Queue pane    │
+│                                                                    │
+│Queue                                                               │
+│  ↑↓  g G  PgUp PgDnselect a queue entry                            │
+│  ⏎               play the selected entry                           │
+│  Del             remove the marked entries, or the selected one    │
+│  A-↑  A-↓        move it up / down (not while filtered)            │
+│  S               shuffle the queue (current song stays put)        │
+│  Ins  *          mark + down / all shown (again: none)             │
+│  /               filter the queue                                  │
+│  i               its song details                                  │
+│                                                                    │
+│Output                                                              │
+│  ↑↓              select an output                                  │
+│  ⏎               apply the selection                               │
+│  Esc             cancel                                            │
+│                                                                    │
+│Song                                                                │
+│  ⏎               play now                                          │
+│  ↑↓              select tag                                        │
+│  t  d            add / remove tag                                  │
+│  e               edit lyrics in $EDITOR                            │
+│  F               fetch lyrics (lrclib.net)                         │
+│  S               mark lyrics as synced                             │
+│  X               reset play stats (asks first)                     │
+│  D               move song to trash (asks first)                   │
+│  E               edit title / artist / album / year / genre        │
+│  J K  PgUp PgDn  scroll lyrics                                     │
+│  Esc             close                                             │
+│                                                                    │
+│Song form                                                           │
+│  Tab ↑↓  S-Tab   next / previous field                             │
+│  ⏎  Esc          save / cancel (empty clears a field)              │
+│  ← → Home End    move the text cursor                              │
+│  C-u  C-w        clear before the cursor / delete word             │
+│                                                                    │
+│Filter                                                              │
+│  type            filter as you type (fzf syntax: ^ $ ' !)          │
+│  ↓ ⏎             go to the items                                   │
+│  Esc             clear the query, then go to the items             │
+│  ← → Home End    move the text cursor                              │
+│  C-u  C-w        clear before the cursor / delete word             │
+│                                                                    │
+│Prompts                                                             │
+│  ⏎  Esc          submit / cancel                                   │
+│  ← → Home End    move the text cursor                              │
+│  C-u  C-w        clear before the cursor / delete word             │
+│                                                                    │
+│Mouse                                                               │
+│  click a key     ⏮ ⏹ ▶ ⏸ ⏭ ↻ in Now playing, the Recorder deck's   │
+│  click  wheel    on VOL: set the volume / ±5                       │
+│  click − +       volume ±5                                         │
+│  click the bar   seek there                                        │
+│  click a section open it (nav pane at the top)                     │
+│  click ● REC     in the mini player: open the Recorder             │
+│  click  drag     on an EQ slider: set its gain                     │
+│  click a pane    focus it                                          │
+│  click a key     in the bottom bar: press it                       │
+│  click a row     select it (lists and popups)                      │
+│  double-click    what ⏎ does there                                 │
+│  wheel           move / scroll 3 rows                              │
+│  Shift+drag      select text (terminal)                            │
+╰────────────────────────────────────────────────────────────────────╯
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info
+

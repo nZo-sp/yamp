@@ -1,0 +1,24 @@
+[package]
+name = "yamp-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+crossterm.workspace = true
+futures-util.workspace = true
+nucleo-matcher.workspace = true
+ratatui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "net", "process", "fs"] }
+tokio-tungstenite.workspace = true
+toml.workspace = true
+yamp-proto = { path = "../yamp-proto" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

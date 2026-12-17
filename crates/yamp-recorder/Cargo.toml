@@ -1,0 +1,21 @@
+[package]
+name = "yamp-recorder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flacenc.workspace = true
+lofty.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+# Capture (sources, cpal input stream); the WAV is also checked with its decoder in tests.
+yamp-audio = { path = "../yamp-audio" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

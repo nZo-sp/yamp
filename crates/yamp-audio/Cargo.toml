@@ -1,0 +1,26 @@
+[package]
+name = "yamp-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+audioadapter-buffers.workspace = true
+cpal.workspace = true
+realfft.workspace = true
+rtrb.workspace = true
+rubato.workspace = true
+symphonia.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+# Recording sources (monitors = loopback) on PulseAudio / PipeWire; pure Rust.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { workspace = true, features = ["pulseaudio"] }
+
+[dev-dependencies]
+yamp-library = { path = "../yamp-library" }
+tempfile.workspace = true
+
+[lints]
+workspace = true

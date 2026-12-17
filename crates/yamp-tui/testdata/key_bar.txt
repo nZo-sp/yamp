@@ -1,0 +1,162 @@
+## Queue (Queue)
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+ ^       ^^^         ^^^^^^^       ^          ^^^^^       ^       ^
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
+ ^       ^^^         ^^^^^^^       ^          ^^^^^
+
+## Queue/Filter (Filter)
+ ↓ ⏎ items  Esc clear  ? help
+ ^^^        ^^^        ^
+ ↓ ⏎ items  Esc clear  ? help
+ ^^^        ^^^        ^
+
+## Lyrics (Now playing)
+ ↑↓ PgUp PgDn scroll  ? help
+ ^^^^^^^^^^^^         ^
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
+ ^       ^^^         ^^^^^^^       ^          ^^^^^
+
+## Library (Library)
+ ⏎ a A play/end/next  o sort  i info  R rescan  ? help
+ ^^^^^                ^       ^       ^         ^
+ ⏎ a A play/end/next  o sort  i info  R rescan  ? help
+ ^^^^^                ^       ^       ^         ^
+
+## Library/Filter (Filter)
+ ↓ ⏎ items  Esc clear  ? help
+ ^^^        ^^^        ^
+ ↓ ⏎ items  Esc clear  ? help
+ ^^^        ^^^        ^
+
+## Search field (Search field)
+ ⏎ search  ↓ results  Esc clear  ? help
+ ^         ^          ^^^        ^
+ ⏎ search  ↓ results  Esc clear  ? help
+ ^         ^          ^^^        ^
+
+## Search (Search)
+ / query  o provider  u update  ⏎ a A play/end/next  d download  i info  ? help
+ ^        ^           ^         ^^^^^                ^           ^       ^
+ / query  o provider  u update  ⏎ a A play/end/next
+ ^        ^           ^         ^^^^^
+
+## Jobs (Download)
+ ⏎ a A play/end/next  i info  ? help
+ ^^^^^                ^       ^
+ ⏎ a A play/end/next  i info  ? help
+ ^^^^^                ^       ^
+
+## Eq (EQ profiles)
+ ⏎ edit  Del delete  A-↑ A-↓ move  P presets  ? help
+ ^       ^^^         ^^^^^^^       ^          ^
+ ⏎ edit  Del delete  A-↑ A-↓ move  P presets  ? help
+ ^       ^^^         ^^^^^^^       ^          ^
+
+## Eq/Profiles (EQ profiles)
+ ⏎ edit  Del delete  A-↑ A-↓ move  P presets  ? help
+ ^       ^^^         ^^^^^^^       ^          ^
+ ⏎ edit  Del delete  A-↑ A-↓ move  P presets  ? help
+ ^       ^^^         ^^^^^^^       ^          ^
+
+## Eq/Profiles/Filter (Filter)
+ ↓ ⏎ items  Esc clear  ? help
+ ^^^        ^^^        ^
+ ↓ ⏎ items  Esc clear  ? help
+ ^^^        ^^^        ^
+
+## Eq/Editor (EQ)
+ ← → band  ↑↓ PgUp PgDn gain  [ ] Q  t type  0 reset  ⏎ save  S song  T tag  Esc discard  ? help
+ ^^^       ^^^^^^^^^^^^       ^^^    ^       ^        ^       ^       ^      ^^^          ^
+ ← → band  ↑↓ PgUp PgDn gain  [ ] Q  t type  0 reset
+ ^^^       ^^^^^^^^^^^^       ^^^    ^       ^
+
+## Eq/Prompt (Prompts)
+ ⏎ Esc submit/cancel  ? help
+ ^^^^^                ^
+ ⏎ Esc submit/cancel  ? help
+ ^^^^^                ^
+
+## Logs (Logs)
+ g G top/follow  ? help
+ ^^^             ^
+ g G top/follow  ? help
+ ^^^             ^
+
+## Settings (Settings)
+ ← → change  ⏎ pick/edit  ? help
+ ^^^         ^            ^
+ ← → change  ⏎ pick/edit  ? help
+ ^^^         ^            ^
+
+## Settings/Doc (Settings)
+ ← → change  ⏎ pick/edit  ? help
+
+ ← → change  ⏎ pick/edit  ? help
+
+
+## Settings/Edit (Prompts)
+ ⏎ Esc submit/cancel  ? help
+ ^^^^^                ^
+ ⏎ Esc submit/cancel  ? help
+ ^^^^^                ^
+
+## Song (Song)
+ ⏎ play  t d tag +/-  e lyrics  F fetch  E edit  Esc close  ? help
+
+ ⏎ play  t d tag +/-  e lyrics  F fetch  E edit  Esc close
+
+
+## Song/Form (Song form)
+ Tab ↑↓ S-Tab field  ⏎ Esc save/cancel  ? help
+
+ Tab ↑↓ S-Tab field  ⏎ Esc save/cancel  ? help
+
+
+## Song/Prompt (Prompts)
+ ⏎ Esc submit/cancel  ? help
+
+ ⏎ Esc submit/cancel  ? help
+
+
+## Song/ResetConfirm (Prompts)
+ ⏎ Esc submit/cancel  ? help
+
+ ⏎ Esc submit/cancel  ? help
+
+
+## Song over Library (Song)
+ ⏎ play  t d tag +/-  e lyrics  F fetch  E edit  Esc close  ? help
+
+ ⏎ play  t d tag +/-  e lyrics  F fetch  E edit  Esc close
+
+
+## Output (Prompts)
+ ⏎ Esc submit/cancel  ? help
+
+ ⏎ Esc submit/cancel  ? help
+
+
+## Help (Queue)
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
+
+
+## Quit/Asking (Queue)
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
+
+
+## Quit/Stopping (Queue)
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
+
+
+## Delete (Queue)
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
+
+
