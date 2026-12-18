@@ -532,6 +532,16 @@ impl Dispatcher {
                 check_spectrum_fps(fps)?;
                 Err(ApiError::new(ErrorCode::InvalidRequest, "websocket only"))
             }
+            // TODO(050 task 4): the playlist methods.
+            Method::PlaylistsList {}
+            | Method::PlaylistsGet { .. }
+            | Method::PlaylistsOpen { .. }
+            | Method::PlaylistsAppend { .. }
+            | Method::PlaylistsSave { .. }
+            | Method::PlaylistsRename { .. }
+            | Method::PlaylistsDelete { .. } => {
+                Err(ApiError::internal("playlists are not implemented yet"))
+            }
             Method::EqGet {} => json(self.eq_state().await?),
             Method::EqSave { target, curve } => {
                 let curve = eq::checked_curve(&curve)?;
@@ -655,7 +665,11 @@ impl Dispatcher {
         current: Option<usize>,
     ) -> ApiResult<proto::Queue> {
         let songs = self.lib(move |lib| songs_dto(lib, &ids)).await?;
-        Ok(proto::Queue { current, songs })
+        Ok(proto::Queue {
+            current,
+            songs,
+            playlist: None,
+        })
     }
 
     pub async fn snapshot(&self) -> ApiResult<proto::Snapshot> {
@@ -665,10 +679,15 @@ impl Dispatcher {
         let song = song.and_then(|i| songs.get(i).cloned());
         Ok(proto::Snapshot {
             status: status_dto(&st, song),
-            queue: proto::Queue { current, songs },
+            queue: proto::Queue {
+                current,
+                songs,
+                playlist: None,
+            },
             audio: self.audio_status().await?,
             eq: self.eq_state().await?,
             recorder: self.recorder_status(),
+            playlists: vec![],
         })
     }
 
@@ -1171,7 +1190,11 @@ async fn bridge(
             }
             P::QueueChanged { songs, current } => {
                 match library.call(move |lib| songs_dto(lib, &songs)).await {
-                    Ok(songs) => proto::Event::QueueChanged(proto::Queue { current, songs }),
+                    Ok(songs) => proto::Event::QueueChanged(proto::Queue {
+                        current,
+                        songs,
+                        playlist: None,
+                    }),
                     Err(_) => return,
                 }
             }
@@ -1324,8 +1347,7 @@ pub fn lib_err(e: yamp_library::Error) -> ApiError {
         E::InvalidTag(..) | E::InvalidEdit(_) | E::InvalidEq(_) | E::InvalidPlaylist(_) => {
             ErrorCode::InvalidParams
         }
-        // TODO(050 task 4): `name_taken` once the proto has it.
-        E::NameTaken(_) => ErrorCode::InvalidParams,
+        E::NameTaken(_) => ErrorCode::NameTaken,
         E::SongNotFound(_) | E::NoLyrics(_) | E::PlaylistNotFound(_) => ErrorCode::NotFound,
         E::Closed => ErrorCode::Unavailable,
         E::Db(_) | E::Io(..) | E::Meta(..) | E::SchemaTooNew(..) => ErrorCode::Internal,

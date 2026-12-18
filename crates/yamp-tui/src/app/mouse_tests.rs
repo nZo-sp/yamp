@@ -52,6 +52,7 @@ async fn mouse_on_the_queue() {
     let (mut app, _rx) = owning_app();
     app.store.status = Some(playing_status(S::Playing, false));
     app.store.queue = yamp_proto::Queue {
+        playlist: None,
         current: Some(0),
         songs: (1..=5).map(song).collect(),
     };

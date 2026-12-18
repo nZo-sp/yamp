@@ -57,6 +57,7 @@ fn base() -> (App, Requests) {
     app.store.conn = Conn::Connected;
     app.store.status = Some(playing_status(yamp_proto::PlaybackState::Paused, false));
     app.store.queue = yamp_proto::Queue {
+        playlist: None,
         current: Some(0),
         songs: vec![song(1), song(2)],
     };

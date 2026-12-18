@@ -81,6 +81,7 @@ const fn p(name: &'static str, loc: In, ty: Ty, required: bool, doc: &'static st
 }
 
 const ID: Param = p("id", In::Path, Ty::Int, true, "Song id.");
+const PLAYLIST_ID: Param = p("id", In::Path, Ty::Int, true, "Playlist id.");
 const TAG: Param = p("tag", In::Path, Ty::Str, true, "Tag (trimmed, lowercased).");
 
 pub static ROUTES: &[Route] = &[
@@ -293,6 +294,71 @@ pub static ROUTES: &[Route] = &[
         summary: "Shuffle the queue while keeping the current song at its current index.",
         params: &[],
         example: Some(r#"{}"#),
+    },
+    Route {
+        verb: Verb::Get,
+        path: "/playlists",
+        method: "playlists.list",
+        summary: "Every playlist, sorted by name: `[{id, name, songs, duration_ms, updated_ms}]`.",
+        params: &[],
+        example: None,
+    },
+    Route {
+        verb: Verb::Get,
+        path: "/playlists/{id}",
+        method: "playlists.get",
+        summary: "One playlist: `{info, songs}`, the songs in order (missing ones flagged).",
+        params: &[PLAYLIST_ID],
+        example: None,
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/playlists/{id}/open",
+        method: "playlists.open",
+        summary: "Replace the queue with the playlist, link the queue to it and play the first playable song. Returns the queue.",
+        params: &[PLAYLIST_ID],
+        example: Some(r#"{}"#),
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/playlists/{id}/append",
+        method: "playlists.append",
+        summary: "Add the playlist's songs to the end of the queue (the queue's link is unchanged). Returns the queue.",
+        params: &[PLAYLIST_ID],
+        example: Some(r#"{}"#),
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/playlists/save",
+        method: "playlists.save",
+        summary: "Save the queue. Without `name`: overwrite the playlist the queue is linked to (`invalid_params` when unlinked). With `name`: save as a new playlist and link the queue to it (`name_taken`, 409, if another playlist has that name). Returns the playlist's info.",
+        params: &[p(
+            "name",
+            In::Body,
+            Ty::Str,
+            false,
+            "Name of a new playlist (trimmed, unique without regard to case).",
+        )],
+        example: Some(r#"{"name": "Road trip"}"#),
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/playlists/{id}/rename",
+        method: "playlists.rename",
+        summary: "Rename a playlist (`name_taken`, 409, if another playlist has that name). Returns its info.",
+        params: &[
+            PLAYLIST_ID,
+            p("name", In::Body, Ty::Str, true, "The new name (trimmed)."),
+        ],
+        example: Some(r#"{"name": "Summer"}"#),
+    },
+    Route {
+        verb: Verb::Delete,
+        path: "/playlists/{id}",
+        method: "playlists.delete",
+        summary: "Delete a playlist; a queue linked to it is unlinked.",
+        params: &[PLAYLIST_ID],
+        example: None,
     },
     Route {
         verb: Verb::Get,

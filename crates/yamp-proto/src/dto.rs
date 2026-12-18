@@ -215,6 +215,42 @@ pub struct Status {
 pub struct Queue {
     pub current: Option<usize>,
     pub songs: Vec<Song>,
+    /// The playlist the queue was opened from (spec 050, D3). Left out when unlinked;
+    /// missing in replies from older daemons → `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<QueueLink>,
+}
+
+/// Playlist id (the `playlists.id` row id).
+pub type PlaylistId = i64;
+
+/// The queue's link to a playlist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueLink {
+    pub id: PlaylistId,
+    pub name: String,
+    /// The queue's songs differ from the saved playlist (D8).
+    pub dirty: bool,
+}
+
+/// A playlist's summary (`playlists.list`, `playlists_changed`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaylistInfo {
+    pub id: PlaylistId,
+    pub name: String,
+    /// Entries, duplicates included.
+    pub songs: usize,
+    /// Sum of the songs' durations (unknown ones count as 0).
+    pub duration_ms: u64,
+    /// Last rename or save, unix time in ms.
+    pub updated_ms: u64,
+}
+
+/// `playlists.get`: the summary and the songs in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Playlist {
+    pub info: PlaylistInfo,
+    pub songs: Vec<Song>,
 }
 
 /// Full state, sent to every WebSocket client on connect.
@@ -230,6 +266,9 @@ pub struct Snapshot {
     /// Missing in snapshots from older daemons → idle.
     #[serde(default)]
     pub recorder: RecorderStatus,
+    /// Sorted by name. Missing in snapshots from older daemons → empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub playlists: Vec<PlaylistInfo>,
 }
 
 /// Number of EQ bands (31, 63, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz).

@@ -33,7 +33,7 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
   Names are trimmed and must not be empty. A duplicate name gives `NameTaken`. Unit tests
   cover round trips, the case-insensitive clash, the cascade when a song is deleted,
   duplicate songs and info counts/duration.
-- [ ] 2. [S] Proto: the DTOs, methods, event and error code from the spec. `Queue.playlist`
+- [x] 2. [S] Proto: the DTOs, methods, event and error code from the spec. `Queue.playlist`
   and `Snapshot.playlists` use `#[serde(default)]` and are skipped when empty or `None`.
   Serde tests cover the new shapes, and old JSON without the new fields still parses.
 - [ ] 3. [S] Player: `Command::Replace(ids)`. Empty ids give `NoMatch`. It sets the queue
@@ -49,8 +49,8 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
   - Map `NameTaken` to `name_taken`.
   - Dispatch tests cover each method, the D4 link lifetime, dirty → clean after undoing an
     edit, and save as re-linking the queue.
-- [ ] 5. [S] HTTP: the `ROUTES` entries from the spec with examples. Index/OpenAPI
-  generation picks them up, and `name_taken` → 409. Route tests.
+- [ ] 5. [S] HTTP: route tests (the `ROUTES` entries and `name_taken` → 409 came with
+  task 2, since the index test needs a route for every method).
 - [ ] 6. [S] One e2e WS test (save as → `playlists_changed`, open → `queue_changed` with
   the link, edit → dirty). Update the module docs, `docs/reference.md` and the
   `CHANGELOG.md` entry, then review this part.
@@ -58,5 +58,10 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
 ## Review notes
 - Task 1: playlist times are stored in ms (matching the wire `updated_ms`). `lib_err`
   maps `NameTaken` to `invalid_params` with a TODO until task 4 maps it to `name_taken`.
+- Task 2: `lib_err` now maps `NameTaken` to `name_taken`. The `ROUTES` entries moved here
+  from task 5 (`every_route_is_in_both_documents` needs a route per method). Until task 4,
+  dispatch answers the `playlists.*` methods with `internal` (TODO in `dispatch.rs`),
+  `Queue.playlist` is `None` and `Snapshot.playlists` is empty. The TUI ignores
+  `playlists_changed` until part 2.
 - The `mix` branch also adds migrations after 5. Merging it later means renumbering its
   migrations after master's 8.

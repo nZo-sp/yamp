@@ -44,6 +44,7 @@ async fn key_bar_clicks_press_keys() {
     let (mut app, _rx) = owning_app();
     app.store.status = Some(playing_status(yamp_proto::PlaybackState::Stopped, false));
     app.store.queue = yamp_proto::Queue {
+        playlist: None,
         current: Some(0),
         songs: vec![song(1), song(2)],
     };
@@ -201,6 +202,7 @@ async fn library_section_has_mini_player_library_and_queue() {
     app.store.position_at = Some(app.started);
     app.now = app.started;
     app.store.queue = yamp_proto::Queue {
+        playlist: None,
         current: Some(0),
         songs: vec![song(1), song(2)],
     };

@@ -11,6 +11,7 @@ fn lyrics_app() -> (App, UnboundedReceiver<ClientMsg<Tag>>) {
     let (mut app, rx) = owning_app();
     app.store.status = Some(playing_status(S::Playing, false));
     app.store.queue = yamp_proto::Queue {
+        playlist: None,
         current: Some(0),
         songs: vec![song(1)],
     };

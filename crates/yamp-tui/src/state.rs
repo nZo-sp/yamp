@@ -383,6 +383,8 @@ impl Store {
                 }
             }
             Event::LibraryChanged {} => self.library_rev += 1,
+            // The Playlists view comes with plan 050 part 2.
+            Event::PlaylistsChanged(_) => {}
             Event::SongUpdated(song) => self.update_song(&song),
             Event::DownloadProgress(job) | Event::DownloadFailed(job) => {
                 self.downloads.insert(job.id, *job);
@@ -521,12 +523,14 @@ mod tests {
                 loop_on: false,
             },
             queue: Queue {
+                playlist: None,
                 current: Some(0),
                 songs: vec![song(1, "a"), song(2, "b")],
             },
             audio: yamp_proto::AudioStatus::default(),
             eq: yamp_proto::EqState::default(),
             recorder: yamp_proto::RecorderStatus::default(),
+            playlists: vec![],
         }))
     }
 

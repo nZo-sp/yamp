@@ -7,6 +7,7 @@ async fn song_modal_opens_from_each_view_and_esc_closes() {
     let (mut app, _rx) = owning_app();
     // Now playing: the queue cursor's entry.
     app.store.queue = yamp_proto::Queue {
+        playlist: None,
         current: Some(0),
         songs: vec![song(1), song(2)],
     };

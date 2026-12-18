@@ -166,6 +166,7 @@ async fn player_events_are_bridged_with_songs() {
         state: PlaybackState::Playing
     }));
     assert!(seen.contains(&Event::QueueChanged(Queue {
+        playlist: None,
         current: Some(0),
         songs: vec![song.clone()],
     })));

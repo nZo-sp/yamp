@@ -34,6 +34,10 @@ yamp crates (the TUI links it without SQLite or audio).
    overrides}`, `SegmentMeta {artist?, album?, album_artist?, year?, genre?, tags}`,
    `Waveform {from_ms, to_ms, duration_ms, channels: [WaveChannel {min, max}]}` (u8: 0 = -1,
    128 = 0, 255 = +1); `Snapshot.recorder` (default idle); `SongId = i64`.
+   Playlists (spec 050): `PlaylistId = i64`, `PlaylistInfo {id, name, songs (entries),
+   duration_ms, updated_ms}`, `Playlist {info, songs}`, `QueueLink {id, name, dirty}`;
+   `Queue.playlist: Option<QueueLink>` and `Snapshot.playlists` (sorted by name) default
+   when absent and are left out when `None`/empty.
 - `crates/yamp-proto/src/event.rs`: `Event`.
 - `crates/yamp-proto/src/envelope.rs`: `Request`, `Response`/`Outcome`, `ServerMessage`.
 - `crates/yamp-proto/src/error.rs`: `ApiError`, `ErrorCode` (`http_status()`), `ErrorBody`.
@@ -45,7 +49,8 @@ yamp crates (the TUI links it without SQLite or audio).
   `unknown_method` for names not in `METHOD_NAMES` and `invalid_params` for bad params.
   Unknown param fields are rejected.
 - Names mirror REST: `status`, `player.{play,pause,toggle,stop,next,prev,seek,volume,loop,jump}`,
-  `queue.{get,add,clear,remove,move}`, `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,fetch_lyrics,mark_lyrics_synced,update_song,delete_song,delete_songs,reset_plays,tags,rescan}`,
+  `queue.{get,add,clear,remove,move}`, `playlists.{list,get,open,append,save,rename,delete}`
+  (`id` required except `list`/`save`; `save.name` optional, `rename.name` required), `library.{songs,song,set_tags,add_tag,remove_tag,set_lyrics,fetch_lyrics,mark_lyrics_synced,update_song,delete_song,delete_songs,reset_plays,tags,rescan}`,
    `settings.{get,set}` (including the daemon `agent_instruction`), `providers.{list,search,update}`,
    `downloads.{list,add}`, `daemon.{info,shutdown}`, `recorder.{sources,status,start,pause,
    resume,stop,sessions,session,update,waveform,detect_gaps,preview,preview_stop,save,delete}` (`start.source`, `update.{name,
@@ -62,7 +67,7 @@ yamp crates (the TUI links it without SQLite or audio).
   `ErrorCode::http_status()` (400 invalid_request/params, 403 forbidden, 404
   unknown_method/not_found, 409 empty_library, 422 no_match, 500 internal, 502
   provider_failed, 503 unavailable; recorder: 409 already_recording / not_recording /
-  session_busy, 404 no_such_source).
+  session_busy, 404 no_such_source; playlists: 409 name_taken).
 - `Status.loop_on` is `"loop"` on the wire.
 
 ## Invariants / gotchas
@@ -77,6 +82,8 @@ yamp crates (the TUI links it without SQLite or audio).
 - `EqCurve`, `EqState` and so `Method`, `Request`, `Snapshot` and `Event` hold `f32`:
   `PartialEq` only. Curve ranges are checked by the daemon, not by serde (a wrong band
   count fails to parse).
+- `Event::PlaylistsChanged` (`playlists_changed`) carries the full `[PlaylistInfo]`; a
+  link or dirty change goes through `queue_changed`.
 - `Event::EqChanged` (`eq_changed`, boxed `EqState`) is broadcast after every `eq.*`
   change and when `active`, `headroom_db` or a song profile's song changes.
 - `Event::Spectrum {bands, peaks}` (`SPECTRUM_BANDS` = 64 × `u8`; band *i* covers

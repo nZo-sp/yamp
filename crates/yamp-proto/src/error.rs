@@ -32,6 +32,8 @@ pub enum ErrorCode {
     NoSuchSource,
     /// The session is being recorded (can't be edited or deleted).
     SessionBusy,
+    /// Another playlist has this name (case-insensitive).
+    NameTaken,
     Internal,
 }
 
@@ -45,7 +47,8 @@ impl ErrorCode {
             Self::EmptyLibrary
             | Self::AlreadyRecording
             | Self::NotRecording
-            | Self::SessionBusy => 409,
+            | Self::SessionBusy
+            | Self::NameTaken => 409,
             Self::NoMatch => 422,
             Self::Internal => 500,
             Self::ProviderFailed => 502,

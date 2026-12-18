@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::dto::{
-    EnqueuePosition, EqCurve, EqTarget, LyricsFormat, ProviderEntry, Segment, SegmentMeta, SongId,
-    SongSort,
+    EnqueuePosition, EqCurve, EqTarget, LyricsFormat, PlaylistId, ProviderEntry, Segment,
+    SegmentMeta, SongId, SongSort,
 };
 use crate::error::{ApiError, ErrorCode};
 
@@ -81,6 +81,34 @@ pub enum Method {
     /// `POST /queue/shuffle`: shuffle the queue while keeping the current song at its index.
     #[serde(rename = "queue.shuffle")]
     QueueShuffle {},
+    /// `GET /playlists`: every playlist, sorted by name.
+    #[serde(rename = "playlists.list")]
+    PlaylistsList {},
+    /// `GET /playlists/{id}`: the playlist with its songs.
+    #[serde(rename = "playlists.get")]
+    PlaylistsGet { id: PlaylistId },
+    /// `POST /playlists/{id}/open`: replaces the queue with the playlist, links the queue
+    /// to it and plays the first playable song. Returns the queue.
+    #[serde(rename = "playlists.open")]
+    PlaylistsOpen { id: PlaylistId },
+    /// `POST /playlists/{id}/append`: adds the playlist's songs to the end of the queue;
+    /// the link is unchanged. Returns the queue.
+    #[serde(rename = "playlists.append")]
+    PlaylistsAppend { id: PlaylistId },
+    /// `POST /playlists/save`: without `name`, overwrites the linked playlist with the
+    /// queue (`invalid_params` when unlinked); with `name`, saves the queue as a new
+    /// playlist and links the queue to it. An empty queue is `invalid_params`.
+    #[serde(rename = "playlists.save")]
+    PlaylistsSave {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    /// `POST /playlists/{id}/rename`.
+    #[serde(rename = "playlists.rename")]
+    PlaylistsRename { id: PlaylistId, name: String },
+    /// `DELETE /playlists/{id}`: unlinks the queue if it was linked to it.
+    #[serde(rename = "playlists.delete")]
+    PlaylistsDelete { id: PlaylistId },
     /// `GET /library/songs`: `q` searches title/artist/album/path, `tags` is a tag
     /// expression, `played` keeps played (`true`) or never played (`false`) songs.
     #[serde(rename = "library.songs")]
@@ -397,6 +425,13 @@ pub const METHOD_NAMES: &[&str] = &[
     "queue.remove",
     "queue.move",
     "queue.shuffle",
+    "playlists.list",
+    "playlists.get",
+    "playlists.open",
+    "playlists.append",
+    "playlists.save",
+    "playlists.rename",
+    "playlists.delete",
     "library.songs",
     "library.song",
     "library.set_tags",

@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::{
-    AudioStatus, DownloadJob, EqState, PlaybackState, ProviderInfo, Queue, RecorderStatus,
-    Snapshot, Song,
+    AudioStatus, DownloadJob, EqState, PlaybackState, PlaylistInfo, ProviderInfo, Queue,
+    RecorderStatus, Snapshot, Song,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,6 +36,9 @@ pub enum Event {
     },
     /// Songs were added, moved, deleted or flagged missing (refetch lists).
     LibraryChanged {},
+    /// After a playlist save, rename or delete, or a song deletion that touched a
+    /// playlist: every playlist, sorted by name.
+    PlaylistsChanged(Vec<PlaylistInfo>),
     /// A song's tags or lyrics changed.
     SongUpdated(Song),
     /// A download was queued, started or progressed (at most 4 per second per job).

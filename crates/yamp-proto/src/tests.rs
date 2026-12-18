@@ -81,6 +81,18 @@ fn all_methods() -> Vec<Method> {
         },
         Method::QueueMove { from: 0, to: 3 },
         Method::QueueShuffle {},
+        Method::PlaylistsList {},
+        Method::PlaylistsGet { id: 3 },
+        Method::PlaylistsOpen { id: 3 },
+        Method::PlaylistsAppend { id: 3 },
+        Method::PlaylistsSave {
+            name: Some("Road trip".into()),
+        },
+        Method::PlaylistsRename {
+            id: 3,
+            name: "Trip".into(),
+        },
+        Method::PlaylistsDelete { id: 3 },
         Method::Songs {
             q: Some("x".into()),
             tags: None,
@@ -592,6 +604,7 @@ fn event_wire_format() {
             Event::QueueChanged(Queue {
                 current: Some(0),
                 songs: vec![song(1)],
+                playlist: None,
             }),
             json!({"event": "queue_changed", "data": {"current": 0, "songs": [{
                 "id": 1, "path": "a/1.mp3", "title": "t1", "artist": "ar", "album": null,
@@ -606,6 +619,7 @@ fn event_wire_format() {
                 audio: AudioStatus::default(),
                 eq: EqState::default(),
                 recorder: RecorderStatus::default(),
+                playlists: vec![],
             })),
             json!({"event": "snapshot", "data": {
                 "status": {
@@ -826,6 +840,112 @@ fn http_statuses() {
     assert_eq!(ErrorCode::Forbidden.http_status(), 403);
     assert_eq!(ErrorCode::Internal.http_status(), 500);
     assert_eq!(ErrorCode::ProviderFailed.http_status(), 502);
+    assert_eq!(ErrorCode::NameTaken.http_status(), 409);
+}
+
+fn playlist_info() -> PlaylistInfo {
+    PlaylistInfo {
+        id: 3,
+        name: "Road trip".into(),
+        songs: 2,
+        duration_ms: 2000,
+        updated_ms: 1_700_000_000_000,
+    }
+}
+
+#[test]
+fn playlists_wire_format() {
+    let info_json = json!({"id": 3, "name": "Road trip", "songs": 2, "duration_ms": 2000,
+                           "updated_ms": 1_700_000_000_000u64});
+    assert_eq!(serde_json::to_value(playlist_info()).unwrap(), info_json);
+    let pl = Playlist {
+        info: playlist_info(),
+        songs: vec![song(1), song(1)],
+    };
+    let v = serde_json::to_value(&pl).unwrap();
+    assert_eq!(v["info"], info_json);
+    assert_eq!(v["songs"].as_array().unwrap().len(), 2);
+    assert_eq!(serde_json::from_value::<Playlist>(v).unwrap(), pl);
+
+    // A linked queue carries the link; an unlinked one leaves it out.
+    let q = Queue {
+        current: None,
+        songs: vec![],
+        playlist: Some(QueueLink {
+            id: 3,
+            name: "Road trip".into(),
+            dirty: true,
+        }),
+    };
+    let v = serde_json::to_value(&q).unwrap();
+    assert_eq!(
+        v,
+        json!({"current": null, "songs": [],
+               "playlist": {"id": 3, "name": "Road trip", "dirty": true}})
+    );
+    assert_eq!(serde_json::from_value::<Queue>(v).unwrap(), q);
+    assert_eq!(
+        serde_json::to_value(Queue::default()).unwrap(),
+        json!({"current": null, "songs": []})
+    );
+
+    // Old JSON without the new fields still parses.
+    let old: Queue = serde_json::from_value(json!({"current": 0, "songs": []})).unwrap();
+    assert_eq!(old.playlist, None);
+    let mut snap = serde_json::to_value(Snapshot {
+        status: status(),
+        queue: Queue::default(),
+        audio: AudioStatus::default(),
+        eq: EqState::default(),
+        recorder: RecorderStatus::default(),
+        playlists: vec![playlist_info()],
+    })
+    .unwrap();
+    assert_eq!(snap["playlists"], json!([info_json]));
+    snap.as_object_mut().unwrap().remove("playlists");
+    let old: Snapshot = serde_json::from_value(snap).unwrap();
+    assert!(old.playlists.is_empty());
+
+    assert_eq!(
+        serde_json::to_value(Event::PlaylistsChanged(vec![playlist_info()])).unwrap(),
+        json!({"event": "playlists_changed", "data": [info_json]})
+    );
+    assert_eq!(
+        serde_json::to_value(ErrorCode::NameTaken).unwrap(),
+        json!("name_taken")
+    );
+
+    // Methods: names and params.
+    for (m, name, params) in [
+        (Method::PlaylistsList {}, "playlists.list", json!({})),
+        (
+            Method::PlaylistsOpen { id: 3 },
+            "playlists.open",
+            json!({"id": 3}),
+        ),
+        (
+            Method::PlaylistsSave { name: None },
+            "playlists.save",
+            json!({}),
+        ),
+        (
+            Method::PlaylistsRename {
+                id: 3,
+                name: "x".into(),
+            },
+            "playlists.rename",
+            json!({"id": 3, "name": "x"}),
+        ),
+    ] {
+        assert_eq!(m.name(), name);
+        assert_eq!(m.params(), params);
+        assert_eq!(Method::from_parts(name, params).unwrap(), m);
+    }
+    assert_eq!(
+        Method::from_parts("playlists.save", serde_json::Value::Null).unwrap(),
+        Method::PlaylistsSave { name: None }
+    );
+    assert!(Method::from_parts("playlists.get", json!({})).is_err());
 }
 
 #[test]
@@ -979,6 +1099,7 @@ fn eq_wire_format() {
             state: RecorderState::Recording,
             ..RecorderStatus::default()
         },
+        playlists: vec![],
     })
     .unwrap();
     snap.as_object_mut().unwrap().remove("eq");

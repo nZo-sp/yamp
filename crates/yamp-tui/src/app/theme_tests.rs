@@ -12,6 +12,7 @@ fn busy_app() -> (App, UnboundedReceiver<ClientMsg<Tag>>) {
     app.store.position_at = Some(app.started);
     app.now = app.started;
     app.store.queue = yamp_proto::Queue {
+        playlist: None,
         current: Some(0),
         songs: vec![song(1), song(2)],
     };

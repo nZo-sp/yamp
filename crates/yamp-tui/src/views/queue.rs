@@ -282,6 +282,7 @@ mod tests {
 
     fn queue(n: i64, current: Option<usize>) -> Queue {
         Queue {
+            playlist: None,
             current,
             songs: (1..=n)
                 .map(|id| Song {
