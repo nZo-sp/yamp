@@ -48,11 +48,31 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   default 400; `peak_fall_ms` (full-height fall time), one of `PEAK_FALL_CHOICES`
   250..2000, default 750; `editor`, blank by default; `show_spectrum` / `show_lyrics` /
   `show_queue`, the Now playing panes (`shows`/`toggle` by `NowPane`), default off/on/on;
-  `seen_notices`, ids of closed one-time notices, unknown ids kept), TOML at `path_from_env()` =
+  `seen_notices`, ids of closed one-time notices, unknown ids kept; `style` /
+  `palette`, names from `UiStyle::NAMES` / `Palette::NAMES`, default `classic` /
+  `terminal`, `theme()` builds the `Theme`), TOML at `path_from_env()` =
   `$XDG_CONFIG_HOME/yamp/tui.toml` (else `~/.config/…`; `%APPDATA%\yamp\tui.toml` on Windows; `~/Library/Application Support/yamp/tui.toml` on macOS, XDG ignored, `macos_path` pure). `load` → defaults when missing
   (no warning) or unreadable/invalid/out of range (with a warning); `save` creates the
   folder. `lib::run` calls `App::load_settings` (a warning → error toast); nothing is
   written until a setting changes (`App::save_settings`, errors → toast).
+- `crates/yamp-tui/src/theme.rs` (spec 049): `UiStyle` (`Classic` | `Filled`), `Palette`
+  (one `Style` per semantic role: surfaces `base`/`surface`/`surface_alt`/`strip`/`screen`,
+  text, interaction, status, levels, data, devices, `deck: Deck`, `backdrop`; built-ins
+  `TERMINAL`, `GRAPHITE`, `AMBER`, `LIGHT`, `Palette::named`), `Theme { style, palette }`
+  (`Copy`, `App.theme`, rebuilt by `App::apply_settings`; default classic + terminal =
+  the original look). Classic never paints surfaces and keeps the terminal's default text
+  (`surface()` / `text()` return an empty style). The chrome API is the one place that
+  switches on the style: `pane(f, area, title, focused)`, `boxed`, `floating`, `popup`,
+  `toast`, `nav_frame` / `nav_titles` / `nav_chip` / `nav_sep`, `backdrop`, `fill`,
+  `cursor(focused)`, `hints`; each returns the same inner rect (1 cell in) in both
+  styles, so layouts and hit areas don't move. Filled (`Theme::panel`): the inside
+  cleared to `surface` + `text`; the top row a title strip (`strip` + `dim`, focused:
+  `accent` fill, `on_accent` bold) or, without a title, a `▄` cap with `▗ ▖` corners;
+  sides `▐ ▌` and bottom `▀` with `▝ ▘` corners in the edge colour (focused: accent,
+  else the panel colour, so no frame shows); the outer half of an edge cell keeps the
+  cell's background (`base`, or the backdrop under a floating box). `views::draw` fills
+  the whole frame with `base` first. `mod theme` keeps `#[allow(dead_code)]` until
+  every view uses roles (plan 049 part 2).
 - `crates/yamp-tui/src/notice.rs`: `Notice { text, level: Info | Error, until }`, the
   toast; info expires after `INFO_TTL` (3 s), errors after `ERROR_TTL` (5 s).
 - `crates/yamp-tui/src/lrc.rs`: `Lrc::parse(text)` (L10: `[mm:ss(.f{1,3})]` stamps, several per
@@ -432,7 +452,11 @@ the row (also with no items, so the owner's keys stay reachable); other keys (`T
 `↑`/`↓`, `g`/`G`/`Home`/`End`, `PgUp`/`PgDn` (the height of the last draw); `↑` on the
 first item or `/` go to the filter row. Editing the query puts the cursor on the best
 match. The filter row shows ` / filter` (dim) or the query, and `shown/total` while
-filtered; the cursor row is reversed. While on it the pane's `KeyLayer::child` is `Filter(p)`, so the
+filtered; the cursor row is `Theme::cursor(focused)` (`cursor` / `cursor_inactive`,
+both reversed in `terminal`), marked rows `highlight` bold, the query and fuzzy marks
+`highlight` (`highlighted(text, marks, base, mark)` / `highlighted_parts`: callers pass
+`palette.highlight`), empty/no-match text `dim`. Filled: odd items (by item index) on
+`surface_alt`, a zebra over the panel's `surface`. While on it the pane's `KeyLayer::child` is `Filter(p)`, so the
 path ends there and the key bar shows the `Filter` section. `draw_with` adds an `info` text (dim, right of the filter row) and a
 `header` row above the items. Users: Logs, Queue, Library, Download jobs. No list uses `j`/`k` (F3).
 
@@ -722,7 +746,10 @@ toast, as are daemon `error` events.
 connected, yellow connecting, red disconnected); when not connected the right of the top
 border says `connecting…` or `disconnected · retry in Ns` (rounded up). Inside, the
 section buttons ` Now playing │ Library │ Download │ EQ │ Logs │ Settings ` (` ♪` while playing), the
-active one bold reversed; each button (with its padding) is a `Hit::Nav(View)`.
+active one bold `cursor`; each button (with its padding) is a `Hit::Nav(View)`. Filled:
+a capped panel, the buttons are `surface_alt` chips (current: accent fill) one cell apart,
+and ` yamp ` plus the status notes sit right-aligned in the chip row when they fit
+(the buttons keep their classic x positions).
 
 ## Key bar
 The bottom row (K1, `draw_key_bar`): `help::bar_entries(App::hint_context())` (the
@@ -730,7 +757,8 @@ help section's entries with a hint label, then `? help`; the section comes from 
 `App::main_path` (below the overlays): `Song(Form)` → `Song form`, other song sub-layers,
 `SettingsEdit` and `Modal(Output)` → `Prompts`, `Filter(Search)` → `Search field`, other
 `Filter` → `Filter`, `Modal(Song)` → `Song`, `Pane(p)` → `Pane::section()`), as many whole
-entries as `help::fit` lets in. Key tokens are black on cyan, labels plain. Every token
+entries as `help::fit` lets in. Key tokens are `Theme::accent_fill` (black on cyan in
+`terminal`), labels plain (filled: on `base`). Every token
 `help::parse_key` understands (`⏎`, `Esc`, `Del`, `Ins`, `A-↑`, `A-↓`, `Tab`, `S-Tab`, `PgUp`, `PgDn`, `↑`, `↓`,
 `space`, one printable char, `C-x`) is a `Hit::Key(KeyEvent)`; the label presses the
 entry's first such key. A click → `MouseAction::Key` → `App::on_key`, so it goes through the
@@ -740,8 +768,8 @@ The key bar takes the whole row; it is dimmed (still clickable) while a popup is
 ## Toasts
 `App.notice` (spec 011 T1), set by `App::notify` (`info` / `error`; also logged); a newer one
 replaces the older. `draw_toast`: a rounded box in the bottom-right corner of the main
-area, just above the key bar, at most 60 cells wide, text word-wrapped (`wrap`); red bold
-for errors. It expires through a `select!` branch that sleeps until `notice.until` (info
+area, just above the key bar, at most 60 cells wide, text word-wrapped (`wrap`); `error`
+bold for errors. Drawn by `Theme::toast` (filled: a capped panel, edge `error` or `strip`). It expires through a `select!` branch that sleeps until `notice.until` (info
 3 s, error 5 s); a new command also clears an info toast. Drawn last, over popups, the help
 and the quit dialog. Connect (T2): the first connect gives no toast when `owned_pid` is set
 (this process started the daemon; only logged), else `connected`; every later connect

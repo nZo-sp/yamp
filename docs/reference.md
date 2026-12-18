@@ -97,6 +97,13 @@ The main views are:
   add, `d` remove. Provider changes apply after a daemon restart and only while the
   daemon listens on localhost (see [providers.md](providers.md)).
 
+**Style and palette.** Settings → TUI has two rows, **Style** and **Palette**, saved in
+`tui.toml` as `style` and `palette`. Style `classic` (default) draws line borders on the
+terminal's own background; `filled` draws solid panels with no line borders (some fonts
+show thin seams between half blocks; `classic` avoids them). Palette `terminal` (default)
+uses the terminal's ANSI colours; `graphite`, `amber` and `light` use the 256-colour
+palette. Any style works with any palette, and a change applies at once.
+
 In lists, `Enter` acts on the selected row. Double-clicking a row does the
 same thing. The mouse works for navigation, transport controls, volume,
 seeking, and list selection. Because the TUI captures the mouse, use

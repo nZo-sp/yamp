@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/049-themes.md
 depends_on: []
 ---
@@ -57,7 +57,7 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
   `highlight` bold, filter query and fuzzy marks → `highlight`, empty/no-match → `dim`;
   filled: zebra rows (`surface`/`surface_alt`). Existing list tests updated to check
   roles. Classic + terminal unchanged.
-- [ ] 7. [S] Remove the `#[allow(dead_code)]` on `mod theme` if part 2 is done, else leave it for part 2. Docs: `docs/modules/tui.md` (theme module, settings, chrome API, filled
+- [x] 7. [S] Remove the `#[allow(dead_code)]` on `mod theme` if part 2 is done, else leave it for part 2. Docs: `docs/modules/tui.md` (theme module, settings, chrome API, filled
   rules), `docs/reference.md` (`tui.toml` `style` / `palette`). Review part 1, status
   `done`.
 
@@ -74,3 +74,5 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
 - Task 6: `highlighted` / `highlighted_parts` take the mark style (callers pass
   `palette.highlight`); `ListPane::draw` / `draw_with` take the theme. Zebra parity
   follows the item index, so rows don't flicker while scrolling.
+- Task 7 / review: `mod theme` keeps `#[allow(dead_code)]` (part 2 removes it). Views'
+  own content still uses fixed colours (part 2). The CHANGELOG entry waits for part 2.
