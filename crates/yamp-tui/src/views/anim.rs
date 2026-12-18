@@ -3,9 +3,11 @@
 
 use std::time::Duration;
 
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use yamp_proto::PlaybackState;
+
+use crate::theme::{Palette, Theme};
 
 /// Bar glyphs by eighths, 0 (empty) to 8 (full cell).
 const EIGHTHS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
@@ -13,7 +15,14 @@ const EIGHTHS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇'
 /// A fake equalizer, `width` columns × `height` rows (top row first). It moves while
 /// playing, is a row of flat bars while paused and is empty (no lines) when stopped.
 /// Not real audio: each column mixes two sine waves with its own speeds and phases.
-pub fn equalizer(width: u16, height: u16, state: PlaybackState, t: Duration) -> Vec<Line<'static>> {
+/// Rows are coloured by [`level_style`]; filled, empty cells show the [`floor`].
+pub fn equalizer(
+    width: u16,
+    height: u16,
+    state: PlaybackState,
+    t: Duration,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     if state == PlaybackState::Stopped || width == 0 || height == 0 {
         return vec![];
     }
@@ -34,42 +43,69 @@ pub fn equalizer(width: u16, height: u16, state: PlaybackState, t: Duration) -> 
             _ => 1,
         })
         .collect();
-    bars(&levels, height, eq_color)
-}
-
-/// Bars of `levels` (in eighths of a cell, at most `height * 8`), `height` rows, top row
-/// first; `color(row, height)` colors each row.
-fn bars(levels: &[u32], height: u16, color: fn(u16, u16) -> Color) -> Vec<Line<'static>> {
+    let floor = floor(theme).map(|s| ('▁', s));
     (0..height)
         .map(|row| {
             // Eighths already covered by the rows below this one.
             let below = u32::from(height - 1 - row) * 8;
-            let color = color(row, height);
-            let text: String = levels
+            let cells = levels
                 .iter()
-                .map(|&l| EIGHTHS[l.saturating_sub(below).min(8) as usize])
-                .collect();
-            Line::from(Span::styled(text, Style::new().fg(color)))
+                .map(|&l| EIGHTHS[l.saturating_sub(below).min(8) as usize]);
+            bar_row(cells, level_style(row, height, theme.palette), floor)
         })
         .collect()
 }
 
-/// Row colours, top row = 0: up to 2 rows, the top one yellow over green; taller (the EQ
-/// view's spectrum), a meter gradient: the top fifth red, the next three tenths yellow,
-/// the bottom half green.
-pub fn eq_color(row: u16, height: u16) -> Color {
+/// The style of an unlit bar cell: a faint `disabled` floor in the filled style, none
+/// (blank) in the classic one.
+pub fn floor(theme: &Theme) -> Option<Style> {
+    theme.is_filled().then_some(theme.palette.disabled)
+}
+
+/// One row of bar `cells` (`' '` = unlit) in `style`; with a `floor`, unlit cells show
+/// its glyph in its style.
+pub fn bar_row(
+    cells: impl Iterator<Item = char>,
+    style: Style,
+    floor: Option<(char, Style)>,
+) -> Line<'static> {
+    let Some((glyph, faint)) = floor else {
+        return Line::from(Span::styled(cells.collect::<String>(), style));
+    };
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut run = String::new();
+    let mut lit = true;
+    for c in cells {
+        let is_lit = c != ' ';
+        if is_lit != lit && !run.is_empty() {
+            let s = if lit { style } else { faint };
+            spans.push(Span::styled(std::mem::take(&mut run), s));
+        }
+        lit = is_lit;
+        run.push(if is_lit { c } else { glyph });
+    }
+    if !run.is_empty() {
+        spans.push(Span::styled(run, if lit { style } else { faint }));
+    }
+    Line::from(spans)
+}
+
+/// Row styles, top row = 0: up to 2 rows, the top one `level_mid` over `level_low`;
+/// taller (the big spectra), a meter gradient: the top fifth `level_high`, the next three
+/// tenths `level_mid`, the bottom half `level_low`.
+pub fn level_style(row: u16, height: u16, p: &Palette) -> Style {
     if height <= 2 {
         return if height > 1 && row == 0 {
-            Color::Yellow
+            p.level_mid
         } else {
-            Color::Green
+            p.level_low
         };
     }
     // Tenths from the top.
     match u32::from(row) * 10 / u32::from(height) {
-        0..=1 => Color::Red,
-        2..=4 => Color::Yellow,
-        _ => Color::Green,
+        0..=1 => p.level_high,
+        2..=4 => p.level_mid,
+        _ => p.level_low,
     }
 }
 
@@ -130,17 +166,45 @@ fn str_width(s: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{AMBER, TERMINAL, UiStyle};
+    use ratatui::style::Color;
 
     #[test]
-    fn eq_color_is_a_meter_gradient_when_tall() {
-        assert_eq!([eq_color(0, 1)], [Color::Green]);
-        assert_eq!(
-            [eq_color(0, 2), eq_color(1, 2)],
-            [Color::Yellow, Color::Green]
-        );
-        let tall: Vec<Color> = (0..10).map(|r| eq_color(r, 10)).collect();
+    fn level_style_is_a_meter_gradient_when_tall() {
+        let color = |r, h| level_style(r, h, &TERMINAL).fg.unwrap();
+        assert_eq!([color(0, 1)], [Color::Green]);
+        assert_eq!([color(0, 2), color(1, 2)], [Color::Yellow, Color::Green]);
+        let tall: Vec<Color> = (0..10).map(|r| color(r, 10)).collect();
         use Color::{Green as G, Red as R, Yellow as Y};
         assert_eq!(tall, [R, R, Y, Y, Y, G, G, G, G, G]);
+    }
+
+    #[test]
+    fn filled_bars_show_a_faint_floor() {
+        let style = Style::new().fg(Color::Green);
+        let row = |floor| bar_row("▁  █".chars(), style, floor).spans;
+        // Classic: one span, blanks stay blank.
+        assert_eq!(row(None), [Span::styled("▁  █", style)]);
+        let faint = Style::new().fg(Color::DarkGray);
+        assert_eq!(
+            row(Some(('▁', faint))),
+            [
+                Span::styled("▁", style),
+                Span::styled("▁▁", faint),
+                Span::styled("█", style)
+            ]
+        );
+        let filled = Theme {
+            style: UiStyle::Filled,
+            palette: &AMBER,
+        };
+        assert_eq!(floor(&Theme::default()), None);
+        assert_eq!(floor(&filled), Some(AMBER.disabled));
+        let t = Duration::from_millis(1234);
+        let paused = equalizer(4, 2, Paused, t, &filled);
+        assert_eq!(text(&paused), ["▁▁▁▁", "▁▁▁▁"]);
+        assert_eq!(paused[0].spans[0].style, AMBER.disabled);
+        assert_eq!(paused[1].spans[0].style, AMBER.level_low);
     }
     use PlaybackState::{Paused, Playing, Stopped};
 
@@ -151,17 +215,29 @@ mod tests {
     #[test]
     fn equalizer_by_state() {
         let t = Duration::from_millis(1234);
-        assert!(equalizer(8, 2, Stopped, t).is_empty());
-        assert_eq!(text(&equalizer(4, 2, Paused, t)), ["    ", "▁▁▁▁"]);
-        let a = equalizer(16, 2, Playing, t);
+        assert!(equalizer(8, 2, Stopped, t, &Theme::default()).is_empty());
+        assert_eq!(
+            text(&equalizer(4, 2, Paused, t, &Theme::default())),
+            ["    ", "▁▁▁▁"]
+        );
+        let a = equalizer(16, 2, Playing, t, &Theme::default());
         assert_eq!(a.len(), 2);
         assert!(a.iter().all(|l| l.width() == 16));
         // It moves, and it is deterministic.
         assert_ne!(
             text(&a),
-            text(&equalizer(16, 2, Playing, t + Duration::from_millis(100)))
+            text(&equalizer(
+                16,
+                2,
+                Playing,
+                t + Duration::from_millis(100),
+                &Theme::default()
+            ))
         );
-        assert_eq!(text(&a), text(&equalizer(16, 2, Playing, t)));
+        assert_eq!(
+            text(&a),
+            text(&equalizer(16, 2, Playing, t, &Theme::default()))
+        );
         // Every column shows at least a sliver at the bottom.
         assert!(!a[1].to_string().contains(' '));
     }

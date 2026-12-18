@@ -1057,7 +1057,7 @@ fn draw_spectrum(f: &mut Frame, area: Rect, app: &App) {
             }
         }
     }
-    draw_labels(f, labels);
+    draw_labels(f, labels, app);
 }
 
 /// A big spectrum's inside split into the bars and the frequency label row under them.
@@ -1066,17 +1066,19 @@ pub(super) fn bar_areas(inner: Rect) -> [Rect; 2] {
     Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner)
 }
 
-/// The live spectrum as braille bars with peak dots in `area`, in playback `state`
-/// (nothing when stopped).
+/// The live spectrum as braille bars with peak dots in `area` (filled: on the `screen`),
+/// in playback `state` (nothing when stopped).
 pub(super) fn draw_bars(f: &mut Frame, area: Rect, app: &App, state: PlaybackState) {
     let bands: [u8; SPECTRUM_BANDS] = app.store.spectrum.levels(app.now);
     let peaks = app.store.spectrum.peaks(app.now);
-    let lines = super::spectrum::equalizer(&bands, &peaks, area.width, area.height, state);
+    let (w, h) = (area.width, area.height);
+    let lines = super::spectrum::equalizer(&bands, &peaks, w, h, state, &app.theme);
+    app.theme.screen(f.buffer_mut(), area);
     f.render_widget(Paragraph::new(lines), area);
 }
 
-/// The frequency labels on the spectrum's log axis, across `labels`.
-pub(super) fn draw_labels(f: &mut Frame, labels: Rect) {
+/// The frequency labels on the spectrum's log axis, across `labels`, in `dim`.
+pub(super) fn draw_labels(f: &mut Frame, labels: Rect, app: &App) {
     let mut row = vec![' '; usize::from(labels.width)];
     for hz in SPECTRUM_LABELS {
         let text = fmt_hz(hz);
@@ -1090,7 +1092,8 @@ pub(super) fn draw_labels(f: &mut Frame, labels: Rect) {
             }
         }
     }
-    f.render_widget(Line::raw(row.into_iter().collect::<String>()).dim(), labels);
+    let text = row.into_iter().collect::<String>();
+    f.render_widget(Line::styled(text, app.theme.palette.dim), labels);
 }
 
 #[cfg(test)]

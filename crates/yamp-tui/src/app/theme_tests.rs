@@ -186,3 +186,28 @@ async fn filled_box_has_a_screen_window_and_half_block_keys() {
     assert_eq!(buf[(next, 10)].fg, p.key_edge.fg.unwrap());
     assert_eq!(buf[(next, 12)].symbol(), "▀");
 }
+
+#[tokio::test]
+async fn filled_spectrum_sits_on_the_screen_with_a_floor() {
+    let (mut app, _rx) = busy_app();
+    app.notice = None;
+    app.switch_view(View::NowPlaying);
+    app.settings
+        .toggle(crate::views::now_playing::NowPane::Spectrum);
+    app.store.spectrum.push(&[0; 64], None, app.now);
+    let p = &crate::theme::GRAPHITE;
+    app.theme = filled(p);
+    let buf = render(&app, 100, 40);
+    let r = rows(&buf);
+    let (sy, _) = row_with(&r, " Spectrum ").unwrap();
+    // First bar row: silence lights only the bottom dots, so it is all floor on the screen.
+    let (x, y) = (2, sy as u16 + 1);
+    assert_eq!(buf[(x, y)].symbol(), "⣀");
+    assert_eq!(buf[(x, y)].fg, p.disabled.fg.unwrap());
+    assert_eq!(buf[(x, y)].bg, p.screen.bg.unwrap());
+    // The labels row (under the bars) is dim on the panel.
+    let (ly, lrow) = row_with(&r, "1k").unwrap();
+    let lx = col(lrow, "1k");
+    assert_eq!(buf[(lx, ly as u16)].fg, p.dim.fg.unwrap());
+    assert_eq!(buf[(lx, ly as u16)].bg, p.surface.bg.unwrap());
+}

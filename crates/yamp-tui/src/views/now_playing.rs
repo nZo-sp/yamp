@@ -485,7 +485,7 @@ fn draw_spectrum(f: &mut Frame, area: Rect, app: &App) {
     let [bars, labels] = super::eq::bar_areas(inner);
     let shown = note.map_or(state, |_| PlaybackState::Stopped);
     super::eq::draw_bars(f, bars, app, shown);
-    super::eq::draw_labels(f, labels);
+    super::eq::draw_labels(f, labels, app);
 }
 
 /// Output picker shared by the Now playing shortcut and the Settings output choice.
@@ -647,13 +647,16 @@ fn draw_full(f: &mut Frame, area: Rect, app: &App, status: &Status) {
         f.render_widget(Paragraph::new(level_meters(levels, peaks, p)), eq);
     } else if app.store.current_song().is_some() {
         // The real spectrum (S4); the fake animation for a daemon without one (S9).
+        let theme = &app.theme;
         let lines = if app.store.spectrum.unsupported {
-            anim::equalizer(eq.width, eq.height, status.state, app.anim_time())
+            anim::equalizer(eq.width, eq.height, status.state, app.anim_time(), theme)
         } else {
             let bands = app.store.spectrum.levels(app.now);
             let peaks = app.store.spectrum.peaks(app.now);
-            super::spectrum::equalizer(&bands, &peaks, eq.width, eq.height, status.state)
+            let (w, h) = (eq.width, eq.height);
+            super::spectrum::equalizer(&bands, &peaks, w, h, status.state, theme)
         };
+        theme.screen(f.buffer_mut(), eq);
         f.render_widget(Paragraph::new(lines), eq);
     }
     f.render_widget(led_volume(status.volume, p), vol);
@@ -682,7 +685,13 @@ fn draw_compact(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     f.render_widget(title_line(app, status, title.width, Style::new()), title);
     // The compact layout doesn't subscribe to the spectrum (S7): fake animation.
     if app.store.current_song().is_some() {
-        let lines = anim::equalizer(EQ_WIDTH, eq.height, status.state, app.anim_time());
+        let t = app.anim_time();
+        let lines = anim::equalizer(EQ_WIDTH, eq.height, status.state, t, &app.theme);
+        let bars = Rect {
+            width: EQ_WIDTH.min(eq.width),
+            ..eq
+        };
+        app.theme.screen(f.buffer_mut(), bars);
         f.render_widget(Paragraph::new(lines), eq);
     }
     if let Some(s) = app.store.current_song() {
@@ -791,13 +800,15 @@ pub fn draw_mini(f: &mut Frame, area: Rect, app: &App) {
     if let Some(spectrum) = spectrum
         && app.store.current_song().is_some()
     {
+        let theme = &app.theme;
         let lines = if app.store.spectrum.unsupported {
-            anim::equalizer(spectrum.width, 1, status.state, app.anim_time())
+            anim::equalizer(spectrum.width, 1, status.state, app.anim_time(), theme)
         } else {
             let bands = app.store.spectrum.levels(app.now);
             // One row (4 dots) is too coarse for peak dots: none here.
-            super::spectrum::equalizer(&bands, &[], spectrum.width, 1, status.state)
+            super::spectrum::equalizer(&bands, &[], spectrum.width, 1, status.state, theme)
         };
+        theme.screen(f.buffer_mut(), spectrum);
         f.render_widget(Paragraph::new(lines), spectrum);
     }
     draw_progress(f, progress, app, status);

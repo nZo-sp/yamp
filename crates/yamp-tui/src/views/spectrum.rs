@@ -1,11 +1,11 @@
 //! The live spectrum (spec 006): the daemon's 64 bands grouped into screen columns, drawn
 //! as the small equalizer of the player box.
 
-use ratatui::style::{Color, Style};
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use yamp_proto::PlaybackState;
 
 use super::anim;
+use crate::theme::Theme;
 
 /// The bands grouped into `width` columns, each the max of its group (S4). With more
 /// columns than bands, neighbouring columns repeat a band.
@@ -27,12 +27,15 @@ pub fn columns(bands: &[u8], width: u16) -> Vec<u8> {
 /// in braille dots (two bars per cell, so bars stay apart when all are full): moving while
 /// playing (at least one dot per bar) with one dot for each bar's `peaks` (0..=255, same
 /// layout as `bands`; empty = no peak dots) above it, flat while paused, empty (no lines) when stopped.
+/// Rows are coloured by [`anim::level_style`] (peak dots share their bar's cell, so its
+/// colour); filled, unlit cells show the faint [`anim::floor`].
 pub fn equalizer(
     bands: &[u8],
     peaks: &[u8],
     width: u16,
     height: u16,
     state: PlaybackState,
+    theme: &Theme,
 ) -> Vec<Line<'static>> {
     let Some(levels) = levels(bands, width, height, state) else {
         return Vec::new();
@@ -41,7 +44,7 @@ pub fn equalizer(
         PlaybackState::Playing => to_dots(peaks, width, height),
         _ => Vec::new(),
     };
-    braille(&levels, &peaks, height, anim::eq_color)
+    braille(&levels, &peaks, height, theme)
 }
 
 /// Dot rows per cell, and the bits of a braille cell's left / right dot column, bottom dot
@@ -72,14 +75,9 @@ fn to_dots(values: &[u8], width: u16, height: u16) -> Vec<u32> {
 }
 
 /// Braille bars: `levels` (in dots, two per cell) over `height` rows, top row first, plus
-/// a single dot at each bar's `peaks` height when it is above the bar (missing = none);
-/// `color(row, height)` colors each row.
-fn braille(
-    levels: &[u32],
-    peaks: &[u32],
-    height: u16,
-    color: fn(u16, u16) -> Color,
-) -> Vec<Line<'static>> {
+/// a single dot at each bar's `peaks` height when it is above the bar (missing = none).
+fn braille(levels: &[u32], peaks: &[u32], height: u16, theme: &Theme) -> Vec<Line<'static>> {
+    let floor = anim::floor(theme).map(|s| ('⣀', s));
     // The bits of one bar in this row: `level` and `peak` are counted from the row's bottom.
     let dots = |bits: &[u32; 4], level: u32, peak: u32| -> u32 {
         let bar: u32 = bits[..level.min(DOTS) as usize].iter().sum();
@@ -95,20 +93,18 @@ fn braille(
             // Dots already covered by the rows below this one.
             let below = u32::from(height - 1 - row) * DOTS;
             let rel = |v: &[u32], i: usize| v.get(i).map_or(0, |x| x.saturating_sub(below));
-            let text: String = (0..levels.len())
-                .step_by(2)
-                .map(|i| {
-                    let code = dots(&LEFT, rel(levels, i), rel(peaks, i))
-                        | dots(&RIGHT, rel(levels, i + 1), rel(peaks, i + 1));
-                    // Nothing in the cell: a space, so empty space isn't a blank glyph.
-                    if code == 0 {
-                        ' '
-                    } else {
-                        char::from_u32(0x2800 + code).unwrap_or(' ')
-                    }
-                })
-                .collect();
-            Line::from(Span::styled(text, Style::new().fg(color(row, height))))
+            let cells = (0..levels.len()).step_by(2).map(|i| {
+                let code = dots(&LEFT, rel(levels, i), rel(peaks, i))
+                    | dots(&RIGHT, rel(levels, i + 1), rel(peaks, i + 1));
+                // Nothing in the cell: a space, so empty space isn't a blank glyph.
+                if code == 0 {
+                    ' '
+                } else {
+                    char::from_u32(0x2800 + code).unwrap_or(' ')
+                }
+            });
+            let style = anim::level_style(row, height, theme.palette);
+            anim::bar_row(cells, style, floor)
         })
         .collect()
 }
@@ -140,11 +136,14 @@ mod tests {
         bands[32..48].fill(255);
         bands[48..64].fill(64);
         assert_eq!(
-            text(&equalizer(&bands, &bands, 2, 2, Playing)),
+            text(&equalizer(&bands, &bands, 2, 2, Playing, &Theme::default())),
             [" ⡇", "⢸⣧"].map(String::from)
         );
-        assert_eq!(text(&equalizer(&bands, &bands, 2, 2, Paused)), ["  ", "⣀⣀"]);
-        assert!(equalizer(&bands, &bands, 2, 2, Stopped).is_empty());
+        assert_eq!(
+            text(&equalizer(&bands, &bands, 2, 2, Paused, &Theme::default())),
+            ["  ", "⣀⣀"]
+        );
+        assert!(equalizer(&bands, &bands, 2, 2, Stopped, &Theme::default()).is_empty());
     }
 
     #[test]
@@ -156,10 +155,19 @@ mod tests {
         let mut peaks = bands;
         peaks[..32].fill(223);
         // Top row: left dot 3 (peak 7 - 4 below) + right full; bottom: right full only.
-        assert_eq!(text(&equalizer(&bands, &peaks, 1, 2, Playing)), ["⢺", "⢸"]);
+        assert_eq!(
+            text(&equalizer(&bands, &peaks, 1, 2, Playing, &Theme::default())),
+            ["⢺", "⢸"]
+        );
         // No peaks given: none drawn.
-        assert_eq!(text(&equalizer(&bands, &[], 1, 2, Playing)), ["⢸", "⢸"]);
+        assert_eq!(
+            text(&equalizer(&bands, &[], 1, 2, Playing, &Theme::default())),
+            ["⢸", "⢸"]
+        );
         // Paused: no peaks.
-        assert_eq!(text(&equalizer(&bands, &peaks, 1, 2, Paused)), [" ", "⣀"]);
+        assert_eq!(
+            text(&equalizer(&bands, &peaks, 1, 2, Paused, &Theme::default())),
+            [" ", "⣀"]
+        );
     }
 }

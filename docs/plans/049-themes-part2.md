@@ -31,10 +31,13 @@ Invariant for every task: classic + `terminal` renders exactly as before.
   level meters and volume LEDs (`level_*`, `accent`, `disabled`), boombox keys
   (`key_face`/`key_edge`/`key_shadow`, pressed = `active`; filled: half-block edges over
   `surface`), compact box, mini player badges (`record`). Tests updated to roles.
-- [ ] 2. [M] Spectra: `spectrum::equalizer` and `anim::equalizer`/`eq_color` take the
+- [x] 2. [M] Spectra: `spectrum::equalizer` and `anim::equalizer`/`eq_color` take the
   palette (`level_low/mid/high`, `peak`, `disabled`); filled: bars area on `screen` with
   the faint `disabled` floor; frequency labels `dim`. Used by the Now playing Spectrum
   pane, the box panel, the mini player and the EQ view.
+  Done: both take the `Theme`; `eq_color` became `anim::level_style`. Peak dots share
+  their bar's braille cell, so they keep the row's level colour (`peak` is unused for
+  now). Floor: `⣀` (braille) / `▁` (fake bars) in `disabled` on unlit cells.
 - [ ] 3. [M] Lyrics pane (current line `highlight` bold, others `dim`, `needs sync`
   title), queue (playing entry `active` bold, `(missing)` `error`), song modal
   (`error`, `dim`, form highlights).
