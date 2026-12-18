@@ -54,8 +54,7 @@ async fn playlists_view_lists_playlists_beside_the_queue() {
     );
     let (_, mix) = row_with(&r, "mix").unwrap();
     assert!(mix.contains(" 2     2:05 ") && !mix.contains('●'), "{mix}");
-    let (_, road) = row_with(&r, "road").unwrap();
-    assert!(road.contains("● road"), "{road}");
+    assert!(row_with(&r, "● road").is_some(), "{r:#?}");
     // `↓` moves, `/` filters by name.
     app.on_key(key(KeyCode::Down));
     assert_eq!(app.playlists.selected().unwrap().name, "road");
@@ -193,4 +192,89 @@ async fn no_playlist_no_action() {
     }
     assert!(sent(&mut rx).is_empty());
     assert!(app.modals.is_empty() && app.delete_prompt.is_none());
+}
+
+#[tokio::test]
+async fn queue_title_names_the_linked_playlist() {
+    let (mut app, _rx) = playlists_app();
+    let r = rows(&render(&app, 120, 20));
+    assert!(row_with(&r, "Queue (2) · road ").is_some(), "{r:?}");
+    assert!(row_with(&r, "modified").is_none(), "{r:?}");
+    app.store.queue.playlist.as_mut().unwrap().dirty = true;
+    let r = rows(&render(&app, 120, 20));
+    assert!(
+        row_with(&r, "Queue (2) · road • modified ").is_some(),
+        "{r:?}"
+    );
+    // Unlinked: the plain title.
+    app.store.queue.playlist = None;
+    let r = rows(&render(&app, 120, 20));
+    assert!(row_with(&r, " Queue (2) ─").is_some(), "{r:?}");
+}
+
+#[tokio::test]
+async fn queue_saves_to_its_playlist_or_as_a_new_one() {
+    let (mut app, mut rx) = capturing_app();
+    // From the queue pane of any view (here Now playing).
+    app.switch_view(View::NowPlaying);
+    sent(&mut rx);
+    assert_eq!(app.pane(), Pane::Queue);
+    // Linked: `w` overwrites the playlist at once.
+    app.on_key(key(KeyCode::Char('w')));
+    let got: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert_eq!(
+        got,
+        vec![(
+            Method::PlaylistsSave { name: None },
+            Tag::Playlist("saved \"road\"".into())
+        )]
+    );
+    app.on_reply(
+        Tag::Playlist("saved \"road\"".into()),
+        Ok(serde_json::Value::Null),
+    );
+    assert_eq!(toast(&app), "saved \"road\"");
+    // `W` asks for a new name (empty at first).
+    app.on_key(key(KeyCode::Char('W')));
+    assert_eq!(app.modals.top(), Some(Modal::Name));
+    let r = rows(&render(&app, 120, 20));
+    assert!(row_with(&r, "Save the queue as").is_some(), "{r:?}");
+    assert_eq!(app.name_prompt.as_ref().unwrap().prompt.text, "");
+    // A blank name does nothing.
+    app.on_key(key(KeyCode::Char(' ')));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.modals.top(), Some(Modal::Name));
+    for c in "trip".chars() {
+        app.on_key(key(KeyCode::Char(c)));
+    }
+    app.on_key(key(KeyCode::Enter));
+    assert!(app.modals.is_empty());
+    let got: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert_eq!(
+        got,
+        vec![(
+            Method::PlaylistsSave {
+                name: Some("trip".into())
+            },
+            Tag::Playlist("saved \"trip\"".into())
+        )]
+    );
+    let taken = yamp_proto::ApiError::new(ErrorCode::NameTaken, "taken");
+    app.on_reply(Tag::Playlist("saved \"trip\"".into()), Err(taken));
+    assert_eq!(toast(&app), "name taken");
+    // Unlinked: `w` asks for a name too.
+    app.store.queue.playlist = None;
+    app.on_key(key(KeyCode::Char('w')));
+    assert_eq!(app.modals.top(), Some(Modal::Name));
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.modals.is_empty());
+    // An empty queue has nothing to save.
+    app.store.queue.songs.clear();
+    app.queue_view.sync(&app.store.queue);
+    for c in ['w', 'W'] {
+        app.on_key(key(KeyCode::Char(c)));
+        assert!(app.modals.is_empty());
+        assert_eq!(toast(&app), "nothing to save: the queue is empty");
+    }
+    assert!(sent(&mut rx).is_empty());
 }

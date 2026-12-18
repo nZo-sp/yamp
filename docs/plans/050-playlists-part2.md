@@ -33,7 +33,7 @@ and *TUI*).
 - [x] 3. [M] View actions: `⏎` → `playlists.open`, `a` → `playlists.append`, `Del` →
   confirm `Delete playlist "X"?` → `playlists.delete`, `r` → name modal (pre-filled) →
   `playlists.rename`. Errors show as toasts. Key bar and help entries. Key tests.
-- [ ] 4. [M] Name modal and saving from the queue: a `Prompt` popup (one field, `⏎`/`Esc`)
+- [x] 4. [M] Name modal and saving from the queue: a `Prompt` popup (one field, `⏎`/`Esc`)
   shared by rename and save as. In the queue pane (every view), the title reads
   ` Queue · <name> ` plus ` • modified ` when dirty. `w` → `playlists.save` (opens the
   modal when unlinked), `W` → the modal → `playlists.save {name}`. Toasts:
@@ -48,3 +48,6 @@ and *TUI*).
 ## Review notes
 - Task 2: with 8 sections the padded nav labels need 82 columns, so below that the
   labels drop their padding (`views::draw_nav`); `Alt+8` added for the last section.
+- Task 4: the queue title keeps its count (` Queue (2) · road • modified `); `w`/`W` sit
+  last in `QUEUE_KEYS` so the narrow key bar keeps its old entries; an empty queue gives
+  an info toast instead of sending a save the daemon would reject.

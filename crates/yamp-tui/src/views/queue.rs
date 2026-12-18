@@ -11,6 +11,7 @@ use ratatui::text::{Line, Span};
 use yamp_proto::{Method, Queue, Song};
 
 use super::list_pane::{ListAction, ListPane, highlighted_parts, list_moves};
+use super::playlists::NameTarget;
 use super::{Action, fmt_ms};
 use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
@@ -97,12 +98,23 @@ impl QueuePane {
                 Action::Ignored
             };
         }
+        // `w` / `W` (spec 050): save to the linked playlist (the name modal when
+        // unlinked) / save as a new one.
+        if matches!(k, QueueKey::Save | QueueKey::SaveAs) {
+            return if queue.songs.is_empty() {
+                Action::Notice(Level::Info, "nothing to save: the queue is empty".into())
+            } else if k == QueueKey::Save && queue.playlist.is_some() {
+                Action::Playlist(Method::PlaylistsSave { name: None })
+            } else {
+                Action::PlaylistName(NameTarget::SaveAs)
+            };
+        }
         let Some(c) = self.cursor() else {
             return Action::Ignored;
         };
         let last = queue.songs.len().saturating_sub(1);
         match k {
-            QueueKey::List(_) => Action::Ignored,
+            QueueKey::List(_) | QueueKey::Save | QueueKey::SaveAs => Action::Ignored,
             QueueKey::Play => Action::Command(Method::Jump { index: c }),
             QueueKey::Remove => Action::Command(Method::QueueRemove {
                 index: Some(c),
@@ -137,7 +149,7 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     let queue = &app.store.queue;
     app.hits.push(area, Hit::Pane(Pane::Queue));
     let focused = app.focused(Pane::Queue);
-    let title = format!(" Queue ({}) ", queue.songs.len());
+    let title = title(queue);
     let inner = app.theme.pane(f, area, title, focused);
     let width = queue.songs.len().to_string().len();
     let p = app.theme.palette;
@@ -178,6 +190,19 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     );
 }
 
+/// The pane title: ` Queue (N) `, plus ` · <playlist> ` when linked and ` • modified `
+/// when the queue differs from it.
+fn title(queue: &Queue) -> String {
+    let mut t = format!(" Queue ({}) ", queue.songs.len());
+    if let Some(l) = &queue.playlist {
+        t.push_str(&format!("· {} ", l.name));
+        if l.dirty {
+            t.push_str("• modified ");
+        }
+    }
+    t
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueueKey {
     List(ListAction),
@@ -187,6 +212,8 @@ pub enum QueueKey {
     MoveDown,
     Shuffle,
     Info,
+    Save,
+    SaveAs,
 }
 
 /// The queue pane's table (help section `Queue`).
@@ -253,6 +280,15 @@ pub const QUEUE_KEYS: &[Binding<QueueKey>] = &[
         keys: "i",
         help: "its song details",
         bar: Some("info"),
+    },
+    Binding {
+        pats: &[
+            (KeyPat::any(KeyCode::Char('w')), QueueKey::Save),
+            (KeyPat::any(KeyCode::Char('W')), QueueKey::SaveAs),
+        ],
+        keys: "w  W",
+        help: "save to its playlist / as a new playlist",
+        bar: Some("save"),
     },
 ];
 

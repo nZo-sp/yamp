@@ -269,6 +269,8 @@ impl KeyLayer for PlaylistsView {
 pub enum NameTarget {
     /// Rename this playlist (the old name pre-fills the field).
     Rename { id: PlaylistId, old: String },
+    /// Save the queue as a new playlist (the field starts empty).
+    SaveAs,
 }
 
 /// The name modal (`Modal::Name`): one text field; `⏎` confirms, `Esc` cancels.
@@ -282,6 +284,7 @@ impl NamePrompt {
     pub fn new(target: NameTarget) -> Self {
         let text = match &target {
             NameTarget::Rename { old, .. } => old.clone(),
+            NameTarget::SaveAs => String::new(),
         };
         Self {
             target,
@@ -302,6 +305,9 @@ impl NamePrompt {
                     NameTarget::Rename { id, .. } => {
                         Action::Playlist(Method::PlaylistsRename { id: *id, name })
                     }
+                    NameTarget::SaveAs => {
+                        Action::Playlist(Method::PlaylistsSave { name: Some(name) })
+                    }
                 }
             }
         }
@@ -310,6 +316,7 @@ impl NamePrompt {
     fn title(&self) -> &'static str {
         match self.target {
             NameTarget::Rename { .. } => " Rename playlist ",
+            NameTarget::SaveAs => " Save the queue as ",
         }
     }
 }

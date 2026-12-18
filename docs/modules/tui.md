@@ -106,7 +106,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `queue.rs`: `QueuePane` (the queue pane, any section: a `ListPane` over `title — artist`
   lines, playing entry `▶` + `active` bold, `(missing)` `error`, `ListPane::selectable`; `sync`, `queue_changed` (clears
   the marks, then `sync`), `cursor` = entry index, `on_key` (`S` sends `queue.shuffle`) and
-  `draw`;
+  `draw` (title ` Queue (N) `, plus `· <playlist> ` when `Queue.playlist` links it and
+  `• modified ` when that link is `dirty`);
   `now_playing.rs`: the player box above the queue pane. Full layout (12 rows): display window
   (pulsing icon, marquee title, artist — album, mode row `modes_line`: `EQ ON · <matched
   profile>` (`EqState.active` named as in the EQ view: `default` / `#tag` / `◇ genre` /
@@ -754,7 +755,10 @@ Queue pane (list pane keys, then): `Enter` jump (`player.jump`),
 marked entry (hidden ones too) with one `queue.remove {indices}`, else the cursor's entry
 (`{index}`); clear the queue with `*` then `Del`. `Alt+↑`/`Alt+↓` move the cursor's entry
 up/down, marks ignored (the cursor moves with it at once; the `queue_changed` event
-confirms; while filtered only an info toast, L3), `i` opens the selected entry's song (modal). Lyrics pane (plain
+confirms; while filtered only an info toast, L3), `i` opens the selected entry's song (modal),
+`w` saves to the linked playlist (`playlists.save {}`; unlinked: the name modal) and `W`
+asks for a new name (`NameTarget::SaveAs` → `playlists.save {name}`); on an empty queue
+both only give an info toast. Lyrics pane (plain
 lyrics only; `App::lyrics_key`): `↑`/`↓`, `PgUp`/`PgDn`, `g`/`G`/`Home`/`End` scroll. The
 queue cursor is set
 to the current entry when the queue fills, then stays on its index (track changes don't
