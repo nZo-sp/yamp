@@ -28,6 +28,12 @@
  ↓ ⏎ items  Esc clear  ? help
  ^^^        ^^^        ^
 
+## Playlists (Playlists)
+ ? help
+ ^
+ ? help
+ ^
+
 ## Search field (Search field)
  ⏎ search  ↓ results  Esc clear  ? help
  ^         ^          ^^^        ^

@@ -65,7 +65,7 @@ async fn style_and_palette_rows_pick_apply_and_save() {
     let (mut app, _rx) = owning_app();
     app.load_settings(Some(path.clone()));
     app.store.status = Some(playing_status(yamp_proto::PlaybackState::Playing, false));
-    app.on_key(alt(KeyCode::Char('7')));
+    app.on_key(alt(KeyCode::Char('8')));
     let r = rows(&render(&app, 100, 40));
     assert!(row_with(&r, "Style").is_some_and(|(_, l)| l.contains("[classic]")));
     assert!(row_with(&r, "Palette").is_some_and(|(_, l)| l.contains("[terminal]")));
@@ -128,10 +128,10 @@ async fn daemon_settings_fetched_once_per_connect() {
     let (mut app, mut rx) = owning_app();
     app.sync_views();
     assert!(!reply_tags(&mut rx).await.contains(&"Settings".into()));
-    app.on_key(alt(KeyCode::Char('7')));
+    app.on_key(alt(KeyCode::Char('8')));
     app.sync_views();
     app.on_key(alt(KeyCode::Char('1')));
-    app.on_key(alt(KeyCode::Char('7')));
+    app.on_key(alt(KeyCode::Char('8')));
     app.sync_views();
     let tags = reply_tags(&mut rx).await;
     assert_eq!(
@@ -169,7 +169,7 @@ async fn daemon_settings_fetched_once_per_connect() {
 async fn daemon_setting_change_and_replies() {
     let (mut app, mut rx) = owning_app();
     app.daemon_settings = Some(daemon_settings(true));
-    app.on_key(alt(KeyCode::Char('7')));
+    app.on_key(alt(KeyCode::Char('8')));
     let patch = Method::SettingsSet {
         library_path: None,
         downloads_subdir: None,
@@ -214,7 +214,7 @@ async fn daemon_setting_change_and_replies() {
 async fn settings_doc_modal() {
     let (mut app, _rx) = owning_app();
     app.store.status = Some(playing_status(yamp_proto::PlaybackState::Playing, false));
-    app.on_key(alt(KeyCode::Char('7')));
+    app.on_key(alt(KeyCode::Char('8')));
     let r = rows(&render(&app, 100, 28));
     assert!(
         row_with(&r, "rescans the library").is_none(),
@@ -262,7 +262,7 @@ async fn settings_doc_modal() {
     app.on_key(alt(KeyCode::Char('1')));
     assert!(!app.settings_view.doc_open());
     // Narrow and short terminals don't panic.
-    app.on_key(alt(KeyCode::Char('7')));
+    app.on_key(alt(KeyCode::Char('8')));
     app.on_key(key(KeyCode::Char('?')));
     render(&app, 20, 8);
 }
@@ -274,7 +274,7 @@ async fn settings_section_changes_and_saves_at_once() {
     let (mut app, _rx) = owning_app();
     app.load_settings(Some(path.clone()));
     app.store.status = Some(playing_status(yamp_proto::PlaybackState::Playing, false));
-    app.on_key(alt(KeyCode::Char('7')));
+    app.on_key(alt(KeyCode::Char('8')));
     assert_eq!((app.view, app.pane()), (View::Settings, Pane::Settings));
     assert_eq!(app.hint_context(), "Settings");
 
@@ -369,7 +369,7 @@ async fn settings_show_the_providers_group() {
     set.providers = vec![entry("ext"), entry("later")];
     set.providers_restart = true;
     app.daemon_settings = Some(set.clone());
-    app.on_key(alt(KeyCode::Char('7')));
+    app.on_key(alt(KeyCode::Char('8')));
     app.sync_views();
     assert!(reply_tags(&mut rx).await.contains(&"Providers".into()));
 

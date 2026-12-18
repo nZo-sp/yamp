@@ -192,10 +192,10 @@ A-1      redraw=true
     pane: Library -> Queue
     context: Library -> Queue
 A-Right  redraw=true
-    view: Library -> Download
-    pane: Library -> Search
-    context: Library -> Search field
-    list: filter=false query="" item=Some(0) marked=[] -> filter=true query="" item=None marked=[]
+    view: Library -> Playlists
+    pane: Library -> Playlists
+    context: Library -> Playlists
+    list: filter=false query="" item=Some(0) marked=[] -> filter=false query="" item=None marked=[]
 C-c      redraw=true
     quit_prompt: Hidden -> Asking
 
@@ -248,9 +248,58 @@ A-1      redraw=true
     context: Filter -> Queue
     list: filter=true query="" item=None marked=[] -> filter=false query="" item=Some(0) marked=[]
 A-Right  redraw=true
-    view: Library -> Download
-    pane: Library -> Search
-    context: Filter -> Search field
+    view: Library -> Playlists
+    pane: Library -> Playlists
+    context: Filter -> Playlists
+    list: filter=true query="" item=None marked=[] -> filter=false query="" item=None marked=[]
+C-c      redraw=true
+    quit_prompt: Hidden -> Asking
+
+## Playlists
+x        redraw=false (nothing)
+a        redraw=false (nothing)
+y        redraw=false (nothing)
+n        redraw=true
+    flash: None -> Some(Next)
+    request Command("player.next") Next
+q        redraw=true
+    quit_prompt: Hidden -> Asking
+?        redraw=true
+    help: false -> true
+o        redraw=false (nothing)
+E        redraw=true
+    flash: None -> Some(Eq)
+    request Command("eq.set") EqSet { enabled: Some(false), loudness: None, genre_presets: None }
+/        redraw=true
+    context: Playlists -> Filter
+    list: filter=false query="" item=Some(0) marked=[] -> filter=true query="" item=None marked=[]
+space    redraw=true
+    flash: None -> Some(Play)
+    request Command("player.toggle") Toggle
+Esc      redraw=false (nothing)
+Enter    redraw=false (nothing)
+Tab      redraw=true
+    pane: Playlists -> Queue
+    context: Playlists -> Queue
+S-Tab    redraw=true
+    pane: Playlists -> Queue
+    context: Playlists -> Queue
+Left     redraw=true
+    request Command("player.seek") Seek { position_ms: 0 }
+Right    redraw=true
+    player: vol=65 pos=0 -> vol=65 pos=5000
+    request Command("player.seek") Seek { position_ms: 5000 }
+Down     redraw=true
+    list: filter=false query="" item=Some(0) marked=[] -> filter=false query="" item=Some(1) marked=[]
+A-1      redraw=true
+    view: Playlists -> NowPlaying
+    pane: Playlists -> Queue
+    context: Playlists -> Queue
+A-Right  redraw=true
+    view: Playlists -> Download
+    pane: Playlists -> Search
+    context: Playlists -> Search field
+    list: filter=false query="" item=Some(0) marked=[] -> filter=true query="" item=None marked=[]
 C-c      redraw=true
     quit_prompt: Hidden -> Asking
 
@@ -1039,11 +1088,11 @@ A-1      redraw=true
     modals: [Song] -> []
     context: Song -> Queue
 A-Right  redraw=true
-    view: Library -> Download
-    pane: Library -> Search
+    view: Library -> Playlists
+    pane: Library -> Playlists
     modals: [Song] -> []
-    context: Song -> Search field
-    list: filter=false query="" item=Some(0) marked=[] -> filter=true query="" item=None marked=[]
+    context: Song -> Playlists
+    list: filter=false query="" item=Some(0) marked=[] -> filter=false query="" item=None marked=[]
 C-c      redraw=true
     quit_prompt: Hidden -> Asking
 

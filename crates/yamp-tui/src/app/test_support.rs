@@ -159,3 +159,13 @@ pub(super) fn daemon_settings(lyrics: bool) -> yamp_proto::Settings {
         providers_restart: false,
     }
 }
+
+pub(super) fn playlist(id: i64, name: &str) -> yamp_proto::PlaylistInfo {
+    yamp_proto::PlaylistInfo {
+        id,
+        name: name.into(),
+        songs: 2,
+        duration_ms: 125_000,
+        updated_ms: 0,
+    }
+}

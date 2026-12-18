@@ -97,10 +97,19 @@ async fn nav_pane_sections_and_connection_state() {
     assert!(r[0].starts_with("╭ yamp "), "{}", r[0]);
     assert_eq!(buf[(2, 0)].fg, ratatui::style::Color::Green);
     assert!(!r[0].contains("retry"), "{}", r[0]);
+    // 80 columns: the labels lose their padding so all of them fit.
     assert!(
-        r[1].contains(" Now playing │ Library │ Download │ Recorder │ EQ │ Logs "),
+        r[1].contains("│Now playing│Library│Playlists│Download│Recorder│EQ│Logs│Settings "),
         "{}",
         r[1]
+    );
+    let wide = rows(&render(&app, 100, 10));
+    assert!(
+        wide[1].contains(
+            " Now playing │ Library │ Playlists │ Download │ Recorder │ EQ │ Logs │ Settings "
+        ),
+        "{}",
+        wide[1]
     );
     // The active section is highlighted.
     let x = col(&r[1], "Now playing");
@@ -116,7 +125,7 @@ async fn nav_pane_sections_and_connection_state() {
     );
 
     // Alt+N opens a section, Alt+←/→ step (wrapping), even over a popup or prompt.
-    app.on_key(alt(KeyCode::Char('3')));
+    app.on_key(alt(KeyCode::Char('4')));
     assert_eq!(app.view, View::Download);
     app.on_key(alt(KeyCode::Right));
     assert_eq!(app.view, View::Recorder);

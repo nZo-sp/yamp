@@ -50,6 +50,7 @@ pub fn sections() -> Vec<Section> {
         ("Output", rows(&[now_playing::OUTPUT_KEYS])),
         ("Queue", rows(&[queue::QUEUE_KEYS])),
         ("Library", rows(&[library::LIBRARY_KEYS])),
+        ("Playlists", rows(&[super::playlists::PLAYLISTS_KEYS])),
         ("Song", rows(&[song::SONG_KEYS])),
         (
             "Song form",
@@ -192,6 +193,16 @@ fn view_sections(view: View) -> &'static [&'static str] {
             "Prompts",
             "Mouse",
         ],
+        View::Playlists => &[
+            "Global",
+            "Playlists",
+            "Queue",
+            "Song",
+            "Song form",
+            "Filter",
+            "Prompts",
+            "Mouse",
+        ],
         View::Recorder => &["Global", "Recorder", "Source", "Filter", "Prompts", "Mouse"],
         View::Download => &[
             "Global",
@@ -306,6 +317,7 @@ mod tests {
             Pane::Queue,
             Pane::Lyrics,
             Pane::Library,
+            Pane::Playlists,
             Pane::Search,
             Pane::Jobs,
             Pane::EqProfiles,

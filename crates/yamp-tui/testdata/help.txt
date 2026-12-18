@@ -1,6 +1,6 @@
 ## 140x50
 ╭ yamp ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Now playing │ Library │ Download │ Recorder │ EQ │ Logs │ Settings                                                                       │
+│ Now playing │ Library │ Playlists │ Download │ Recorder │ EQ │ Logs │ Settings                                                           │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭╭ Keys (any key closes) ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 ││Global                                                                Song                                                               │
@@ -12,7 +12,7 @@
 ││  s               stop                                                  S               mark lyrics as synced                            │
 ││  E  O            EQ / loudness on/off                                  X               reset play stats (asks first)                    │
 ││  Tab  S-Tab      next / previous pane                                  D               move song to trash (asks first)                  │
-╰│  A-1…7  A-← A-→  open a section / previous / next (nav pane)           E               edit title / artist / album / year / genre       │
+╰│  A-1…8  A-← A-→  open a section / previous / next (nav pane)           E               edit title / artist / album / year / genre       │
 ╭│  ?               this help                                             J K  PgUp PgDn  scroll lyrics                                    │
 ││  q  C-c          quit (stops a daemon this yamp started, else asks)    Esc             close                                            │
 ││                                                                                                                                         │
@@ -52,7 +52,7 @@
 
 ## 70x100
 ╭ yamp ──────────────────────────────────────────────────────────────╮
-│ Now playing │ Library │ Download │ Recorder │ EQ │ Logs │ Settings │
+│Now playing│Library│Playlists│Download│Recorder│EQ│Logs│Settings    │
 ╰────────────────────────────────────────────────────────────────────╯
 ╭ Now playing ───────────────────────────────────────────────────────╮
 │╭────────────────────────────────────────╮                          │
@@ -72,7 +72,7 @@
 │  s               stop                                              │
 │  E  O            EQ / loudness on/off                              │
 │  Tab  S-Tab      next / previous pane                              │
-│  A-1…7  A-← A-→  open a section / previous / next (nav pane)       │
+│  A-1…8  A-← A-→  open a section / previous / next (nav pane)       │
 │  ?               this help                                         │
 │  q  C-c          quit (stops a daemon this yamp started, else asks)│
 │                                                                    │

@@ -34,6 +34,7 @@ use crate::views::now_playing::{
     requested_choice,
 };
 use crate::views::one_time::{self, NoticeKey, OneTimeNotice, OneTimeNotices};
+use crate::views::playlists::PlaylistsView;
 use crate::views::queue::QueuePane;
 use crate::views::quit::{self, QuitPrompt};
 use crate::views::rec_editor::{SegmentsPane, WavePane};
@@ -311,10 +312,11 @@ pub const MAIN_KEYS: &[Binding<MainKey>] = &[
             (KeyPat::alt(KeyCode::Char('5')).capture(), MainKey::Nav(4)),
             (KeyPat::alt(KeyCode::Char('6')).capture(), MainKey::Nav(5)),
             (KeyPat::alt(KeyCode::Char('7')).capture(), MainKey::Nav(6)),
+            (KeyPat::alt(KeyCode::Char('8')).capture(), MainKey::Nav(7)),
             (KeyPat::alt(KeyCode::Left).capture(), MainKey::NavPrev),
             (KeyPat::alt(KeyCode::Right).capture(), MainKey::NavNext),
         ],
-        keys: "A-1…7  A-← A-→",
+        keys: "A-1…8  A-← A-→",
         help: "open a section / previous / next (nav pane)",
         bar: None,
     },
@@ -435,6 +437,7 @@ pub const DELETE_KEYS: &[Binding<DeleteKey>] = &[
 pub enum View {
     NowPlaying,
     Library,
+    Playlists,
     Download,
     Recorder,
     Eq,
@@ -501,6 +504,8 @@ pub enum Pane {
     Queue,
     Lyrics,
     Library,
+    /// The Playlists view's list.
+    Playlists,
     /// The Download section's provider search.
     Search,
     /// The download jobs.
@@ -529,6 +534,7 @@ impl Pane {
             Pane::Queue => "Queue",
             Pane::Lyrics => "Now playing",
             Pane::Library => "Library",
+            Pane::Playlists => "Playlists",
             Pane::Search => "Search",
             Pane::Jobs => "Download",
             Pane::EqProfiles => "EQ profiles",
@@ -547,6 +553,7 @@ impl View {
     pub const ALL: &[View] = &[
         View::NowPlaying,
         View::Library,
+        View::Playlists,
         View::Download,
         View::Recorder,
         View::Eq,
@@ -558,6 +565,7 @@ impl View {
         match self {
             View::NowPlaying => "Now playing",
             View::Library => "Library",
+            View::Playlists => "Playlists",
             View::Download => "Download",
             View::Recorder => "Recorder",
             View::Eq => "EQ",
@@ -571,6 +579,7 @@ impl View {
         match self {
             View::NowPlaying => Pane::Queue,
             View::Library => Pane::Library,
+            View::Playlists => Pane::Playlists,
             View::Download => Pane::Search,
             View::Recorder => Pane::RecSessions,
             View::Eq => Pane::EqProfiles,
@@ -601,6 +610,8 @@ pub struct App {
     /// The pane focused last in each view (by [`View::index`]); see [`App::pane`].
     focus: [Pane; View::ALL.len()],
     pub library: Library,
+    /// The Playlists view (spec 050).
+    pub playlists: PlaylistsView,
     pub song: SongView,
     pub search: RemoteSearch,
     pub downloads: Downloads,
@@ -674,6 +685,7 @@ impl App {
             view: View::NowPlaying,
             focus: std::array::from_fn(|i| View::ALL[i].default_pane()),
             library: Library::default(),
+            playlists: PlaylistsView::default(),
             song: SongView::default(),
             search: RemoteSearch::default(),
             downloads: Downloads::default(),
@@ -1061,6 +1073,7 @@ impl App {
         match list {
             ListId::Queue => Some(&mut self.queue_view.pane),
             ListId::Library => Some(&mut self.library.pane),
+            ListId::Playlists => Some(&mut self.playlists.pane),
             ListId::Downloads => Some(&mut self.downloads.pane),
             ListId::Search => Some(&mut self.search.pane),
             ListId::Logs => Some(&mut self.logs.pane),
@@ -1135,6 +1148,7 @@ impl App {
             LayerId::Pane(Pane::Queue) => &self.queue_view,
             LayerId::Pane(Pane::Lyrics) => &self.lyrics_pane,
             LayerId::Pane(Pane::Library) => &self.library,
+            LayerId::Pane(Pane::Playlists) => &self.playlists,
             LayerId::Pane(Pane::Search) => &self.search,
             LayerId::Pane(Pane::Jobs) => &self.downloads,
             LayerId::Pane(Pane::Logs) => &self.logs,
@@ -1481,6 +1495,7 @@ impl App {
                 (false, false) => &[],
             },
             View::Library => &[Pane::Library, Pane::Queue],
+            View::Playlists => &[Pane::Playlists, Pane::Queue],
             View::Download => &[Pane::Search, Pane::Jobs],
             View::Recorder if self.recorder.editing(&self.store.recorder).is_some() => {
                 &[Pane::RecWave, Pane::RecSegments, Pane::RecMeta]
@@ -2166,6 +2181,7 @@ impl App {
                 } else {
                     self.queue_view.sync(&self.store.queue);
                 }
+                self.playlists.sync(&self.store.playlists);
                 self.downloads.sync(&self.store);
             }
             ClientMsg::Reply { tag, reply } => self.on_reply(tag, reply),
@@ -2560,12 +2576,14 @@ impl App {
             LayerId::Pane(Pane::Queue) => &mut self.queue_view,
             LayerId::Pane(Pane::Lyrics) => &mut self.lyrics_pane,
             LayerId::Pane(Pane::Library) => &mut self.library,
+            LayerId::Pane(Pane::Playlists) => &mut self.playlists,
             LayerId::Pane(Pane::Search) => &mut self.search,
             LayerId::Pane(Pane::Jobs) => &mut self.downloads,
             LayerId::Pane(Pane::Logs) => &mut self.logs,
             LayerId::Pane(Pane::Settings) => &mut self.settings_view,
             LayerId::Filter(Pane::Queue) => &mut self.queue_view.pane,
             LayerId::Filter(Pane::Library) => &mut self.library.pane,
+            LayerId::Filter(Pane::Playlists) => &mut self.playlists.pane,
             LayerId::Filter(Pane::Jobs) => &mut self.downloads.pane,
             LayerId::Filter(Pane::Logs) => &mut self.logs.pane,
             LayerId::Filter(Pane::Search) => &mut SearchField(&mut self.search),
@@ -2635,6 +2653,8 @@ mod notice_tests;
 mod now_playing_tests;
 #[cfg(test)]
 mod one_time_tests;
+#[cfg(test)]
+mod playlists_tests;
 #[cfg(test)]
 mod quit_tests;
 #[cfg(test)]

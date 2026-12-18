@@ -6,8 +6,8 @@
 //! change: `UPDATE_GOLDEN=1 cargo test -p yamp-tui routing_tests`, then review the diff.
 
 use super::test_support::{
-    alt, ctrl, daemon_settings, detail, key, lyrics_detail, playing_status, remote, render, rows,
-    song,
+    alt, ctrl, daemon_settings, detail, key, lyrics_detail, playing_status, playlist, remote,
+    render, rows, song,
 };
 use super::*;
 use crate::views::list_pane::ListPane;
@@ -86,6 +86,11 @@ const TARGETS: &[(&str, Setup)] = &[
     ("Library/Filter", |a| {
         a.switch_view(View::Library);
         a.on_key(key(KeyCode::Char('/')));
+    }),
+    ("Playlists", |a| {
+        a.switch_view(View::Playlists);
+        a.store.playlists = vec![playlist(1, "mix"), playlist(2, "road")];
+        a.playlists.sync(&a.store.playlists);
     }),
     ("Search field", |a| a.switch_view(View::Download)),
     ("Search", |a| {
@@ -206,6 +211,7 @@ fn list(app: &App) -> Option<&ListPane> {
     match app.pane() {
         Pane::Queue => Some(&app.queue_view.pane),
         Pane::Library => Some(&app.library.pane),
+        Pane::Playlists => Some(&app.playlists.pane),
         Pane::Search => Some(&app.search.pane),
         Pane::Jobs => Some(&app.downloads.pane),
         Pane::Logs => Some(&app.logs.pane),

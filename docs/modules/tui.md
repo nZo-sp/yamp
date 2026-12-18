@@ -38,7 +38,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `playlists` (snapshot + `playlists_changed`),
   active output and the recorder: see *Recorder*) and `Conn`.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (nav order: Now playing,
-  Library, Download, Recorder, EQ, Logs, Settings), `Pane` (focusable parts of a view), `Modal` (song, output-device and
+  Library, Playlists, Download, Recorder, EQ, Logs, Settings), `Pane` (focusable parts of a view), `Modal` (song, output-device and
   recorder-source popups over the view), `Tag` (what a reply is for).
 - `crates/yamp-tui/src/app/`: `App` tests, child modules of `app` (so they reach private
   fields), one file per area (`eq_tests.rs`, `lyrics_tests.rs`, `settings_tests.rs`,
@@ -238,6 +238,13 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
    best-effort bulk deletion and reloads the pane. Result toast (`delete_message`): all
    ok → info `moved N song(s) to trash`; any `renamed` → error `no trash: N file(s) renamed
    to *.yamp-deleted[, failed M]`; failures only → error `deleted X, failed Y`;
+  `playlists.rs` (spec 050 D11): `draw_view` (the Playlists view: the playlists pane
+  (60 %) beside the queue pane, stacked under 100 columns, like Library);
+  `PlaylistsView` (`App.playlists`: `list`, a copy of `Store.playlists` that `sync`
+  refreshes after every event, the cursor kept on its playlist by id; a `ListPane` over
+  the names; table `●` (the queue's linked playlist, `active`), Name, Songs, Time,
+  Edited (`fmt_ago` of `updated_ms`); `PLAYLISTS_KEYS`, help section `Playlists`;
+  `ListId::Playlists`);
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
   prompt, metadata form, play stats line `plays: N · last: 3h ago`,
    `confirm_reset`; `D` asks for confirmation before moving the song's file to the trash; lyrics header
@@ -469,7 +476,7 @@ both reversed in `terminal`), marked rows `highlight` bold, the query and fuzzy 
 `palette.highlight`), empty/no-match text `dim`. Filled: odd items (by item index) on
 `surface_alt`, a zebra over the panel's `surface`. While on it the pane's `KeyLayer::child` is `Filter(p)`, so the
 path ends there and the key bar shows the `Filter` section. `draw_with` adds an `info` text (dim, right of the filter row) and a
-`header` row above the items. Users: Logs, Queue, Library, Download jobs. No list uses `j`/`k` (F3).
+`header` row above the items. Users: Logs, Queue, Library, Playlists, Download jobs. No list uses `j`/`k` (F3).
 
 ## Logs
 `App.logs` records, in memory only: every notice (`notify` logs it), connect and the first
@@ -618,9 +625,9 @@ ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav c
 closes all modals. The key bar uses the top modal's help section.
 
 ## Focus
-`Pane` (spec 011 F1): `Queue`, `Lyrics`, `Library`, `Search`, `Jobs`, `RecSessions`, `RecWave`, `RecSegments`, `RecMeta`, `Logs`, `Settings`. `App::panes()` lists the
+`Pane` (spec 011 F1): `Queue`, `Lyrics`, `Library`, `Playlists`, `Search`, `Jobs`, `RecSessions`, `RecWave`, `RecSegments`, `RecMeta`, `Logs`, `Settings`. `App::panes()` lists the
 current view's panes in `Tab` order (Now playing: `Lyrics`, `Queue` while `lyrics_shown()`,
-else `Queue`; Library: `Library`, `Queue`; Download: `Search`, `Jobs`; Recorder: `RecSessions`, or in the editor `RecWave`, `RecSegments`, `RecMeta`). `App.focus` remembers the last focused pane per view; `App::pane()` returns
+else `Queue`; Library: `Library`, `Queue`; Playlists: `Playlists`, `Queue`; Download: `Search`, `Jobs`; Recorder: `RecSessions`, or in the editor `RecWave`, `RecSegments`, `RecMeta`). `App.focus` remembers the last focused pane per view; `App::pane()` returns
 it, or the view's default (`View::default_pane`) while it isn't shown. `Tab`/`S-Tab`
 cycle the panes (wrapping; nothing while a popup is open). A left click inside a pane
 focuses it (`Hit::Pane`, pushed over the whole pane before its rows; `Hits::pane_at`;
@@ -663,7 +670,7 @@ variants: `QuitNow`, `RequestQuit`, `AnswerQuit`, `OpenHelp`/`CloseHelp`,
 `←`/`→`/`Home`/`End` move the text cursor, `Ctrl-U`/`Ctrl-W` delete.
 
 Global (every view): `space` toggle, `n`/`p` next/prev, `+`/`-` volume ±5, `←`/`→` seek
-±5 s, `L` loop, `s` stop, `E`/`O` EQ / loudness on/off (`eq.set` flipping `Store.eq`; inside the song popup `E` is its edit key) (`/` belongs to the list panes; no global search key, R1), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…7` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
+±5 s, `L` loop, `s` stop, `E`/`O` EQ / loudness on/off (`eq.set` flipping `Store.eq`; inside the song popup `E` is its edit key) (`/` belongs to the list panes; no global search key, R1), `Tab`/`Shift-Tab` next/previous pane, `Alt+1…8` open a section, `Alt+←`/`Alt+→` previous/next (wrapping; checked
 before modals and prompts; closes modals), `?` help overlay (the next key only closes it), `q`/`Ctrl-C`
 quit (see *Quit prompt*).
 
@@ -757,8 +764,9 @@ toast, as are daemon `error` events.
 `draw_nav`: a 3-row rounded box at the top, title ` yamp ` coloured by `Store.conn` (`success`
 connected, `warning` connecting, `error` disconnected); when not connected the right of the top
 border says `connecting…` or `disconnected · retry in Ns` (rounded up). Inside, the
-section buttons ` Now playing │ Library │ Download │ EQ │ Logs │ Settings ` (` ♪` while playing), the
-active one bold `cursor`; each button (with its padding) is a `Hit::Nav(View)`. Filled:
+section buttons ` Now playing │ Library │ Playlists │ Download │ Recorder │ EQ │ Logs │ Settings `
+(` ♪` while playing; without their one-cell padding when they don't all fit, e.g. at 80
+columns), the active one bold `cursor`; each button (with its padding) is a `Hit::Nav(View)`. Filled:
 a capped panel, the buttons are `surface_alt` chips (current: accent fill) one cell apart,
 and ` yamp ` plus the status notes sit right-aligned in the chip row when they fit
 (the buttons keep their classic x positions).

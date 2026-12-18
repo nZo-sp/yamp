@@ -171,7 +171,7 @@ async fn focus_cycles_panes_routes_keys_and_follows_clicks() {
     assert_eq!(app.pane(), Pane::Queue);
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.pane(), Pane::Library, "wraps");
-    app.on_key(alt(KeyCode::Char('3')));
+    app.on_key(alt(KeyCode::Char('4')));
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.pane(), Pane::Jobs, "one pane: stays");
     app.on_key(alt(KeyCode::Char('1')));

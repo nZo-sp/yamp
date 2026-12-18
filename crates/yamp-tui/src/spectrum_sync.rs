@@ -18,9 +18,12 @@ pub fn wanted_fps(view: View, area: Rect, fps: u32, unsupported: bool) -> u32 {
         // Always shown on the EQ page (D13).
         View::Eq => true,
         // The mini player's spectrum (spec 046 D6).
-        View::Library | View::Download | View::Recorder | View::Logs | View::Settings => {
-            views::now_playing::mini_spectrum_width(area.width) > 0
-        }
+        View::Library
+        | View::Playlists
+        | View::Download
+        | View::Recorder
+        | View::Logs
+        | View::Settings => views::now_playing::mini_spectrum_width(area.width) > 0,
     };
     if shown && !unsupported { fps } else { 0 }
 }

@@ -25,7 +25,7 @@ and *TUI*).
 ## Tasks
 - [x] 1. [S] Store: `playlists: Vec<PlaylistInfo>` filled from the snapshot and the event.
   Store tests.
-- [ ] 2. [M] Playlists view (read-only): `View::Playlists` in the nav after Library, and
+- [x] 2. [M] Playlists view (read-only): `View::Playlists` in the nav after Library, and
   a `ListPane` table (Name, Songs, Time, Edited) with a filter row and a `●` on the
   linked playlist. The queue pane sits beside it (stacked under 100 columns). Colours
   come only from theme roles, so the view-guard test passes. Render tests at the wide and
@@ -46,3 +46,5 @@ and *TUI*).
   the user.
 
 ## Review notes
+- Task 2: with 8 sections the padded nav labels need 82 columns, so below that the
+  labels drop their padding (`views::draw_nav`); `Alt+8` added for the last section.

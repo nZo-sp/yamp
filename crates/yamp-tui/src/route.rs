@@ -532,6 +532,10 @@ mod tests {
             ("prompt", pats(&[input::PROMPT_KEYS])),
             ("queue", pats(&[queue::QUEUE_KEYS])),
             ("library", pats(&[library::LIBRARY_KEYS])),
+            (
+                "playlists",
+                pats(&[crate::views::playlists::PLAYLISTS_KEYS]),
+            ),
             ("logs", pats(&[logs::LOGS_KEYS])),
             ("jobs", pats(&[download::JOBS_KEYS])),
             ("search", pats(&[download::SEARCH_KEYS])),
