@@ -73,10 +73,12 @@ Invariant for every task: classic + `terminal` renders exactly as before.
   column `accent`; a missing song is `error` plus `dim`'s modifiers (Red + DIM in
   `terminal`, plain `error` where `dim` is a colour). One-time, quit and input had no
   colours of their own.
-- [ ] 8. [S] Guard test: scan `crates/yamp-tui/src/views/*.rs` (non-test code) and fail
+- [x] 8. [S] Guard test: scan `crates/yamp-tui/src/views/*.rs` (non-test code) and fail
   on `Color::`, `.dim()`, `.reversed()`, `Modifier::DIM`, `Modifier::REVERSED` outside
   `theme.rs`. Also the `Stylize` colour shorthands (`.yellow()`, `.green()`, `.red()`,
   `.cyan()`, …): task 6 found some.
+  Done: `views::tests::views_use_no_hard_coded_colours` (also `.on_<colour>()`); it cuts
+  each file at its top-level `#[cfg(test)]` and skips `//` comment lines.
 - [ ] 9. [M] Docs and review: `docs/modules/tui.md` (roles per view), `docs/reference.md`,
   `CHANGELOG.md` entry, delete the untracked mockups in `crates/yamp-tui/examples/`.
   Review the diff of both parts against the spec; the user runs every view in each
