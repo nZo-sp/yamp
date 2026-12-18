@@ -71,8 +71,16 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   sides `▐ ▌` and bottom `▀` with `▝ ▘` corners in the edge colour (focused: accent,
   else the panel colour, so no frame shows); the outer half of an edge cell keeps the
   cell's background (`base`, or the backdrop under a floating box). `views::draw` fills
-  the whole frame with `base` first. `mod theme` keeps `#[allow(dead_code)]` until
-  every view uses roles (plan 049 part 2).
+  the whole frame with `base` first; `Theme::screen(buf, area)` paints a data display
+  (`screen` + `display`) in filled only. Views take every colour and fading modifier from
+  a role (`theme.palette.*`, `Theme::cursor`, `accent_fill`, `hints`); the test
+  `views::tests::views_use_no_hard_coded_colours` fails on `Color::`, `.dim()`,
+  `.reversed()`, `Modifier::DIM`/`REVERSED` and `Stylize` colour shorthands in non-test
+  view code. Common mappings: secondary text `dim`; off/unavailable `disabled`; prompts,
+  questions and current choices `highlight` bold; headings `accent` bold; job and
+  provider states `warning` (running) / `success` (done) / `error` (failed); a missing
+  library song `error` plus `dim`'s modifiers. `cassette::draw` takes the `Palette`
+  (`deck.*`, `deck.ink` for the label and stopped counter).
 - `crates/yamp-tui/src/notice.rs`: `Notice { text, level: Info | Error, until }`, the
   toast; info expires after `INFO_TTL` (3 s), errors after `ERROR_TTL` (5 s).
 - `crates/yamp-tui/src/lrc.rs`: `Lrc::parse(text)` (L10: `[mm:ss(.f{1,3})]` stamps, several per
@@ -88,21 +96,21 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
 - `crates/yamp-tui/src/views/`: per-view state, key handling and rendering. `mod.rs`:
   `draw` (nav pane, then the view; every view but Now playing and the Recorder starts with
   the one-row mini player (spec 046 D6, `now_playing::draw_mini`: transport symbols
-  (`Button::TRANSPORT`, no EQ keys; pressed ones in `LIT`) as `Hit::Button`s, `title — artist`
+  (`Button::TRANSPORT`, no EQ keys; pressed ones in `active`) as `Hit::Button`s, `title — artist`
   marquee, an optional one-row live spectrum (no peak dots) when it fits, progress bar
-  `Hit::Progress` with the time, a red `● REC m:ss` badge (`Hit::Nav(Recorder)`) while
+  `Hit::Progress` with the time, a `record` `● REC m:ss` badge (`Hit::Nav(Recorder)`) while
   recording or paused, `vol N%`); modals cover the whole main area, mini row
   included), `Action` (what a view asks the app to do), nav pane (`draw_nav`), key bar, toast, quit and delete dialogs, `fmt_ms`,
   `fit` (longest prefix within a cell width, for table cells);
   `queue.rs`: `QueuePane` (the queue pane, any section: a `ListPane` over `title — artist`
-  lines, playing entry `▶` + green, `ListPane::selectable`; `sync`, `queue_changed` (clears
+  lines, playing entry `▶` + `active` bold, `(missing)` `error`, `ListPane::selectable`; `sync`, `queue_changed` (clears
   the marks, then `sync`), `cursor` = entry index, `on_key` (`S` sends `queue.shuffle`) and
   `draw`;
   `now_playing.rs`: the player box above the queue pane. Full layout (12 rows): display window
   (pulsing icon, marquee title, artist — album, mode row `modes_line`: `EQ ON · <matched
   profile>` (`EqState.active` named as in the EQ view: `default` / `#tag` / `◇ genre` /
   `♪ this song`, `(preview)` while previewing) or `EQ off`, `LOUD on/off`, `↻ REPEAT
-  on/off`, lit in `LIT` when on; `━●─` progress), right panel (2-row
+  on/off`, `active` when on, `dim` off; `━●─` progress), right panel (2-row
   equalizer, replaced while the Spectrum pane is shown by `L`/`R` level meters in the
   volume LED style (`level_meters`: each row its channel's smoothed sample peak and peak
   marker from `SpectrumBars::channels`, -40..0 dBFS at 2 dB a segment), LED volume `VOL ■■□…` with `−`/`+` under the first/last segment), and a row
@@ -110,9 +118,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   pane toggles held while their pane is shown (`Button::pane`, keys `1`/`2`/`3` in Now
   playing → `Action::TogglePane` → `App::toggle_pane` flips the setting and saves;
   the compact box shows `Button::COMPACT`, without them); `draw_key`, 3 rows: raised = `▁`
-  edge, light grey face, `▔` edge; pressed = same rows, face lit in `LIT` (green,
-  the one colour of pressed keys and modes on; the compact row uses it too), a dark `▁` top
-  edge and no bottom edge; the face shows `<symbol> <key>` (`▶ ␣`, `LOUD O`), symbol only on
+  edge, `key_face`, `▔` edge (`key_edge`/`key_shadow`; filled: half-block edges over
+  `surface`); pressed = same rows, face lit in `active` (the one colour of pressed keys
+  and modes on; the compact row uses it too), a `key_shadow` `▁` top edge and no bottom edge; the face shows `<symbol> <key>` (`▶ ␣`, `LOUD O`), symbol only on
   5-cell keys; ▶/⏸/↻ held by the player state, `EQ`/`LOUD` by `Store.eq`
   `enabled`/`loudness`; any key flashes pressed for `FLASH` after use; the whole 3-row
   rect is the click target; `key_row` picks the first that fits: 8-cell keys one apart,
@@ -126,8 +134,8 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `App::panes` lists only the shown lyrics/queue panes (maybe none: `main_path` then ends
   at `Main`, `Tab` does nothing); `App::pane` falls back from a hidden focused pane to the
   default, else the first shown. `draw_lyrics` by `Store.lyrics`: timed
-  lyrics roll (current line yellow bold in the middle row, `♪` for a blank one, others
-  dim, centred; before the first stamp line 0 sits in the middle, unhighlighted; lyrics
+  lyrics roll (current line `highlight` bold in the middle row, `♪` for a blank one, others
+  `dim`, centred; before the first stamp line 0 sits in the middle, unhighlighted; lyrics
   with `needs_sync` roll the same way with no line highlighted and ` Lyrics · needs sync `
   as the title); plain lyrics are static centred text from `App.lyrics_pane.scroll`
   (`now_playing::LyricsPane`, clamped so the last line stays at the bottom; `.rows` = text
@@ -184,11 +192,12 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   spectrum pane gives way first. ≥ `WIDE` (80) columns: Profiles pane
   (26 cols, `▶`/`✓` marks) left of the EQ pane; narrower: a one-line `▶ edited ✓ active`
   picker above it (focused: ` profile: <cursor's profile>  ↑↓ ⏎`). EQ pane: title ` EQ · name ` + `EQ off`/`LOUD`/`GENRE`/`preview`, dB scale,
-  11 vertical sliders (`gain_row`: +12 dB top, −12 bottom; bar from 0 dB, green boost /
-  blue cut, knob yellow when selected), labels, detail line and `headroom`. Spectrum
+  11 vertical sliders (`gain_row`: +12 dB top, −12 bottom; bar from 0 dB, `level_low` boost /
+  `cut` below, knob `peak` (`highlight` when selected), track and scale `display_dim`;
+  filled: on `screen`), labels, detail line and `headroom`. Spectrum
   pane (bottom, full width): `spectrum::equalizer` over the whole area plus log-axis
   frequency labels (`spectrum_x`), and over the bars the response line of the editor's
-  `curve` (spec 040; `eq_response::line`, cells it touches show only its dots, `LightCyan`
+  `curve` (spec 040; `eq_response::line`, cells it touches show only its dots, `curve`
   bold); drawn also without bars, whose reason (`spectrum_note`: `nothing playing`,
   `this daemon has no spectrum`) goes in the title.
   `eq_response.rs`: pure; `curve_db(curve, hz)` = the 10 RBJ biquads' magnitudes at 48 kHz
@@ -203,8 +212,9 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   leaves the slider cell stops following); the `T` tag prompt shows hints but has no
   completion key;
   `anim.rs`: pure functions of the frame clock: fake equalizer (eighth blocks), icon
-  pulse/blink, marquee; `eq_color` (row colours: ≤ 2 rows yellow over green, taller a
-  red / yellow / green meter gradient, top fifth / next three tenths / bottom half);
+  pulse/blink, marquee; `level_style` (row roles: ≤ 2 rows `level_mid` over `level_low`,
+  taller a `level_high` / `level_mid` / `level_low` gradient, top fifth / next three
+  tenths / bottom half; filled: unlit cells get a `disabled` floor, `⣀` braille / `▁` bars);
   `spectrum.rs`: the live spectrum, drawn in braille dots like btop (two bars per cell,
   4 dot rows per cell, so full bars stay apart): `columns` (64 bands → N bars, max of each
   group) and `equalizer` (bands + peaks; real levels while playing with one peak dot
@@ -273,18 +283,18 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   filter row as row 0 (`on_filter`), `shown` = item indices matching the query (`Fuzzy`,
   blank = all in order; with `set_tagged_lines(lines, tags, keep)` the query's tag terms
   filter first, in list order, and only its text part is fuzzy-ranked and marked; the
-  filter row then shows `tag_hint()` in cyan, as many `#tag`s as fit before the info),
+  filter row then shows `tag_hint()` in `accent`, as many `#tag`s as fit before the info),
   `ListPane::selectable()` = opt-in selection (spec 014 D6/D7/D14): `marked` item set
   (`marked()` in list order, `set_marked`, `clear_marked`; indices past the end dropped on
   `set_lines`), on the items `Ins` toggles + moves down and `*` marks every shown row or,
-  if all are marked, unmarks them; hidden marks stay; marked rows drawn yellow bold under
+  if all are marked, unmarks them; hidden marks stay; marked rows drawn `highlight` bold under
   the cursor; the filter row info gets `N selected`, `selected_item`, `select(row)` (mouse), `scroll(rows)` (wheel,
   never enters the filter row), `filter_key` (on the filter row: looks the key up in
   `FILTER_KEYS`, or `SEARCH_FIELD_KEYS` in search mode → `ListKey::{Moved, Submit,
   Ignored}`; `filter_action` = the same as an `Action`), `list(ListAction) -> bool` (the
   owner looks its item keys up in its own table and forwards `List(..)` actions; `Mark`/
   `MarkAll` do nothing unless selectable), `draw(…, row(item, marks))` (filter row, then the
-  rows from the owner's callback, cursor reversed, `Hit::List` over the item rows,
+  rows from the owner's callback, cursor `Theme::cursor(focused)`, `Hit::List` over the item rows,
   `Hit::Key('/')` over the filter row while the cursor is elsewhere, so a click there
   never types a `/`); `highlighted(text, marks, base)` spans;
   `settings.rs`: `Settings` (the Settings section's one pane, S6 + spec 013: a table of
@@ -525,7 +535,7 @@ Spec 047 D12, plans 047 part 2 (deck, sessions) and part 4 (editor).
 - Source picker (`Modal::Source`, `SourcePicker` layer, `SOURCE_KEYS`): one row per source,
   `✓` on the current, kind (loopback/input) right; choosing sets `RecorderView.source`
   for the next REC.
-- Mini player (other views): red `● REC m:ss` while recording or paused (counter blinks
+- Mini player (other views): `record` `● REC m:ss` while recording or paused (counter blinks
   when paused); click → `Hit::Nav(Recorder)`.
 
 ### Recorder editor
@@ -537,11 +547,12 @@ Spec 047 D12, plans 047 part 2 (deck, sessions) and part 4 (editor).
   non-overlapping, inside the recording, each ≥ `MIN_SEGMENT_MS` (500); an op that would
   break them returns `Err(reason)` → info toast. Segments from the daemon aren't checked;
   a boundary with no room (`hi < lo`, e.g. two short segments) stays where it is.
-- `views/waveform.rs` (pure): `draw(&Wave, width, height)` → lines. Rows: segment strip
-  (alternating cyan/blue spans, selected brighter, numbers, cursor `▼`), braille wave
+- `views/waveform.rs` (pure): `draw(&Wave, width, height, &Palette)` → lines. Rows: segment strip
+  (alternating `segment[0]`/`[1]` spans, selected bold, numbers `on_accent`, cursor `▼` `peak` bold), braille wave
   (min/max, two buckets per cell, one per dot column; L above R when the wave has ≥ 4
   rows, else mixed), time ruler (`STEPS`); < 3 rows drops the ruler, then the strip. Gaps
-  dimmed, cursor column reversed, playhead green, proposal boundaries yellow `┆`. `col_of`/`ms_of`
+  `disabled`, cursor column `cursor`, playhead `on_accent` on `active`, proposal boundaries
+  `highlight` `┆`, ruler `dim`; filled: the wave area on `screen`. `col_of`/`ms_of`
   map ms ↔ column.
 - `views/rec_editor.rs`: `EditState` (`RecorderView.edit`: id, `Editor`, last `Waveform`,
   width at the last draw (`Cell`), drag, `shared`, pending `name`, `proposal`).
@@ -560,7 +571,7 @@ Spec 047 D12, plans 047 part 2 (deck, sessions) and part 4 (editor).
 - `views/rec_meta.rs`: metadata pane (`Pane::RecMeta`), edited inline. Rows (`Field`):
   0 name, 1..=6 shared `SegmentMeta`, then with a selected segment 7 title, 8..=13 its
   overrides (tags = extra tags). `META_KEYS` (shadow the segment keys' `↑↓`/`⏎` in this
-  pane): `↑↓` move `RecorderView.meta_row` (reversed when focused), `⏎` opens
+  pane): `↑↓` move `RecorderView.meta_row` (`cursor` when focused), `⏎` opens
   `RecorderView.meta_edit` (`MetaEdit`: row, segment index, `Prompt`) on it, starting
   from the row's own value (empty when a segment value inherits; the inherited value is
   a dim hint). The edit is `LayerId::RecForm` (takes every key, help `Song form`): `⏎`
@@ -585,7 +596,7 @@ Spec 047 D12, plans 047 part 2 (deck, sessions) and part 4 (editor).
   with `recorder.update` (`Tag::RecSaveUpdate`), and `recorder.save` (`Tag::RecSave`)
   follows its reply (the daemon runs WS requests concurrently, so not both at once).
   `recorder_save_progress` → progress in the waveform's info line and in the top bar
-  (`save_note`: `saving "name" done/total`, yellow, on every view); `recorder_saved` → toast
+  (`save_note`: `saving "name" done/total`, `warning`, on every view); `recorder_saved` → toast
   (error or `saved N song(s)`), then `DeletePrompt::RecRaw` ("delete the raw recording?"
   → `recorder.delete`). While saving, edits and forms are refused.
 - Disconnect (`RecorderView::on_disconnected`): clears `starting`, the playhead and our
@@ -598,8 +609,8 @@ a bordered box with a 2/1-cell margin, drawn by `floating`). Every floating box 
 help, quit dialog) first dims the screen above the key bar (`backdrop`, P1: fixed grey
 fg/bg, so stacked popups look the same); the toast is drawn after it and stays bright.
 While any popup is open (modal, help, quit, delete, one-time notice) the key bar is dimmed with
-the same backdrop: the popup's own hints (`views::hints(&[(keys, label)])`, keys black on
-cyan bold like the key bar) say which keys apply. Modals: `Song` (state in `App.song`), `Output`, `Source` (see *Recorder*). `i` on a queue entry,
+the same backdrop: the popup's own hints (`views::hints(&[(keys, label)])`, keys `Theme::accent_fill`
+bold like the key bar) say which keys apply. Modals: `Song` (state in `App.song`), `Output`, `Source` (see *Recorder*). `i` on a queue entry,
 library row, finished download or `✓` search hit opens it (`Action::Open`,
 `App::open_song`). Keys go to the top modal instead of the view; an `Esc` the modal
 ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav click)
@@ -613,8 +624,8 @@ it, or the view's default (`View::default_pane`) while it isn't shown. `Tab`/`S-
 cycle the panes (wrapping; nothing while a popup is open). A left click inside a pane
 focuses it (`Hit::Pane`, pushed over the whole pane before its rows; `Hits::pane_at`;
 `mouse::action` skips pane areas, so the row/button under the click still acts).
-`App::focused(pane)` (focus and no popup) picks the pane's border: `views::pane_block`,
-bold cyan border and title when focused, dim otherwise. `Pane::section()` names the
+`App::focused(pane)` (focus and no popup) picks the pane's frame: `Theme::pane`,
+`accent` bold border and title when focused, `dim` otherwise (filled: see `theme.rs`). `Pane::section()` names the
 help section for the hints (`Lyrics` → `Now playing`).
 
 ## Keymap
@@ -742,8 +753,8 @@ Commands are fire-and-forget (`Tag::Command`): only an error reply is shown, as 
 toast, as are daemon `error` events.
 
 ## Nav pane
-`draw_nav`: a 3-row rounded box at the top, title ` yamp ` coloured by `Store.conn` (green
-connected, yellow connecting, red disconnected); when not connected the right of the top
+`draw_nav`: a 3-row rounded box at the top, title ` yamp ` coloured by `Store.conn` (`success`
+connected, `warning` connecting, `error` disconnected); when not connected the right of the top
 border says `connecting…` or `disconnected · retry in Ns` (rounded up). Inside, the
 section buttons ` Now playing │ Library │ Download │ EQ │ Logs │ Settings ` (` ♪` while playing), the
 active one bold `cursor`; each button (with its padding) is a `Hit::Nav(View)`. Filled:

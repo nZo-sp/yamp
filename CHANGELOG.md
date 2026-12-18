@@ -2,6 +2,15 @@
 
 What's new in each version of yamp, newest first.
 
+## Unreleased
+
+### New
+- **Themes.** Settings → TUI has two new rows. **Style** picks `classic` (today's line
+  borders) or `filled` (solid panels, no lines). **Palette** picks the colours:
+  `terminal` (your terminal's own colours, the default), `graphite`, `amber` or
+  `light`. Any style works with any palette, and a change shows at once. Nothing
+  changes until you pick something.
+
 ## 0.1.10 (2026-12-14)
 
 ### New

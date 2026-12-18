@@ -15,8 +15,6 @@ mod settings;
 mod spectrum_sync;
 mod state;
 mod tag_filter;
-// Roles are adopted view by view (plan 049 parts 1–2); the allow goes at the end.
-#[allow(dead_code)]
 mod theme;
 mod views;
 

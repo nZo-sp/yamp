@@ -102,7 +102,9 @@ The main views are:
 terminal's own background; `filled` draws solid panels with no line borders (some fonts
 show thin seams between half blocks; `classic` avoids them). Palette `terminal` (default)
 uses the terminal's ANSI colours; `graphite`, `amber` and `light` use the 256-colour
-palette. Any style works with any palette, and a change applies at once.
+palette. Any style works with any palette, and a change applies at once. In `filled`,
+the data displays (spectra, the recorder's waveform, the EQ graph, the box's display
+window) sit on a darker screen, and the boombox keys get raised edges.
 
 In lists, `Enter` acts on the selected row. Double-clicking a row does the
 same thing. The mouse works for navigation, transport controls, volume,

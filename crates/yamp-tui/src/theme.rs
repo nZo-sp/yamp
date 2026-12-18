@@ -317,7 +317,6 @@ pub enum Surface {
     Base,
     Panel,
     PanelAlt,
-    Strip,
     Screen,
 }
 
@@ -350,7 +349,6 @@ impl Theme {
             Surface::Base => p.base,
             Surface::Panel => p.surface,
             Surface::PanelAlt => p.surface_alt,
-            Surface::Strip => p.strip,
             Surface::Screen => p.screen,
         }
     }
@@ -586,7 +584,7 @@ impl Theme {
     /// `display` text colour.
     pub fn screen(&self, buf: &mut Buffer, area: Rect) {
         if self.is_filled() {
-            let style = self.palette.screen.patch(self.palette.display);
+            let style = self.surface(Surface::Screen).patch(self.palette.display);
             buf.set_style(area.intersection(buf.area), style);
         }
     }
@@ -757,7 +755,6 @@ mod tests {
                 Surface::Base,
                 Surface::Panel,
                 Surface::PanelAlt,
-                Surface::Strip,
                 Surface::Screen,
             ] {
                 assert_eq!(classic.surface(s), Style::new());
