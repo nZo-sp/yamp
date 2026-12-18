@@ -49,9 +49,13 @@ Invariant for every task: classic + `terminal` renders exactly as before.
   Done: new level role `cut` (Blue in `terminal`) for a slider's bar below 0 dB; boost
   `level_low`, knob `peak` (`highlight` selected), track and scale `display_dim` (on the
   screen). Built-ins while off went from `DIM` to `disabled` (DarkGray), as the spec says.
-- [ ] 5. [L] Recorder deck: `cassette` takes the palette (`deck_*` roles, counter/lamp
+- [x] 5. [L] Recorder deck: `cassette` takes the palette (`deck_*` roles, counter/lamp
   `record`/`warning`/`dim`), recorder panel badges and source picker, save note
   (`warning`). Each palette's `deck_*` values picked by eye against the mockup.
+  Done: `cassette::draw` takes the `Palette`. New `deck.ink` (label name, stopped counter;
+  `White` in `terminal`). The mockups were already gone, so the decks are: `terminal` and
+  `amber` today's deck, `graphite` cyan/teal stripes, `light` blue stripes. The "save
+  note" is the sessions list's `unsaved` state (`warning`).
 - [ ] 6. [M] Recorder editor: `waveform` takes the palette (segments `segment[i]`, selected
   bold, gaps `disabled`, playhead `active`, proposal `highlight`, ruler `dim`, cursor
   column `cursor`); filled: wave area on `screen`; segment list and metadata pane

@@ -51,9 +51,11 @@ pub struct Deck {
     pub stripe_top: Color,
     pub stripe_bottom: Color,
     pub dim: Color,
+    /// The session name on the label and the stopped counter.
+    pub ink: Color,
 }
 
-/// The cassette's colours, shared by every palette (they already are amber/grey).
+/// The cassette's own colours (amber/grey): `terminal` and `amber` use them as they are.
 const DECK: Deck = Deck {
     frame: Color::Indexed(245),
     print: Color::Indexed(242),
@@ -67,6 +69,13 @@ const DECK: Deck = Deck {
     stripe_top: Color::Indexed(208),
     stripe_bottom: Color::Indexed(166),
     dim: Color::Indexed(240),
+    ink: Color::White,
+};
+
+/// The deck in the 256-colour palettes: white ink as an `Indexed` colour.
+const DECK_256: Deck = Deck {
+    ink: Color::Indexed(255),
+    ..DECK
 };
 
 /// One `Style` per semantic role (spec 049 D4). A role may be a modifier (`DIM`,
@@ -204,7 +213,11 @@ pub const GRAPHITE: Palette = Palette {
     key_flat: fg(ix(252)).bg(ix(239)),
     display: fg(ix(87)),
     display_dim: fg(ix(37)),
-    deck: DECK,
+    deck: Deck {
+        stripe_top: ix(44),
+        stripe_bottom: ix(30),
+        ..DECK_256
+    },
     backdrop: fg(ix(242)).bg(ix(233)),
 };
 
@@ -242,7 +255,7 @@ pub const AMBER: Palette = Palette {
     key_flat: fg(ix(252)).bg(ix(238)),
     display: fg(ix(214)),
     display_dim: fg(ix(130)),
-    deck: DECK,
+    deck: DECK_256,
     backdrop: fg(ix(241)).bg(ix(232)),
 };
 
@@ -280,7 +293,11 @@ pub const LIGHT: Palette = Palette {
     key_flat: fg(ix(235)).bg(ix(250)),
     display: fg(ix(22)),
     display_dim: fg(ix(65)),
-    deck: DECK,
+    deck: Deck {
+        stripe_top: ix(33),
+        stripe_bottom: ix(25),
+        ..DECK_256
+    },
     backdrop: fg(ix(245)).bg(ix(251)),
 };
 
@@ -832,6 +849,27 @@ mod tests {
                 p.backdrop,
             ];
             assert!(roles.into_iter().all(indexed), "{}", p.name);
+            let d = p.deck;
+            let deck = [
+                d.frame,
+                d.print,
+                d.glass,
+                d.glass_edge,
+                d.counter,
+                d.tape,
+                d.pack_edge,
+                d.hub,
+                d.spoke,
+                d.stripe_top,
+                d.stripe_bottom,
+                d.dim,
+                d.ink,
+            ];
+            assert!(
+                deck.iter().all(|c| matches!(c, Color::Indexed(_))),
+                "{} deck",
+                p.name
+            );
         }
     }
 }

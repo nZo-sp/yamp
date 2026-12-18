@@ -16,6 +16,7 @@ use ratatui::text::{Line, Span};
 use yamp_proto::RecorderState;
 
 use super::{fit, fmt_ms};
+use crate::theme::Palette;
 
 /// Full cassette size, in cells.
 pub const WIDTH: u16 = 60;
@@ -64,19 +65,6 @@ const SPIN: f32 = 16.0;
 /// Hub angle while the tape stands still.
 const STILL_ANGLE: f32 = 0.4;
 
-const FRAME: Color = Color::Indexed(245);
-const PRINT: Color = Color::Indexed(242);
-const GLASS: Color = Color::Indexed(235);
-const GLASS_EDGE: Color = Color::Indexed(240);
-const COUNTER_BG: Color = Color::Indexed(233);
-const TAPE: Color = Color::Indexed(94);
-const PACK_EDGE: Color = Color::Indexed(130);
-const HUB: Color = Color::Indexed(252);
-const SPOKE: Color = Color::Indexed(255);
-const STRIPE_TOP: Color = Color::Indexed(208);
-const STRIPE_BOTTOM: Color = Color::Indexed(166);
-const DIM: Color = Color::Indexed(240);
-
 /// What the cassette shows.
 #[derive(Debug, Clone, Copy)]
 pub struct Tape<'a> {
@@ -91,13 +79,13 @@ pub struct Tape<'a> {
 /// The cassette lines for an area of `width` × `height` cells: the full cassette when it
 /// fits, else the compact one, else one label line (nothing when the area is empty). Each
 /// line has the cassette's width; the caller centres it.
-pub fn draw(width: u16, height: u16, tape: &Tape, t: Duration) -> Vec<Line<'static>> {
+pub fn draw(width: u16, height: u16, tape: &Tape, t: Duration, p: &Palette) -> Vec<Line<'static>> {
     if width >= WIDTH && height >= HEIGHT {
-        full(tape, t)
+        full(p, tape, t)
     } else if width >= COMPACT_MIN_WIDTH && height >= COMPACT_HEIGHT {
-        compact(width.min(COMPACT_MAX_WIDTH), tape, t)
+        compact(p, width.min(COMPACT_MAX_WIDTH), tape, t)
     } else if width > 0 && height > 0 {
-        vec![label_line(usize::from(width), tape, t)]
+        vec![label_line(p, usize::from(width), tape, t)]
     } else {
         vec![]
     }
@@ -139,88 +127,88 @@ fn hub_angle(state: RecorderState, t: Duration, r: f32) -> f32 {
 }
 
 /// The counter text and style: hidden every other [`BLINK`] while paused.
-fn counter(tape: &Tape, t: Duration) -> Span<'static> {
+fn counter(p: &Palette, tape: &Tape, t: Duration) -> Span<'static> {
     let text = fmt_ms(tape.elapsed_ms);
     match tape.state {
         RecorderState::Paused => {
             let on = (t.as_millis() / BLINK.as_millis()).is_multiple_of(2);
             let text = if on { text } else { " ".repeat(text.len()) };
-            Span::styled(text, Style::new().fg(Color::Red).bold())
+            Span::styled(text, p.record.bold())
         }
-        RecorderState::Recording => Span::styled(text, Style::new().fg(Color::Red).bold()),
-        RecorderState::Idle => Span::styled(text, Style::new().fg(Color::White).bold()),
+        RecorderState::Recording => Span::styled(text, p.record.bold()),
+        RecorderState::Idle => Span::styled(text, Style::new().fg(p.deck.ink).bold()),
     }
 }
 
 /// The state lamp below the glass (the same badges as the panel).
-fn lamp(state: RecorderState) -> Span<'static> {
+fn lamp(p: &Palette, state: RecorderState) -> Span<'static> {
     match state {
-        RecorderState::Recording => Span::styled("● REC", Style::new().fg(Color::Red).bold()),
-        RecorderState::Paused => Span::styled("⏸ PAUSE", Style::new().fg(Color::Yellow).bold()),
-        RecorderState::Idle => Span::styled("■ STOP", Style::new().fg(PRINT)),
+        RecorderState::Recording => Span::styled("● REC", p.record.bold()),
+        RecorderState::Paused => Span::styled("⏸ PAUSE", p.warning.bold()),
+        RecorderState::Idle => Span::styled("■ STOP", Style::new().fg(p.deck.print)),
     }
 }
 
 /// The session name (or the blank label), at most `width` cells.
-fn name(width: usize, tape: &Tape) -> Span<'static> {
+fn name(p: &Palette, width: usize, tape: &Tape) -> Span<'static> {
     match tape.label {
-        Some(n) => Span::styled(fit(n, width), Style::new().fg(Color::White).bold()),
-        None => Span::styled(fit(BLANK_LABEL, width), Style::new().fg(DIM)),
+        Some(n) => Span::styled(fit(n, width), Style::new().fg(p.deck.ink).bold()),
+        None => Span::styled(fit(BLANK_LABEL, width), Style::new().fg(p.deck.dim)),
     }
 }
 
 /// `name … counter  A` in exactly `width` cells.
-fn label_spans(width: usize, tape: &Tape, t: Duration) -> Vec<Span<'static>> {
-    let counter = counter(tape, t);
+fn label_spans(p: &Palette, width: usize, tape: &Tape, t: Duration) -> Vec<Span<'static>> {
+    let counter = counter(p, tape, t);
     let side = "  A";
     let room = width.saturating_sub(counter.width() + side.len() + 1);
-    let name = name(room, tape);
+    let name = name(p, room, tape);
     let pad = width.saturating_sub(name.width() + counter.width() + side.len());
     let mut spans = vec![name, Span::raw(" ".repeat(pad)), counter];
     if width >= side.len() + 4 {
-        spans.push(Span::styled(side, Style::new().fg(DIM)));
+        spans.push(Span::styled(side, Style::new().fg(p.deck.dim)));
     }
     spans
 }
 
 /// The one-line fallback.
-fn label_line(width: usize, tape: &Tape, t: Duration) -> Line<'static> {
-    let mut spans = label_spans(width.saturating_sub(2), tape, t);
+fn label_line(p: &Palette, width: usize, tape: &Tape, t: Duration) -> Line<'static> {
+    let mut spans = label_spans(p, width.saturating_sub(2), tape, t);
     spans.insert(0, Span::raw(" "));
     spans.push(Span::raw(" "));
     Line::from(spans)
 }
 
-fn frame(s: impl Into<String>) -> Span<'static> {
-    Span::styled(s.into(), Style::new().fg(FRAME))
+fn frame(p: &Palette, s: impl Into<String>) -> Span<'static> {
+    Span::styled(s.into(), Style::new().fg(p.deck.frame))
 }
 
-fn print(s: impl Into<String>) -> Span<'static> {
-    Span::styled(s.into(), Style::new().fg(PRINT))
+fn print(p: &Palette, s: impl Into<String>) -> Span<'static> {
+    Span::styled(s.into(), Style::new().fg(p.deck.print))
 }
 
-fn edge(s: impl Into<String>) -> Span<'static> {
-    Span::styled(s.into(), Style::new().fg(GLASS_EDGE))
+fn edge(p: &Palette, s: impl Into<String>) -> Span<'static> {
+    Span::styled(s.into(), Style::new().fg(p.deck.glass_edge))
 }
 
 /// `s` behind the glass: its style on the glass background.
-fn behind(mut s: Span<'static>) -> Span<'static> {
-    s.style = s.style.bg(GLASS);
+fn behind(p: &Palette, mut s: Span<'static>) -> Span<'static> {
+    s.style = s.style.bg(p.deck.glass);
     s
 }
 
-fn glass(s: impl Into<String>, fg: Color) -> Span<'static> {
-    Span::styled(s.into(), Style::new().fg(fg).bg(GLASS))
+fn glass(p: &Palette, s: impl Into<String>, fg: Color) -> Span<'static> {
+    Span::styled(s.into(), Style::new().fg(fg).bg(p.deck.glass))
 }
 
 /// `▀`/`▄` label stripes, `n` cells.
-fn stripe(top: bool, n: usize) -> Span<'static> {
+fn stripe(p: &Palette, top: bool, n: usize) -> Span<'static> {
     let (c, color) = if top {
-        ('▀', STRIPE_TOP)
+        ('▀', p.deck.stripe_top)
     } else {
-        ('▄', STRIPE_BOTTOM)
+        ('▄', p.deck.stripe_bottom)
     };
-    glass(c.to_string().repeat(n), color)
+    glass(p, c.to_string().repeat(n), color)
 }
 
 /// `left` and `right` in exactly `width` cells, padded between.
@@ -237,16 +225,19 @@ fn spread(width: usize, left: Vec<Span<'static>>, right: Vec<Span<'static>>) -> 
 struct Dots {
     cells: Vec<(u8, u8, Color)>,
     w: usize,
+    /// The glass background.
+    glass: Color,
 }
 
 /// Braille bit of dot (`x`, `y`) in its cell (2 × 4).
 const BITS: [[u8; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
 
 impl Dots {
-    fn new(w: usize, h: usize) -> Self {
+    fn new(w: usize, h: usize, glass: Color) -> Self {
         Self {
-            cells: vec![(0, 0, GLASS); w * h / 8],
+            cells: vec![(0, 0, glass); w * h / 8],
             w,
+            glass,
         }
     }
 
@@ -260,15 +251,16 @@ impl Dots {
 
     /// Cell row `row` as glass spans (blank cells are spaces).
     fn row(&self, row: usize) -> Vec<Span<'static>> {
+        let on_glass = |c: String, fg: Color| Span::styled(c, Style::new().fg(fg).bg(self.glass));
         let cw = self.w / 2;
         self.cells[row * cw..(row + 1) * cw]
             .iter()
             .map(|&(bits, prio, color)| {
                 if bits == 0 {
-                    glass(" ", color)
+                    on_glass(" ".into(), color)
                 } else {
                     let c = char::from_u32(0x2800 + u32::from(bits)).unwrap_or(' ');
-                    let mut s = glass(c.to_string(), color);
+                    let mut s = on_glass(c.to_string(), color);
                     if prio == 4 {
                         s.style = s.style.add_modifier(Modifier::BOLD);
                     }
@@ -281,7 +273,7 @@ impl Dots {
 
 /// One reel: tape pack of radius `r` (wound rings, a brighter outer edge), the hub ring
 /// and three spokes at `angle`.
-fn reel(dots: &mut Dots, cx: f32, cy: f32, r: f32, angle: f32) {
+fn reel(p: &Palette, dots: &mut Dots, cx: f32, cy: f32, r: f32, angle: f32) {
     let spokes: Vec<(f32, f32)> = (0..3)
         .map(|k| {
             let a = angle + k as f32 * TAU / 3.0;
@@ -297,18 +289,18 @@ fn reel(dots: &mut Dots, cx: f32, cy: f32, r: f32, angle: f32) {
             }
             if d > HUB_R {
                 if r - d < 0.6 {
-                    dots.set(x, y, 2, PACK_EDGE);
+                    dots.set(x, y, 2, p.deck.pack_edge);
                 } else if ((d * 1.3) as u32).is_multiple_of(2) {
-                    dots.set(x, y, 1, TAPE);
+                    dots.set(x, y, 1, p.deck.tape);
                 }
             } else if d > HUB_R - 0.8 {
-                dots.set(x, y, 3, HUB);
+                dots.set(x, y, 3, p.deck.hub);
             } else if d > 0.8 {
                 let on_spoke = spokes
                     .iter()
                     .any(|&(c, s)| dx * c + dy * s > 0.0 && (dy * c - dx * s).abs() < 0.55);
                 if on_spoke {
-                    dots.set(x, y, 4, SPOKE);
+                    dots.set(x, y, 4, p.deck.spoke);
                 }
             }
         }
@@ -316,32 +308,33 @@ fn reel(dots: &mut Dots, cx: f32, cy: f32, r: f32, angle: f32) {
 }
 
 /// The full tape window's 3 rows (frame, tape, frame), [`FULL_WINDOW`] cells inside.
-fn full_window(fraction: f32, row: usize) -> Vec<Span<'static>> {
+fn full_window(p: &Palette, fraction: f32, row: usize) -> Vec<Span<'static>> {
     let bar = "─".repeat(FULL_WINDOW);
     match row {
-        0 => vec![glass(format!("┌{bar}┐"), GLASS_EDGE)],
+        0 => vec![glass(p, format!("┌{bar}┐"), p.deck.glass_edge)],
         1 => {
             let used = (fraction.clamp(0.0, 1.0) * FULL_WINDOW as f32).round() as usize;
             vec![
-                glass("│", GLASS_EDGE),
-                glass("▒".repeat(FULL_WINDOW - used), TAPE),
-                glass("░".repeat(used), TAPE),
-                glass("│", GLASS_EDGE),
+                glass(p, "│", p.deck.glass_edge),
+                glass(p, "▒".repeat(FULL_WINDOW - used), p.deck.tape),
+                glass(p, "░".repeat(used), p.deck.tape),
+                glass(p, "│", p.deck.glass_edge),
             ]
         }
-        _ => vec![glass(format!("└{bar}┘"), GLASS_EDGE)],
+        _ => vec![glass(p, format!("└{bar}┘"), p.deck.glass_edge)],
     }
 }
 
 /// The 4 reel rows: the braille reels, the tape between them along the bottom and the
 /// tape window in the middle of the last 3 rows.
-fn reel_rows(tape: &Tape, t: Duration) -> Vec<Vec<Span<'static>>> {
-    let mut dots = Dots::new(DOTS_W, DOTS_H);
+fn reel_rows(p: &Palette, tape: &Tape, t: Duration) -> Vec<Vec<Span<'static>>> {
+    let mut dots = Dots::new(DOTS_W, DOTS_H, p.deck.glass);
     let (rl, rr) = pack_radii(tape.fraction);
     for x in REEL_X[0] as usize..=REEL_X[1] as usize {
-        dots.set(x, DOTS_H - 1, 0, TAPE);
+        dots.set(x, DOTS_H - 1, 0, p.deck.tape);
     }
     reel(
+        p,
         &mut dots,
         REEL_X[0],
         REEL_Y,
@@ -349,6 +342,7 @@ fn reel_rows(tape: &Tape, t: Duration) -> Vec<Vec<Span<'static>>> {
         hub_angle(tape.state, t, rl),
     );
     reel(
+        p,
         &mut dots,
         REEL_X[1],
         REEL_Y,
@@ -362,7 +356,7 @@ fn reel_rows(tape: &Tape, t: Duration) -> Vec<Vec<Span<'static>>> {
             let mut cells = dots.row(row);
             if row >= 1 {
                 cells.splice(win_x..win_x + win_w, []);
-                let win = full_window(tape.fraction, row - 1);
+                let win = full_window(p, tape.fraction, row - 1);
                 cells.splice(win_x..win_x, win);
             }
             cells
@@ -370,128 +364,161 @@ fn reel_rows(tape: &Tape, t: Duration) -> Vec<Vec<Span<'static>>> {
         .collect()
 }
 
-fn full(tape: &Tape, t: Duration) -> Vec<Line<'static>> {
+fn full(p: &Palette, tape: &Tape, t: Duration) -> Vec<Line<'static>> {
     let inner = usize::from(WIDTH) - 2;
     let door = |spans: Vec<Span<'static>>| {
-        let mut v = vec![frame("│")];
+        let mut v = vec![frame(p, "│")];
         v.extend(spans);
-        v.push(frame("│"));
+        v.push(frame(p, "│"));
         Line::from(v)
     };
     // `│ │` + margin + `content` + margin + `│ │`, the glass between the inner bars.
     let pane = |content: Vec<Span<'static>>| {
-        let mut v = vec![frame("│ "), edge("│"), glass(" ".repeat(MARGIN), GLASS)];
+        let mut v = vec![
+            frame(p, "│ "),
+            edge(p, "│"),
+            glass(p, " ".repeat(MARGIN), p.deck.glass),
+        ];
         v.extend(content);
-        v.extend([glass(" ".repeat(MARGIN), GLASS), edge("│"), frame(" │")]);
+        v.extend([
+            glass(p, " ".repeat(MARGIN), p.deck.glass),
+            edge(p, "│"),
+            frame(p, " │"),
+        ]);
         Line::from(v)
     };
     let glass_bar = "─".repeat(GLASS_W);
     let mut lines = vec![
-        Line::from(frame(format!("╭{}╮", "─".repeat(inner)))),
+        Line::from(frame(p, format!("╭{}╮", "─".repeat(inner)))),
         door(spread(
             inner,
-            vec![Span::raw("  "), print("▲ EJECT")],
-            vec![print("NORMAL · TYPE I"), Span::raw("  ")],
+            vec![Span::raw("  "), print(p, "▲ EJECT")],
+            vec![print(p, "NORMAL · TYPE I"), Span::raw("  ")],
         )),
         Line::from(vec![
-            frame("│ "),
-            edge(format!("╭{glass_bar}╮")),
-            frame(" │"),
+            frame(p, "│ "),
+            edge(p, format!("╭{glass_bar}╮")),
+            frame(p, " │"),
         ]),
     ];
     let label = spread(
         INNER,
-        vec![behind(name(INNER - 2, tape))],
-        vec![glass("A", DIM)],
+        vec![behind(p, name(p, INNER - 2, tape))],
+        vec![glass(p, "A", p.deck.dim)],
     );
     let label = label
         .into_iter()
-        .map(|s| if s.style.bg.is_none() { behind(s) } else { s })
+        .map(|s| {
+            if s.style.bg.is_none() {
+                behind(p, s)
+            } else {
+                s
+            }
+        })
         .collect();
     lines.push(pane(label));
-    lines.push(pane(vec![stripe(true, INNER)]));
-    lines.extend(reel_rows(tape, t).into_iter().map(pane));
-    lines.push(pane(vec![stripe(false, INNER)]));
+    lines.push(pane(vec![stripe(p, true, INNER)]));
+    lines.extend(reel_rows(p, tape, t).into_iter().map(pane));
+    lines.push(pane(vec![stripe(p, false, INNER)]));
     lines.push(Line::from(vec![
-        frame("│ "),
-        edge(format!("╰{glass_bar}╯")),
-        frame(" │"),
+        frame(p, "│ "),
+        edge(p, format!("╰{glass_bar}╯")),
+        frame(p, " │"),
     ]));
-    lines.push(door(bezel(inner, tape, t, true)));
-    lines.push(Line::from(frame(format!("╰{}╯", "─".repeat(inner)))));
+    lines.push(door(bezel(p, inner, tape, t, true)));
+    lines.push(Line::from(frame(p, format!("╰{}╯", "─".repeat(inner)))));
     lines
 }
 
 /// The row below the glass, `width` cells: `COUNTER` (when `print_name`), the counter in
 /// its dark box, and the state lamp on the right.
-fn bezel(width: usize, tape: &Tape, t: Duration, print_name: bool) -> Vec<Span<'static>> {
-    let mut c = counter(tape, t);
+fn bezel(
+    p: &Palette,
+    width: usize,
+    tape: &Tape,
+    t: Duration,
+    print_name: bool,
+) -> Vec<Span<'static>> {
+    let mut c = counter(p, tape, t);
     c.content = format!(" {} ", c.content).into();
-    c.style = c.style.bg(COUNTER_BG);
+    c.style = c.style.bg(p.deck.counter);
     let mut left = vec![Span::raw("  ")];
     if print_name {
-        left.extend([print("COUNTER"), Span::raw(" ")]);
+        left.extend([print(p, "COUNTER"), Span::raw(" ")]);
     }
     left.push(c);
-    spread(width, left, vec![lamp(tape.state), Span::raw("  ")])
+    spread(width, left, vec![lamp(p, tape.state), Span::raw("  ")])
 }
 
 /// The compact door, `width` (≥ [`COMPACT_MIN_WIDTH`]) cells wide: the glass (label,
 /// stripes, text reels and tape window) and the counter row.
-fn compact(width: u16, tape: &Tape, t: Duration) -> Vec<Line<'static>> {
+fn compact(p: &Palette, width: u16, tape: &Tape, t: Duration) -> Vec<Line<'static>> {
     let w = usize::from(width);
     let inner = w - 2;
     let (l, r) = pack_sizes(tape.fraction);
     let (sl, sr) = (spoke(tape.state, t, l), spoke(tape.state, t, r));
     let side = |s: Vec<Span<'static>>| {
-        let mut v = vec![frame("│")];
+        let mut v = vec![frame(p, "│")];
         v.extend(s);
-        v.push(frame("│"));
+        v.push(frame(p, "│"));
         Line::from(v)
     };
     let label = spread(
         inner,
-        vec![glass(" ", GLASS), behind(name(inner - 4, tape))],
-        vec![glass("A ", DIM)],
+        vec![
+            glass(p, " ", p.deck.glass),
+            behind(p, name(p, inner - 4, tape)),
+        ],
+        vec![glass(p, "A ", p.deck.dim)],
     )
     .into_iter()
-    .map(|s| if s.style.bg.is_none() { behind(s) } else { s })
+    .map(|s| {
+        if s.style.bg.is_none() {
+            behind(p, s)
+        } else {
+            s
+        }
+    })
     .collect();
     // `( ╱ )` + gap + `[` window `]` + gap + `( ╱ )`, centred.
     let hub = |c: char| {
         vec![
-            glass("( ", TAPE),
-            Span::styled(c.to_string(), Style::new().fg(SPOKE).bg(GLASS).bold()),
-            glass(" )", TAPE),
+            glass(p, "( ", p.deck.tape),
+            Span::styled(
+                c.to_string(),
+                Style::new().fg(p.deck.spoke).bg(p.deck.glass).bold(),
+            ),
+            glass(p, " )", p.deck.tape),
         ]
     };
     let used_w = (tape.fraction.clamp(0.0, 1.0) * WINDOW as f32).round() as usize;
     let used = 5 + 3 + WINDOW + 2 + 3 + 5;
     let left_pad = inner.saturating_sub(used) / 2;
-    let mut reels = vec![glass(" ".repeat(left_pad), GLASS)];
+    let mut reels = vec![glass(p, " ".repeat(left_pad), p.deck.glass)];
     reels.extend(hub(sl));
     reels.extend([
-        glass("   [", GLASS_EDGE),
-        glass("▒".repeat(WINDOW - used_w), TAPE),
-        glass("░".repeat(used_w), TAPE),
-        glass("]   ", GLASS_EDGE),
+        glass(p, "   [", p.deck.glass_edge),
+        glass(p, "▒".repeat(WINDOW - used_w), p.deck.tape),
+        glass(p, "░".repeat(used_w), p.deck.tape),
+        glass(p, "]   ", p.deck.glass_edge),
     ]);
     reels.extend(hub(sr));
-    reels.push(glass(" ".repeat(inner - used - left_pad), GLASS));
+    reels.push(glass(p, " ".repeat(inner - used - left_pad), p.deck.glass));
     vec![
-        Line::from(frame(format!("╭{}╮", "─".repeat(inner)))),
+        Line::from(frame(p, format!("╭{}╮", "─".repeat(inner)))),
         side(label),
-        side(vec![stripe(true, inner)]),
+        side(vec![stripe(p, true, inner)]),
         side(reels),
-        side(vec![stripe(false, inner)]),
-        side(bezel(inner, tape, t, inner >= 40)),
-        Line::from(frame(format!("╰{}╯", "─".repeat(inner)))),
+        side(vec![stripe(p, false, inner)]),
+        side(bezel(p, inner, tape, t, inner >= 40)),
+        Line::from(frame(p, format!("╰{}╯", "─".repeat(inner)))),
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{GRAPHITE, TERMINAL};
 
     fn text(l: &Line) -> String {
         l.spans.iter().map(|s| s.content.as_ref()).collect()
@@ -530,7 +557,7 @@ mod tests {
                 RecorderState::Paused,
                 RecorderState::Recording,
             ] {
-                let lines = draw(80, 20, &tape(state, f), MS(600));
+                let lines = draw(80, 20, &tape(state, f), MS(600), &TERMINAL);
                 assert_eq!(lines.len(), usize::from(HEIGHT));
                 for l in &lines {
                     assert_eq!(l.width(), usize::from(WIDTH), "{:?}", text(l));
@@ -541,7 +568,13 @@ mod tests {
 
     #[test]
     fn full_cassette_layout() {
-        let lines = draw(60, 13, &tape(RecorderState::Recording, 0.3), MS(0));
+        let lines = draw(
+            60,
+            13,
+            &tape(RecorderState::Recording, 0.3),
+            MS(0),
+            &TERMINAL,
+        );
         let rows: Vec<String> = lines.iter().map(text).collect();
         assert!(rows[1].starts_with("│  ▲ EJECT") && rows[1].ends_with("NORMAL · TYPE I  │"));
         assert_eq!(rows[2], format!("│ ╭{}╮ │", "─".repeat(54)));
@@ -561,7 +594,7 @@ mod tests {
         assert!(rows[11].starts_with("│  COUNTER  1:12:07 "), "{}", rows[11]);
         assert!(rows[11].ends_with("● REC  │"), "{}", rows[11]);
         // The glass has its own background; the frame doesn't.
-        assert_eq!(lines[6].spans[2].style.bg, Some(GLASS));
+        assert_eq!(lines[6].spans[2].style.bg, Some(TERMINAL.deck.glass));
         assert_eq!(lines[6].spans[0].style.bg, None);
     }
 
@@ -572,7 +605,15 @@ mod tests {
                 .filter(|&c| c > '\u{2800}' && c <= '\u{28ff}')
                 .count()
         };
-        let at = |f| reels(&draw(60, 13, &tape(RecorderState::Idle, f), MS(0)));
+        let at = |f| {
+            reels(&draw(
+                60,
+                13,
+                &tape(RecorderState::Idle, f),
+                MS(0),
+                &TERMINAL,
+            ))
+        };
         let (l0, r0) = at(0.0);
         let (l1, r1) = at(1.0);
         assert!(count(&l0) > count(&r0), "full left reel is the bigger one");
@@ -581,16 +622,18 @@ mod tests {
         let (a, b) = pack_radii(0.5);
         assert!((a - b).abs() < 1e-6);
         assert!(
-            text(&draw(60, 13, &tape(RecorderState::Idle, 0.0), MS(0))[7]).contains("│▒▒▒▒▒▒▒▒│")
+            text(&draw(60, 13, &tape(RecorderState::Idle, 0.0), MS(0), &TERMINAL)[7])
+                .contains("│▒▒▒▒▒▒▒▒│")
         );
         assert!(
-            text(&draw(60, 13, &tape(RecorderState::Idle, 1.0), MS(0))[7]).contains("│░░░░░░░░│")
+            text(&draw(60, 13, &tape(RecorderState::Idle, 1.0), MS(0), &TERMINAL)[7])
+                .contains("│░░░░░░░░│")
         );
     }
 
     #[test]
     fn hubs_turn_only_while_recording() {
-        let at = |state, ms| reels(&draw(60, 13, &tape(state, 0.5), MS(ms)));
+        let at = |state, ms| reels(&draw(60, 13, &tape(state, 0.5), MS(ms), &TERMINAL));
         assert_ne!(
             at(RecorderState::Recording, 0),
             at(RecorderState::Recording, 250)
@@ -613,21 +656,27 @@ mod tests {
 
     #[test]
     fn counter_blinks_while_paused_and_the_lamp_shows_the_state() {
-        let bezel = |state, ms| text(&draw(60, 13, &tape(state, 0.0), MS(ms))[11]);
+        let bezel = |state, ms| text(&draw(60, 13, &tape(state, 0.0), MS(ms), &TERMINAL)[11]);
         assert!(bezel(RecorderState::Paused, 0).contains("1:12:07"));
         assert!(!bezel(RecorderState::Paused, 600).contains("1:12:07"));
         assert_eq!(bezel(RecorderState::Paused, 600).chars().count(), 60);
         assert!(bezel(RecorderState::Paused, 600).contains("⏸ PAUSE"));
         assert!(bezel(RecorderState::Recording, 600).contains("1:12:07"));
         assert!(bezel(RecorderState::Idle, 0).contains("■ STOP"));
-        let l = draw(60, 13, &tape(RecorderState::Recording, 0.0), MS(0));
+        let l = draw(
+            60,
+            13,
+            &tape(RecorderState::Recording, 0.0),
+            MS(0),
+            &TERMINAL,
+        );
         let counter = l[11]
             .spans
             .iter()
             .find(|s| s.content == " 1:12:07 ")
             .unwrap();
         assert_eq!(counter.style.fg, Some(Color::Red));
-        assert_eq!(counter.style.bg, Some(COUNTER_BG));
+        assert_eq!(counter.style.bg, Some(TERMINAL.deck.counter));
     }
 
     #[test]
@@ -635,11 +684,11 @@ mod tests {
         let mut t = tape(RecorderState::Idle, 0.0);
         let long = "x".repeat(100);
         t.label = Some(&long);
-        let l = draw(60, 13, &t, MS(0));
+        let l = draw(60, 13, &t, MS(0), &TERMINAL);
         assert_eq!(l[3].width(), 60);
         assert!(text(&l[3]).contains("xxxxx A"));
         t.label = None;
-        let l = draw(60, 13, &t, MS(0));
+        let l = draw(60, 13, &t, MS(0), &TERMINAL);
         assert!(text(&l[3]).contains(BLANK_LABEL));
     }
 
@@ -647,7 +696,7 @@ mod tests {
     fn smaller_areas_get_the_compact_cassette_then_one_line() {
         let t = tape(RecorderState::Recording, 0.5);
         for (w, h) in [(59, 13), (60, 12), (40, 7), (30, 9)] {
-            let lines = draw(w, h, &t, MS(0));
+            let lines = draw(w, h, &t, MS(0), &TERMINAL);
             assert_eq!(lines.len(), usize::from(COMPACT_HEIGHT), "{w}×{h}");
             for l in &lines {
                 assert_eq!(
@@ -661,10 +710,31 @@ mod tests {
             assert!(text(&lines[3]).contains("( │ )   [▒▒▒▒▒░░░░░]   ( │ )"));
             assert!(text(&lines[5]).contains("1:12:07") && text(&lines[5]).contains("● REC"));
         }
-        let one = draw(29, 13, &t, MS(0));
+        let one = draw(29, 13, &t, MS(0), &TERMINAL);
         assert_eq!(one.len(), 1);
         assert_eq!(one[0].width(), 29);
         assert!(text(&one[0]).contains("1:12:07"));
-        assert!(draw(0, 5, &t, MS(0)).is_empty());
+        assert!(draw(0, 5, &t, MS(0), &TERMINAL).is_empty());
+    }
+
+    #[test]
+    fn colours_come_from_the_palette() {
+        let lines = draw(60, 13, &tape(RecorderState::Paused, 0.0), MS(0), &GRAPHITE);
+        let d = GRAPHITE.deck;
+        let style = |l: &Line, needle: &str| {
+            l.spans
+                .iter()
+                .find(|s| s.content.contains(needle))
+                .unwrap()
+                .style
+        };
+        assert_eq!(style(&lines[4], "▀").fg, Some(d.stripe_top));
+        assert_eq!(style(&lines[9], "▄").fg, Some(d.stripe_bottom));
+        assert_eq!(style(&lines[3], "DEEJAY").fg, Some(d.ink));
+        assert_eq!(style(&lines[0], "╭").fg, Some(d.frame));
+        assert_eq!(style(&lines[11], "⏸ PAUSE"), GRAPHITE.warning.bold());
+        assert_eq!(style(&lines[11], "1:12:07").fg, GRAPHITE.record.fg);
+        let idle = draw(60, 13, &tape(RecorderState::Idle, 0.0), MS(0), &GRAPHITE);
+        assert_eq!(style(&idle[11], "1:12:07").fg, Some(d.ink));
     }
 }

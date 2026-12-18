@@ -6,7 +6,7 @@ use std::time::Duration;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use yamp_proto::{
@@ -23,6 +23,7 @@ use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
 use crate::notice::Level;
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
+use crate::theme::Palette;
 
 /// The recording length limit when the status has none (idle): 4 h (spec 047 D4).
 const DEFAULT_LIMIT_MS: u64 = 4 * 3600 * 1000;
@@ -379,7 +380,7 @@ fn session_row(
     width: usize,
     marks: &[usize],
     now: i64,
-    mark: Style,
+    p: &Palette,
 ) -> Line<'static> {
     let live =
         status.state != RecorderState::Idle && status.session_id.as_deref() == Some(s.id.as_str());
@@ -393,32 +394,32 @@ fn session_row(
     let name = fit(&s.name, name_w);
     let pad = name_w.saturating_sub(Span::raw(name.as_str()).width());
     let mut spans = vec![Span::raw(" ")];
-    spans.extend(highlighted(&name, marks, Style::new(), mark));
+    spans.extend(highlighted(&name, marks, Style::new(), p.highlight));
     spans.push(Span::raw(" ".repeat(pad)));
     let created = i64::try_from(s.created_ms / 1000).unwrap_or(0);
     let cell = |text: String, w: usize| format!(" {text:>w$}");
-    spans.push(Span::raw(cell(fmt_ago(created, now), COLS[0].1)).dim());
+    spans.push(Span::styled(cell(fmt_ago(created, now), COLS[0].1), p.dim));
     spans.push(Span::raw(cell(fmt_ms(duration), COLS[1].1)));
     spans.push(Span::raw(cell(fmt_bytes(bytes), COLS[2].1)));
     let (state, style) = if live {
-        ("● rec", Style::new().fg(Color::Red).bold())
+        ("● rec", p.record.bold())
     } else if s.saved {
-        ("saved", Style::new().fg(Color::Green))
+        ("saved", p.success)
     } else {
-        ("unsaved", Style::new().fg(Color::Yellow))
+        ("unsaved", p.warning)
     };
     spans.push(Span::styled(cell(state.into(), COLS[3].1), style));
     Line::from(spans)
 }
 
-fn sessions_header(width: usize) -> Line<'static> {
+fn sessions_header(width: usize, p: &Palette) -> Line<'static> {
     let rest: usize = COLS.iter().map(|(_, w)| w + 1).sum();
     let name_w = width.saturating_sub(rest).max(8);
     let mut text = format!(" {:<name_w$}", "Name");
     for (name, w) in COLS {
         text.push_str(&format!(" {name:>w$}"));
     }
-    Line::styled(text, Style::new().bold().dim())
+    Line::styled(text, p.dim.bold())
 }
 
 fn draw_sessions(f: &mut Frame, area: Rect, app: &App) {
@@ -447,18 +448,9 @@ fn draw_sessions(f: &mut Frame, area: Rect, app: &App) {
         focused,
         "no recordings yet: press r to record",
         "",
-        Some(sessions_header(width)),
+        Some(sessions_header(width, app.theme.palette)),
         &app.theme,
-        |i, marks| {
-            session_row(
-                &v.sessions[i],
-                status,
-                width,
-                marks,
-                now,
-                app.theme.palette.highlight,
-            )
-        },
+        |i, marks| session_row(&v.sessions[i], status, width, marks, now, app.theme.palette),
     );
 }
 
@@ -468,7 +460,7 @@ fn draw_deck(f: &mut Frame, area: Rect, app: &App) {
     let title = Line::from(vec![
         Span::raw(" Recorder · ").bold(),
         Span::raw(source.to_string()),
-        Span::raw(" ⇄ ").dim(),
+        Span::styled(" ⇄ ", app.theme.palette.dim),
     ]);
     // The title (the source line) opens the picker too.
     let title_area = Rect::new(area.x + 1, area.y, title.width() as u16, 1).intersection(area);
@@ -513,7 +505,13 @@ fn draw_deck(f: &mut Frame, area: Rect, app: &App) {
         fraction: elapsed as f32 / limit as f32,
         label: app.recorder.label(status),
     };
-    let lines = cassette::draw(tape_area.width, tape_area.height, &tape, t);
+    let lines = cassette::draw(
+        tape_area.width,
+        tape_area.height,
+        &tape,
+        t,
+        app.theme.palette,
+    );
     f.render_widget(Paragraph::new(lines), tape_area);
     if let Some(panel) = panel {
         let roomy = panel.height >= 10;
@@ -525,7 +523,7 @@ fn draw_deck(f: &mut Frame, area: Rect, app: &App) {
             app.theme.palette,
         );
         if app.recorder.starting && idle {
-            lines[0] = starting_line(t);
+            lines[0] = starting_line(t, app.theme.palette);
         }
         f.render_widget(Paragraph::new(lines), panel);
     }
@@ -751,12 +749,13 @@ pub fn draw_source_popup(f: &mut Frame, area: Rect, app: &App) {
     let inner = app
         .theme
         .floating(f, area, popup, " Record from (Esc cancels) ");
+    let p = app.theme.palette;
     let Some(cursor) = v.picker else {
-        f.render_widget(Paragraph::new("loading…").dim(), inner);
+        f.render_widget(Paragraph::new("loading…").style(p.dim), inner);
         return;
     };
     if v.sources.is_empty() {
-        f.render_widget(Paragraph::new("no sources").dim(), inner);
+        f.render_widget(Paragraph::new("no sources").style(p.dim), inner);
         return;
     }
     let current = v.current_source();
@@ -770,12 +769,16 @@ pub fn draw_source_popup(f: &mut Frame, area: Rect, app: &App) {
             let name = fit(&s.name, room);
             let pad = room.saturating_sub(Span::raw(name.as_str()).width()) + 1;
             let line = Line::from(vec![
-                Span::styled(tick, app.theme.palette.active.bold()),
+                Span::styled(tick, p.active.bold()),
                 Span::raw(name),
                 Span::raw(" ".repeat(pad)),
-                Span::raw(format!("{:>8}", kind(s.kind))).dim(),
+                Span::styled(format!("{:>8}", kind(s.kind)), p.dim),
             ]);
-            if i == cursor { line.reversed() } else { line }
+            if i == cursor {
+                line.patch_style(p.cursor)
+            } else {
+                line
+            }
         })
         .collect();
     app.hits.push(
@@ -818,7 +821,7 @@ fn fmt_format(rate: u32, channels: u16) -> String {
 }
 
 /// `    -40       -20    -6 0`: the meters' dB marks under their segments (2 dB each).
-fn meter_scale() -> Line<'static> {
+fn meter_scale(p: &Palette) -> Line<'static> {
     let mut cells = vec![' '; 4 + SEGMENTS + 1];
     for (db, text) in [(-40, "-40"), (-20, "-20"), (-6, "-6"), (0, "0")] {
         let at = 4 + usize::try_from((db + 40) / 2).unwrap_or(0);
@@ -828,7 +831,7 @@ fn meter_scale() -> Line<'static> {
             }
         }
     }
-    Line::styled(cells.into_iter().collect::<String>(), Style::new().dim())
+    Line::styled(cells.into_iter().collect::<String>(), p.dim)
 }
 
 /// The panel right of the cassette: state + counter, limit, L/R meters with their scale,
@@ -838,14 +841,11 @@ fn meter_scale() -> Line<'static> {
 const SPINNER: [char; 4] = ['◐', '◓', '◑', '◒'];
 
 /// The panel's first line while `recorder.start` runs.
-fn starting_line(t: Duration) -> Line<'static> {
+fn starting_line(t: Duration, p: &Palette) -> Line<'static> {
     let c = SPINNER[(t.as_millis() / 150 % 4) as usize];
     Line::from(vec![
-        Span::styled(
-            format!("{c} STARTING"),
-            Style::new().fg(Color::Yellow).bold(),
-        ),
-        Span::raw("  opening the source…").dim(),
+        Span::styled(format!("{c} STARTING"), p.warning.bold()),
+        Span::styled("  opening the source…", p.dim),
     ])
 }
 
@@ -854,20 +854,20 @@ pub fn panel_lines(
     (levels, peaks): ([u8; 2], [u8; 2]),
     t: Duration,
     roomy: bool,
-    p: &crate::theme::Palette,
+    p: &Palette,
 ) -> Vec<Line<'static>> {
     let idle = status.state == RecorderState::Idle;
     let (badge, style) = match status.state {
-        RecorderState::Recording => ("● REC", Style::new().fg(Color::Red).bold()),
-        RecorderState::Paused => ("⏸ PAUSE", Style::new().fg(Color::Yellow).bold()),
-        RecorderState::Idle => ("■ STOP", Style::new().fg(Color::DarkGray).bold()),
+        RecorderState::Recording => ("● REC", p.record.bold()),
+        RecorderState::Paused => ("⏸ PAUSE", p.warning.bold()),
+        RecorderState::Idle => ("■ STOP", p.disabled.bold()),
     };
     let blink_off = status.state == RecorderState::Paused && (t.as_millis() / 500) % 2 == 1;
     let elapsed = if idle { 0 } else { status.elapsed_ms };
     let counter = Span::styled(
         format!("  {}", fmt_ms(elapsed)),
         if blink_off {
-            Style::new().fg(Color::DarkGray).bold()
+            p.disabled.bold()
         } else {
             Style::new().bold()
         },
@@ -879,31 +879,28 @@ pub fn panel_lines(
         DEFAULT_LIMIT_MS
     };
     if roomy {
-        lines.push(Line::styled(
-            format!("of {}", fmt_ms(limit)),
-            Style::new().dim(),
-        ));
+        lines.push(Line::styled(format!("of {}", fmt_ms(limit)), p.dim));
         lines.push(Line::raw(""));
     }
     lines.extend(level_meters(levels, peaks, p));
-    lines.push(meter_scale());
+    lines.push(meter_scale(p));
     if roomy {
         lines.push(Line::raw(""));
     }
     let value = |label: &str, v: String, style: Style| {
         Line::from(vec![
-            Span::styled(format!("{label:<8}"), Style::new().dim()),
+            Span::styled(format!("{label:<8}"), p.dim),
             Span::styled(v, style),
         ])
     };
     if idle {
-        lines.push(value("size", "—".into(), Style::new().dim()));
-        lines.push(value("dropped", "—".into(), Style::new().dim()));
-        lines.push(value("format", "—".into(), Style::new().dim()));
+        lines.push(value("size", "—".into(), p.dim));
+        lines.push(value("dropped", "—".into(), p.dim));
+        lines.push(value("format", "—".into(), p.dim));
     } else {
         lines.push(value("size", fmt_bytes(status.bytes), Style::new()));
         let dropped = if status.dropped_frames > 0 {
-            Style::new().fg(Color::Red).bold()
+            p.error.bold()
         } else {
             Style::new()
         };
@@ -920,6 +917,7 @@ pub fn panel_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::style::Color;
 
     fn text(l: &Line) -> String {
         l.spans.iter().map(|s| s.content.as_ref()).collect()

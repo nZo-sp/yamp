@@ -876,3 +876,46 @@ async fn rec_shows_starting_until_the_daemon_answers() {
     let r = rows(&render(&app, 100, 40));
     assert!(row_with(&r, "no such source").is_some(), "{r:#?}");
 }
+
+#[tokio::test]
+async fn deck_and_sessions_use_the_palette_roles() {
+    use crate::theme::{AMBER, Theme, UiStyle};
+    let (mut app, _rx) = recorder_app();
+    app.on_reply(
+        Tag::RecSessions,
+        sessions_reply(vec![
+            session("a", "Deejay Time", false),
+            session("b", "Vinyl side A", true),
+        ]),
+    );
+    let filled = Theme {
+        style: UiStyle::Filled,
+        palette: &AMBER,
+    };
+    for theme in [Theme::default(), filled] {
+        let p = theme.palette;
+        app.theme = theme;
+        app.store.apply(Event::RecorderState(Box::default()));
+        let buf = render(&app, 100, 40);
+        let r = rows(&buf);
+        let at = |r: &[String], needle: &str| {
+            let (y, row) = row_with(r, needle).unwrap();
+            buf[(col(row, needle), y as u16)].clone()
+        };
+        assert_eq!(at(&r, "■ STOP").fg, p.disabled.fg.unwrap());
+        // The second row (not under the cursor): `saved` in `success`.
+        let (y, row) = row_with(&r, "Vinyl side A").unwrap();
+        let x = col(row, "saved");
+        assert_eq!(buf[(x, y as u16)].fg, p.success.fg.unwrap());
+        if !theme.is_filled() {
+            assert_eq!(at(&r, "unsaved").fg, p.warning.fg.unwrap());
+        }
+        app.store.apply(Event::RecorderState(Box::new(recording(
+            RecorderState::Recording,
+        ))));
+        let buf = render(&app, 100, 40);
+        let r = rows(&buf);
+        let (y, row) = row_with(&r, "● REC").unwrap();
+        assert_eq!(buf[(col(row, "● REC"), y as u16)].fg, p.record.fg.unwrap());
+    }
+}
