@@ -211,3 +211,31 @@ async fn filled_spectrum_sits_on_the_screen_with_a_floor() {
     assert_eq!(buf[(lx, ly as u16)].fg, p.dim.fg.unwrap());
     assert_eq!(buf[(lx, ly as u16)].bg, p.surface.bg.unwrap());
 }
+
+#[tokio::test]
+async fn queue_and_lyrics_use_the_palette_roles() {
+    let (mut app, _rx) = busy_app();
+    app.notice = None;
+    app.switch_view(View::NowPlaying);
+    app.store.queue.songs[1].missing = true;
+    for theme in [Theme::default(), filled(&crate::theme::LIGHT)] {
+        let p = theme.palette;
+        app.theme = theme;
+        let buf = render(&app, 100, 40);
+        let r = rows(&buf);
+        // Queue: the playing entry `active` bold, a missing one `error`.
+        let (y, row) = row_with(&r, "▶").unwrap();
+        let x = col(row, "▶");
+        assert_eq!(buf[(x, y as u16)].fg, p.active.fg.unwrap());
+        let (y, row) = row_with(&r, "(missing)").unwrap();
+        assert_eq!(
+            buf[(col(row, "(missing)"), y as u16)].fg,
+            p.error.fg.unwrap()
+        );
+        // No lyrics: the note in `dim`.
+        let (y, row) = row_with(&r, "no lyrics").unwrap();
+        let cell = &buf[(col(row, "no lyrics"), y as u16)];
+        assert_eq!(cell.fg, p.dim.fg.unwrap_or(ratatui::style::Color::Reset));
+        assert_eq!(cell.modifier, p.dim.add_modifier);
+    }
+}

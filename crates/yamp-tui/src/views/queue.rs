@@ -6,7 +6,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use yamp_proto::{Method, Queue, Song};
 
@@ -140,7 +140,8 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     let title = format!(" Queue ({}) ", queue.songs.len());
     let inner = app.theme.pane(f, area, title, focused);
     let width = queue.songs.len().to_string().len();
-    let accent = Style::new().fg(Color::Green).bold();
+    let p = app.theme.palette;
+    let accent = p.active.bold();
     app.queue_view.pane.draw(
         f,
         inner,
@@ -157,23 +158,20 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
             } else {
                 Span::raw(" ")
             };
-            let mut spans = vec![marker, Span::raw(format!(" {:>width$}  ", i + 1)).dim()];
+            let number = Span::styled(format!(" {:>width$}  ", i + 1), p.dim);
+            let mut spans = vec![marker, number];
             let title_style = if playing { accent } else { Style::new() };
             let artist = s.artist.as_ref().map(|a| format!(" — {a}"));
             let mut parts = vec![(s.title.as_str(), title_style)];
             if let Some(a) = &artist {
-                parts.push((a.as_str(), Style::new().dim()));
+                parts.push((a.as_str(), p.dim));
             }
-            spans.extend(highlighted_parts(
-                &parts,
-                marks,
-                app.theme.palette.highlight,
-            ));
+            spans.extend(highlighted_parts(&parts, marks, p.highlight));
             if let Some(d) = s.duration_ms {
-                spans.push(Span::raw(format!("  {}", fmt_ms(d))).dim());
+                spans.push(Span::styled(format!("  {}", fmt_ms(d)), p.dim));
             }
             if s.missing {
-                spans.push(Span::styled("  (missing)", Style::new().fg(Color::Red)));
+                spans.push(Span::styled("  (missing)", p.error));
             }
             Line::from(spans)
         },

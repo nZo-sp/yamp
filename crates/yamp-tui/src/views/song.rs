@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph, Wrap};
 use yamp_proto::{EnqueuePosition, LyricsFormat, LyricsSource, Method, SongDetail, SongId};
@@ -239,13 +239,14 @@ impl SongView {
     }
 
     pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, theme: &Theme) {
+        let p = theme.palette;
         let Some(d) = &self.detail else {
             let msg = if self.loading {
                 " loading…"
             } else {
                 " no details"
             };
-            f.render_widget(Paragraph::new(msg).dim(), area);
+            f.render_widget(Paragraph::new(msg).style(p.dim), area);
             return;
         };
         let [head, body, footer] = Layout::vertical([
@@ -271,13 +272,13 @@ impl SongView {
         }
         let mut title = vec![Span::raw(format!(" {}", s.title)).bold()];
         if s.missing {
-            title.push(Span::styled("  (missing)", Style::new().fg(Color::Red)));
+            title.push(Span::styled("  (missing)", p.error));
         }
         let head_lines = vec![
             Line::from(title),
             Line::from(format!(" {info}")),
-            Line::from(format!(" {}", s.path)).dim(),
-            Line::from(format!(" {}", stats_line(s, now_secs()))).dim(),
+            Line::styled(format!(" {}", s.path), p.dim),
+            Line::styled(format!(" {}", stats_line(s, now_secs())), p.dim),
         ];
         f.render_widget(Paragraph::new(head_lines), head);
 
@@ -288,7 +289,7 @@ impl SongView {
                     .hints(&[("Tab ↑↓", "field"), ("⏎", "save"), ("Esc", "cancel")])
                     .spans
                     .into_iter()
-                    .chain([Span::raw("  empty clears").dim()])
+                    .chain([Span::styled("  empty clears", p.dim)])
                     .collect::<Line>(),
                 footer,
             );
@@ -298,12 +299,13 @@ impl SongView {
             Layout::horizontal([Constraint::Length(28), Constraint::Min(0)]).areas(body);
         let tags_inner = theme.boxed(f, tags_area, format!(" Tags ({}) ", s.tags.len()));
         if s.tags.is_empty() {
-            f.render_widget(Paragraph::new(" none: t adds one").dim(), tags_inner);
+            let none = Paragraph::new(" none: t adds one").style(p.dim);
+            f.render_widget(none, tags_inner);
         } else {
             let items = s.tags.iter().map(|t| ListItem::new(format!(" {t}")));
             let list = List::new(items)
-                .style(Style::new().fg(Color::Cyan))
-                .highlight_style(Style::new().reversed());
+                .style(p.accent)
+                .highlight_style(theme.cursor(true));
             let mut state = ListState::default().with_selected(Some(self.selected_tag));
             f.render_stateful_widget(list, tags_inner, &mut state);
             let first = state.offset();
@@ -330,7 +332,7 @@ impl SongView {
             None => (" Lyrics ".to_string(), ""),
         };
         let lyrics = if text.is_empty() {
-            Paragraph::new(" none: e opens $EDITOR · F fetches from lrclib").dim()
+            Paragraph::new(" none: e opens $EDITOR · F fetches from lrclib").style(p.dim)
         } else {
             Paragraph::new(text)
                 .wrap(Wrap { trim: false })

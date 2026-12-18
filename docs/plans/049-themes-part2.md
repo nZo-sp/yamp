@@ -38,9 +38,11 @@ Invariant for every task: classic + `terminal` renders exactly as before.
   Done: both take the `Theme`; `eq_color` became `anim::level_style`. Peak dots share
   their bar's braille cell, so they keep the row's level colour (`peak` is unused for
   now). Floor: `⣀` (braille) / `▁` (fake bars) in `disabled` on unlit cells.
-- [ ] 3. [M] Lyrics pane (current line `highlight` bold, others `dim`, `needs sync`
+- [x] 3. [M] Lyrics pane (current line `highlight` bold, others `dim`, `needs sync`
   title), queue (playing entry `active` bold, `(missing)` `error`), song modal
   (`error`, `dim`, form highlights).
+  Done: the `needs sync` title stays plain text; song modal tags list `accent`, cursor
+  `cursor`. The edit form's own colours move with `meta_form` in task 6.
 - [ ] 4. [M] EQ view: profile list marks (`active` target, `disabled` built-ins while
   off), editor sliders and dB scale, response curve (`curve`), prompt hints; filled:
   editor graph on `screen`.
