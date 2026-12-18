@@ -1,0 +1,63 @@
+---
+status: draft
+spec: docs/specs/049-themes.md
+depends_on: [docs/plans/049-themes-part1.md]
+---
+# Plan 049 part 2: views on roles
+
+## Scope
+Move every view's own colours and modifiers to spec D4 roles, give data displays and
+devices their filled look (`screen`, key edges, display window), and guard against new
+hard-coded colours. Ends with the docs, changelog and the spec's review.
+
+Invariant for every task: classic + `terminal` renders exactly as before.
+
+## Files / modules touched
+- `views/now_playing.rs` (box full/compact, mini player, keys, modes line, progress,
+  level meters, volume LEDs)
+- `views/spectrum.rs`, `views/anim.rs`, `views/eq.rs`, `views/eq_response.rs`
+- `views/queue.rs`, `views/song.rs`, lyrics drawing in `now_playing.rs`
+- `views/recorder.rs`, `views/cassette.rs`, `views/waveform.rs`, `views/rec_editor.rs`,
+  `views/rec_meta.rs`, `views/meta_form.rs`
+- `views/download.rs`, `views/library.rs`, `views/logs.rs`, `views/settings.rs`,
+  `views/help.rs`, `views/one_time.rs`, `views/quit.rs`, `views/input.rs`
+- tests in those files and `crates/yamp-tui/src/app/*_tests.rs`
+- docs: `docs/modules/tui.md`, `docs/reference.md`, `CHANGELOG.md`, `AGENTS.md`
+
+## Tasks
+- [ ] 1. [L] Now playing box and mini player: display window (`screen` bg in filled,
+  `display`/`display_dim` text), modes line (`active` when on, `dim` off), progress
+  (`active` played, `disabled` rest), play-state symbol (`active`/`warning`/`disabled`),
+  level meters and volume LEDs (`level_*`, `accent`, `disabled`), boombox keys
+  (`key_face`/`key_edge`/`key_shadow`, pressed = `active`; filled: half-block edges over
+  `surface`), compact box, mini player badges (`record`). Tests updated to roles.
+- [ ] 2. [M] Spectra: `spectrum::equalizer` and `anim::equalizer`/`eq_color` take the
+  palette (`level_low/mid/high`, `peak`, `disabled`); filled: bars area on `screen` with
+  the faint `disabled` floor; frequency labels `dim`. Used by the Now playing Spectrum
+  pane, the box panel, the mini player and the EQ view.
+- [ ] 3. [M] Lyrics pane (current line `highlight` bold, others `dim`, `needs sync`
+  title), queue (playing entry `active` bold, `(missing)` `error`), song modal
+  (`error`, `dim`, form highlights).
+- [ ] 4. [M] EQ view: profile list marks (`active` target, `disabled` built-ins while
+  off), editor sliders and dB scale, response curve (`curve`), prompt hints; filled:
+  editor graph on `screen`.
+- [ ] 5. [L] Recorder deck: `cassette` takes the palette (`deck_*` roles, counter/lamp
+  `record`/`warning`/`dim`), recorder panel badges and source picker, save note
+  (`warning`). Each palette's `deck_*` values picked by eye against the mockup.
+- [ ] 6. [M] Recorder editor: `waveform` takes the palette (segments `segment[i]`, selected
+  bold, gaps `disabled`, playhead `active`, proposal `highlight`, ruler `dim`, cursor
+  column `cursor`); filled: wave area on `screen`; segment list and metadata pane
+  (inherited values `dim`), meta/gap form.
+- [ ] 7. [M] Remaining views: Download (job states → `warning`/`success`/`error`, `✓`),
+  Library, Logs (level colours), Settings table (errors, headings), help overlay,
+  one-time notice, quit, input prompts.
+- [ ] 8. [S] Guard test: scan `crates/yamp-tui/src/views/*.rs` (non-test code) and fail
+  on `Color::`, `.dim()`, `.reversed()`, `Modifier::DIM`, `Modifier::REVERSED` outside
+  `theme.rs`.
+- [ ] 9. [M] Docs and review: `docs/modules/tui.md` (roles per view), `docs/reference.md`,
+  `CHANGELOG.md` entry, delete the untracked mockups in `crates/yamp-tui/examples/`.
+  Review the diff of both parts against the spec; the user runs every view in each
+  style × palette by hand. Once documented, delete the spec and both plans and update
+  the `AGENTS.md` index and *Current state*; status `done`.
+
+## Review notes
