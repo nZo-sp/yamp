@@ -27,7 +27,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 
 use yamp_proto::{Method, SongId};
 
@@ -36,7 +36,7 @@ use crate::mouse::Hit;
 use crate::notice::Level;
 use crate::route::Flow;
 use crate::state::Conn;
-use crate::theme::Theme;
+use crate::theme::{Surface, Theme};
 use crate::views::now_playing::Button;
 use crate::views::quit::{Answer, QuitPrompt};
 
@@ -155,6 +155,9 @@ impl Action {
 
 pub fn draw(f: &mut Frame, app: &App) {
     app.hits.clear();
+    // Filled: every cell starts on the `base` surface (classic paints nothing).
+    let all = f.area();
+    app.theme.fill(f.buffer_mut(), all, Surface::Base);
     let [nav, main, bar] = Layout::vertical([
         Constraint::Length(3),
         Constraint::Min(0),
@@ -265,17 +268,19 @@ fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
             )),
         ),
     };
-    let mut block = block().title(Line::from(Span::styled(" yamp ", style.bold())));
+    let title = Line::from(Span::styled(" yamp ", style.bold()));
+    let mut right = Vec::new();
     // A recorder save runs in the background: say so on every view.
     if let Some(note) = app.recorder.save_note() {
-        block = block
-            .title(Line::from(Span::styled(format!(" {note} "), p.warning.bold())).right_aligned());
+        right.push(Line::from(Span::styled(
+            format!(" {note} "),
+            p.warning.bold(),
+        )));
     }
     if let Some(state) = state {
-        block = block.title(Line::from(Span::styled(format!(" {state} "), style)).right_aligned());
+        right.push(Line::from(Span::styled(format!(" {state} "), style)));
     }
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let inner = app.theme.nav_frame(f, area, &title, &right);
     let playing = app
         .store
         .status
@@ -285,7 +290,7 @@ fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
     let mut x = inner.x;
     for (i, v) in View::ALL.iter().enumerate() {
         if i > 0 {
-            spans.push(Span::styled("│", p.dim));
+            spans.push(app.theme.nav_sep());
             x = x.saturating_add(1);
         }
         let label = match v {
@@ -298,14 +303,12 @@ fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
             Hit::Nav(*v),
         );
         x = x.saturating_add(w);
-        let style = if *v == app.view {
-            p.cursor.bold()
-        } else {
-            Style::new()
-        };
-        spans.push(Span::styled(label, style));
+        spans.push(Span::styled(label, app.theme.nav_chip(*v == app.view)));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), inner);
+    let used = x.saturating_sub(inner.x);
+    app.theme
+        .nav_titles(f.buffer_mut(), inner, used, &title, &right);
 }
 
 /// A toast (T1): a box in the bottom-right corner of `area` (just above the key bar),
@@ -328,12 +331,9 @@ fn draw_toast(f: &mut Frame, area: Rect, notice: &crate::notice::Notice, theme: 
         Level::Info => Style::new(),
         Level::Error => theme.palette.error.bold(),
     };
-    let block = block()
-        .border_style(style)
-        .padding(ratatui::widgets::Padding::horizontal(1));
-    f.render_widget(Clear, r);
+    let inner = theme.toast(f, r, style);
     let text: Vec<Line> = lines.into_iter().map(|l| Line::styled(l, style)).collect();
-    f.render_widget(Paragraph::new(text).block(block), r);
+    f.render_widget(Paragraph::new(text), inner);
 }
 
 /// Greedy word wrap to lines of at most `width` cells (a longer word is cut).

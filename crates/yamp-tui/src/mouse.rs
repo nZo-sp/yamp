@@ -95,6 +95,12 @@ impl Hits {
         }
     }
 
+    /// Every area of the last frame, in drawing order.
+    #[cfg(test)]
+    pub fn snapshot(&self) -> Vec<(Rect, Hit, usize)> {
+        self.areas.borrow().clone()
+    }
+
     /// The topmost area of `layer` at (`x`, `y`) (the last one drawn wins), panes aside.
     fn at(&self, layer: usize, x: u16, y: u16) -> Option<(Rect, Hit)> {
         self.areas

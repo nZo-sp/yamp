@@ -47,7 +47,7 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
   `success`/`warning`/`error`, current item → `cursor`), key bar (`accent`/`on_accent`),
   toast (`error`), quit/delete dialogs (`highlight`), `hints` → roles. Pure refactor:
   all existing tests pass unchanged.
-- [ ] 5. [L] Filled chrome (spec D7): `base` fill of the whole frame; panel with title
+- [x] 5. [L] Filled chrome (spec D7): `base` fill of the whole frame; panel with title
   strip, half-cell edges, rounded corners, focused accent frame; title-less panel cap;
   nav bar with chips; key bar row; floating box with accent strip over `backdrop`.
   Tests: for every pane the inner rect is identical in both styles (render each view
@@ -65,3 +65,9 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
 - Task 4 added `Theme::boxed` (plain border, never focused: player box, deck, song
   modal parts, meta form). `views::block` (re-export of `theme::block`) is still used by
   the nav pane and toast (task 5) and the display window (part 2).
+- Task 5: filled chrome lives in `Theme::panel` (strip or cap top row, half-cell edges,
+  inside cleared to `surface`). `boxed` keeps a dim title strip when it has a title (the
+  Now playing box too), a cap only without one. The filled nav puts ` yamp ` and the
+  status notes right-aligned in the chip row (chips keep their classic x positions).
+  The toast is a capped panel (`Theme::toast`). `Hits::snapshot` (test only) compares
+  hit areas between styles.

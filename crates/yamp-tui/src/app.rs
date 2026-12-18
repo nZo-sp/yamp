@@ -2647,3 +2647,5 @@ mod settings_tests;
 mod song_modal_tests;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod theme_tests;

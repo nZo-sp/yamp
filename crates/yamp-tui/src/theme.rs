@@ -350,11 +350,32 @@ pub fn block<'a>() -> Block<'a> {
     Block::bordered().border_type(BorderType::Rounded)
 }
 
+/// The top row of a filled panel.
+enum Top<'a> {
+    /// A title strip: the whole row in this style (its background), the title on it.
+    Strip(Style, Line<'a>),
+    /// No title: a half-block cap in the edge colour.
+    Cap,
+}
+
+fn bg_of(s: Style) -> Color {
+    s.bg.unwrap_or(Color::Reset)
+}
+
+fn fg_of(s: Style) -> Color {
+    s.fg.unwrap_or(Color::Reset)
+}
+
 /// Chrome (spec 049 D8): the one place that draws panes, boxes, popups and the backdrop.
 impl Theme {
-    /// A pane (F1) over `area`; returns the inside (1 cell in on every side). Focused: bold
-    /// accent border and title; else a dim border (popups take the focus, so no pane is
-    /// focused under one).
+    pub fn is_filled(&self) -> bool {
+        self.style == UiStyle::Filled
+    }
+
+    /// A pane (F1) over `area`; returns the inside (1 cell in on every side, in both
+    /// styles). Classic: focused = bold accent border and title, else a dim border. Filled:
+    /// a panel whose title strip and edges are accent when focused (popups take the focus,
+    /// so no pane is focused under one).
     pub fn pane<'a>(
         &self,
         f: &mut Frame,
@@ -362,7 +383,16 @@ impl Theme {
         title: impl Into<Line<'a>>,
         focused: bool,
     ) -> Rect {
+        let title = title.into();
         let p = self.palette;
+        if self.is_filled() {
+            let (strip, edge) = if focused {
+                (self.accent_fill().bold(), fg_of(p.accent))
+            } else {
+                (self.strip_text(), bg_of(self.surface(Surface::Panel)))
+            };
+            return self.panel(f.buffer_mut(), area, self.top(title, strip), edge);
+        }
         let b = block().title(title);
         let b = if focused {
             let accent = p.accent.bold();
@@ -376,8 +406,19 @@ impl Theme {
     }
 
     /// A box that is never focused, with a plain border (the player box, the deck, the
-    /// song modal's parts); returns the inside.
+    /// song modal's parts); returns the inside. Filled: a panel with a dim title strip, or
+    /// a cap without a title.
     pub fn boxed<'a>(&self, f: &mut Frame, area: Rect, title: impl Into<Line<'a>>) -> Rect {
+        let title = title.into();
+        if self.is_filled() {
+            let edge = bg_of(self.surface(Surface::Panel));
+            return self.panel(
+                f.buffer_mut(),
+                area,
+                self.top(title, self.strip_text()),
+                edge,
+            );
+        }
         let b = block().title(title);
         let inner = b.inner(area);
         f.render_widget(b, area);
@@ -386,11 +427,15 @@ impl Theme {
 
     /// A box over `r` that floats above the view (P1): the backdrop from the top of the
     /// screen to the bottom of `main` (so the key bar below stays readable), then the
-    /// cleared box with an accent title. Returns the inside.
+    /// cleared box with an accent title (filled: an accent title strip). Returns the inside.
     pub fn floating(&self, f: &mut Frame, main: Rect, r: Rect, title: &str) -> Rect {
         let buf = f.buffer_mut();
         let under = Rect::new(buf.area.x, buf.area.y, buf.area.width, main.bottom());
         self.backdrop(buf, under);
+        if self.is_filled() {
+            let top = Top::Strip(self.accent_fill().bold(), Line::raw(title.to_string()));
+            return self.panel(buf, r, top, bg_of(self.surface(Surface::Panel)));
+        }
         let b = block()
             .title(title.to_string())
             .title_style(self.palette.accent.bold());
@@ -406,6 +451,90 @@ impl Theme {
         self.floating(f, area, area.inner(Margin::new(2, 1)), title)
     }
 
+    /// A toast box over `r` (cleared), its edge in `edge` (`fg` only); returns the inside
+    /// with a 1-cell padding left/right. Filled: a panel with a top cap, no title.
+    pub fn toast(&self, f: &mut Frame, r: Rect, edge: Style) -> Rect {
+        let inner = if self.is_filled() {
+            let color = edge.fg.unwrap_or(bg_of(self.palette.strip));
+            self.panel(f.buffer_mut(), r, Top::Cap, color)
+        } else {
+            let b = block().border_style(edge);
+            let inner = b.inner(r);
+            f.render_widget(Clear, r);
+            f.render_widget(b, r);
+            inner
+        };
+        inner.inner(Margin::new(1, 0))
+    }
+
+    /// The nav pane's frame (N1): classic, a box titled `title` with the `right` titles
+    /// right-aligned on its border; filled, a capped panel (the titles go in the inside row,
+    /// see [`Theme::nav_titles`]). Returns the inside.
+    pub fn nav_frame(
+        &self,
+        f: &mut Frame,
+        area: Rect,
+        title: &Line<'static>,
+        right: &[Line<'static>],
+    ) -> Rect {
+        if self.is_filled() {
+            let edge = bg_of(self.surface(Surface::Panel));
+            return self.panel(f.buffer_mut(), area, Top::Cap, edge);
+        }
+        let mut b = block().title(title.clone());
+        for r in right {
+            b = b.title(r.clone().right_aligned());
+        }
+        let inner = b.inner(area);
+        f.render_widget(b, area);
+        inner
+    }
+
+    /// Filled only: the nav titles right-aligned in the inside row, after the section chips
+    /// that take `used` cells, if they fit.
+    pub fn nav_titles(
+        &self,
+        buf: &mut Buffer,
+        inner: Rect,
+        used: u16,
+        title: &Line<'static>,
+        right: &[Line<'static>],
+    ) {
+        if !self.is_filled() || inner.height == 0 {
+            return;
+        }
+        let spans: Vec<Span> = right
+            .iter()
+            .rev()
+            .chain(std::iter::once(title))
+            .flat_map(|l| l.spans.iter().cloned())
+            .collect();
+        let line = Line::from(spans);
+        let w = line.width() as u16;
+        if used + 1 + w <= inner.width {
+            let r = Rect::new(inner.right() - w, inner.y, w, 1);
+            buf.set_line(r.x, r.y, &line, w);
+        }
+    }
+
+    /// A nav section label's style: the current section stands out.
+    pub fn nav_chip(&self, current: bool) -> Style {
+        match (self.style, current) {
+            (UiStyle::Classic, true) => self.palette.cursor.bold(),
+            (UiStyle::Classic, false) => Style::new(),
+            (UiStyle::Filled, true) => self.accent_fill().bold(),
+            (UiStyle::Filled, false) => self.palette.surface_alt.patch(self.palette.text),
+        }
+    }
+
+    /// The 1-cell gap between nav sections.
+    pub fn nav_sep(&self) -> Span<'static> {
+        match self.style {
+            UiStyle::Classic => Span::styled("│", self.palette.dim),
+            UiStyle::Filled => Span::raw(" "),
+        }
+    }
+
     /// Dims every cell of `area` (clipped to the buffer) with the fixed `backdrop` style:
     /// the text behind stays readable, and dimming twice (stacked popups) looks the same as
     /// once.
@@ -414,9 +543,9 @@ impl Theme {
         buf.set_style(area.intersection(buf.area), style);
     }
 
-    /// Paints `area` with a surface (nothing in the classic style).
+    /// Paints `area` with a surface and the text colour (nothing in the classic style).
     pub fn fill(&self, buf: &mut Buffer, area: Rect, s: Surface) {
-        let style = self.surface(s);
+        let style = self.surface(s).patch(self.text());
         if style != Style::new() {
             buf.set_style(area.intersection(buf.area), style);
         }
@@ -434,6 +563,83 @@ impl Theme {
             spans.push(Span::raw(format!(" {label}")));
         }
         Line::from(spans)
+    }
+
+    /// An unfocused title strip: `strip` background, `dim` text.
+    fn strip_text(&self) -> Style {
+        self.palette.strip.patch(self.palette.dim)
+    }
+
+    fn top<'a>(&self, title: Line<'a>, strip: Style) -> Top<'a> {
+        if title.width() == 0 {
+            Top::Cap
+        } else {
+            Top::Strip(strip, title)
+        }
+    }
+
+    /// A filled panel (spec 049 D7) over `area`: the top row (strip or cap), half-cell
+    /// edges `▐ ▌ ▀` in `edge` with rounded corners, the inside cleared to `surface` +
+    /// `text`. The outer half of each edge cell keeps its background (the `base` fill or a
+    /// backdrop). Returns the same inside as a bordered block.
+    fn panel(&self, buf: &mut Buffer, area: Rect, top: Top, edge: Color) -> Rect {
+        let inner = block().inner(area);
+        let area = area.intersection(buf.area);
+        if area.width < 2 || area.height == 0 {
+            return inner;
+        }
+        let body = self.surface(Surface::Panel).patch(self.text());
+        let base = bg_of(self.surface(Surface::Base));
+        for y in inner.top()..inner.bottom() {
+            for x in inner.left()..inner.right() {
+                if let Some(c) = buf.cell_mut((x, y)) {
+                    c.reset();
+                    c.set_style(body);
+                }
+            }
+        }
+        let mut half = |x: u16, y: u16, sym: &str, color: Color| {
+            if let Some(c) = buf.cell_mut((x, y)) {
+                let bg = if c.bg == Color::Reset { base } else { c.bg };
+                c.reset();
+                c.set_symbol(sym).set_fg(color).set_bg(bg);
+            }
+        };
+        let (l, r, t) = (area.left(), area.right() - 1, area.top());
+        let b = area.bottom() - 1;
+        for y in t + 1..b {
+            half(l, y, "▐", edge);
+            half(r, y, "▌", edge);
+        }
+        if b > t {
+            half(l, b, "▝", edge);
+            half(r, b, "▘", edge);
+            for x in l + 1..r {
+                half(x, b, "▀", edge);
+            }
+        }
+        match top {
+            Top::Cap => {
+                half(l, t, "▗", edge);
+                half(r, t, "▖", edge);
+                for x in l + 1..r {
+                    half(x, t, "▄", edge);
+                }
+            }
+            Top::Strip(style, title) => {
+                let color = bg_of(style);
+                half(l, t, "▐", color);
+                half(r, t, "▌", color);
+                let row = Rect::new(l + 1, t, r - l - 1, 1);
+                for x in row.left()..row.right() {
+                    let c = &mut buf[(x, t)];
+                    c.reset();
+                    c.set_style(style);
+                }
+                ratatui::widgets::Widget::render(title, row, buf);
+            }
+        }
+        inner
     }
 }
 
