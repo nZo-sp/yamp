@@ -10,6 +10,7 @@ expressions.
 - `crates/yamp-library/src/scan.rs`: `scan(&mut Library, root) -> ScanReport`, content hash.
 - `crates/yamp-library/src/tags.rs`: `TagExpr` parser and the matching queries.
 - `crates/yamp-library/src/meta.rs`: `MetaEdit`, `FileState`, `write_meta` (tag writing via lofty).
+- `crates/yamp-library/src/playlists.rs`: playlists (spec 050): types and queries.
 - `crates/yamp-library/src/eq.rs`: EQ profiles and switches (spec 038): types and queries.
 - `crates/yamp-library/src/eq_presets.rs`: built-in genre EQ presets (spec 039): table,
   genre normalization and matching.
@@ -41,6 +42,10 @@ expressions.
   ON DELETE CASCADE, priority, curve)` (migration 6): `curve` is the serde JSON of
   `EqCurve` (same shape as the wire DTO). One `default` row, flat at first. `priority`
   orders tag profiles (0 = first). A tag profile stays when no song has the tag.
+- `playlists(id, name COLLATE NOCASE UNIQUE, created_at, updated_at)` (migration 8; times
+  in **ms**) and `playlist_songs(playlist_id, pos, song_id)`, PK `(playlist_id, pos)`,
+  cascade on both FKs, index on `song_id`. Positions are `0..n` when written; a song
+  cascade leaves gaps, so reads go by `pos` order.
 - `eq_state(id = 1, enabled, loudness, genre_presets)`: the global switches, `1, 0, 1` at
   first (`genre_presets`: migration 7).
 
@@ -99,6 +104,16 @@ expressions.
   keywords match whole words or word sequences. The genre field is split on `; / , |`,
   parts tried in order against all presets in order; no match → the tags in order. Not
   stored in the DB: curve changes reach every install.
+
+- Playlists (`playlists.rs`): `playlists()` (by name, case-insensitive),
+  `playlist_info(id)`, `playlist(id) -> (PlaylistInfo, Vec<SongId>)` (in order),
+  `create_playlist(name, ids)`, `set_playlist_songs(id, ids)`, `rename_playlist(id, name)`
+  (all three return the new info and bump `updated_at`), `delete_playlist(id)`. Names are
+  trimmed; empty → `Error::InvalidPlaylist`, taken by another playlist (case-insensitive)
+  → `Error::NameTaken`; a rename may change only the case of its own name. Unknown
+  playlist → `PlaylistNotFound`, unknown song → `SongNotFound` (nothing written).
+  Duplicate songs are allowed; missing songs stay. `PlaylistInfo {id, name, songs
+  (entries), duration_ms (sum, unknown = 0), updated_ms}`.
 
 ## Tag expressions
 `TagExpr::parse("rock|metal,live")` → CNF `[[metal, rock], [live]]`: `,` = AND, `|` = OR,

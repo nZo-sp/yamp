@@ -1321,8 +1321,12 @@ pub fn check_spectrum_fps(fps: u32) -> Result<(), ApiError> {
 pub fn lib_err(e: yamp_library::Error) -> ApiError {
     use yamp_library::Error as E;
     let code = match &e {
-        E::InvalidTag(..) | E::InvalidEdit(_) | E::InvalidEq(_) => ErrorCode::InvalidParams,
-        E::SongNotFound(_) | E::NoLyrics(_) => ErrorCode::NotFound,
+        E::InvalidTag(..) | E::InvalidEdit(_) | E::InvalidEq(_) | E::InvalidPlaylist(_) => {
+            ErrorCode::InvalidParams
+        }
+        // TODO(050 task 4): `name_taken` once the proto has it.
+        E::NameTaken(_) => ErrorCode::InvalidParams,
+        E::SongNotFound(_) | E::NoLyrics(_) | E::PlaylistNotFound(_) => ErrorCode::NotFound,
         E::Closed => ErrorCode::Unavailable,
         E::Db(_) | E::Io(..) | E::Meta(..) | E::SchemaTooNew(..) => ErrorCode::Internal,
     };

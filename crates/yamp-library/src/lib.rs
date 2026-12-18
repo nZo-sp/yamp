@@ -5,6 +5,7 @@ mod eq;
 mod eq_presets;
 mod handle;
 mod meta;
+mod playlists;
 mod scan;
 mod tags;
 
@@ -18,6 +19,7 @@ pub use eq_presets::{
 };
 pub use handle::LibraryHandle;
 pub use meta::{FileState, MetaEdit, write_meta};
+pub use playlists::{PlaylistId, PlaylistInfo};
 pub use scan::{AUDIO_EXTENSIONS, ScanReport, scan};
 pub use tags::TagExpr;
 
@@ -36,6 +38,12 @@ pub enum Error {
     InvalidEdit(&'static str),
     #[error("invalid EQ request: {0}")]
     InvalidEq(&'static str),
+    #[error("invalid playlist: {0}")]
+    InvalidPlaylist(&'static str),
+    #[error("a playlist named {0:?} already exists")]
+    NameTaken(String),
+    #[error("playlist {0} not found")]
+    PlaylistNotFound(PlaylistId),
     #[error("song {0} not found")]
     SongNotFound(SongId),
     #[error("song {0} has no lyrics")]

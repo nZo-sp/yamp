@@ -127,6 +127,22 @@ INSERT INTO eq_state (id, enabled, loudness) VALUES (1, 1, 0);
 -- Built-in genre EQ presets switch (spec 039, G5).
 ALTER TABLE eq_state ADD COLUMN genre_presets INTEGER NOT NULL DEFAULT 1;
 "#,
+    r#"
+-- Playlists (spec 050). Times are milliseconds since the Unix epoch.
+CREATE TABLE playlists (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT    NOT NULL COLLATE NOCASE UNIQUE,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE playlist_songs (
+    playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    pos         INTEGER NOT NULL,
+    song_id     INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+    PRIMARY KEY (playlist_id, pos)
+) WITHOUT ROWID;
+CREATE INDEX playlist_songs_song ON playlist_songs(song_id);
+"#,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

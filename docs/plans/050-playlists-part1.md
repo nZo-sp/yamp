@@ -11,8 +11,9 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
 [part 2](050-playlists-part2.md).
 
 ## Files / modules touched
-- `crates/yamp-library/src/db.rs`: migration 8 (`playlists`, `playlist_songs`), playlist
-  queries, `Error::NameTaken`.
+- `crates/yamp-library/src/db.rs`: migration 8 (`playlists`, `playlist_songs`).
+- `crates/yamp-library/src/playlists.rs` (new): playlist types and queries.
+- `crates/yamp-library/src/lib.rs`: `Error::{NameTaken, PlaylistNotFound, InvalidPlaylist}`.
 - `crates/yamp-proto/src/{dto,method,event,error}.rs` (+ `tests.rs`): `PlaylistInfo`,
   `Playlist`, `QueueLink`, `Queue.playlist`, `Snapshot.playlists`, the `playlists.*`
   methods, `Event::PlaylistsChanged`, `ErrorCode::NameTaken` (409).
@@ -25,7 +26,7 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
 - Docs: `docs/modules/{library,proto,player,yampd,api}.md`, `docs/reference.md`.
 
 ## Tasks
-- [ ] 1. [M] Library: migration 8 (`playlists` with `name` `COLLATE NOCASE UNIQUE`,
+- [x] 1. [M] Library: migration 8 (`playlists` with `name` `COLLATE NOCASE UNIQUE`,
   `playlist_songs(playlist_id, pos, song_id)` with cascades on both FKs). Add
   `playlists()`, `playlist(id)` (info + ids in `pos` order), `create_playlist(name, ids)`,
   `set_playlist_songs(id, ids)`, `rename_playlist(id, name)` and `delete_playlist(id)`.
@@ -55,5 +56,7 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
   `CHANGELOG.md` entry, then review this part.
 
 ## Review notes
+- Task 1: playlist times are stored in ms (matching the wire `updated_ms`). `lib_err`
+  maps `NameTaken` to `invalid_params` with a TODO until task 4 maps it to `name_taken`.
 - The `mix` branch also adds migrations after 5. Merging it later means renumbering its
   migrations after master's 8.
