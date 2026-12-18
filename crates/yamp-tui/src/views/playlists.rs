@@ -1,14 +1,16 @@
 //! Playlists view (spec 050 D11): the playlists pane (60 %) beside the queue pane,
 //! stacked under [`SIDE_MIN_WIDTH`] columns, like the Library view. The pane is a
-//! [`ListPane`] over the playlist names, mirrored from `Store.playlists`.
+//! [`ListPane`] over the playlist names, mirrored from `Store.playlists`. The name modal
+//! ([`NamePrompt`]) serves rename and save as.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use yamp_proto::{PlaylistId, PlaylistInfo};
+use yamp_proto::{Method, PlaylistId, PlaylistInfo};
 
+use super::input::{Prompt, PromptKey};
 use super::list_pane::{ListAction, ListPane, highlighted, list_moves};
 use super::{Action, fit, fmt_ago, fmt_ms, now_secs};
 use crate::app::{App, Pane};
@@ -52,9 +54,32 @@ impl PlaylistsView {
         if self.pane.on_filter() {
             return self.pane.filter_action(key);
         }
-        match lookup(&[PLAYLISTS_KEYS], key, Phase::Bubble) {
-            Some(PlaylistKey::List(a)) if self.pane.list(a) => Action::Redraw,
-            _ => Action::Ignored,
+        let Some(k) = lookup(&[PLAYLISTS_KEYS], key, Phase::Bubble) else {
+            return Action::Ignored;
+        };
+        if let PlaylistKey::List(a) = k {
+            return if self.pane.list(a) {
+                Action::Redraw
+            } else {
+                Action::Ignored
+            };
+        }
+        let Some(p) = self.selected() else {
+            return Action::Ignored;
+        };
+        let id = p.id;
+        match k {
+            PlaylistKey::List(_) => Action::Ignored,
+            PlaylistKey::Open => Action::Playlist(Method::PlaylistsOpen { id }),
+            PlaylistKey::Append => Action::Playlist(Method::PlaylistsAppend { id }),
+            PlaylistKey::Rename => Action::PlaylistName(NameTarget::Rename {
+                id,
+                old: p.name.clone(),
+            }),
+            PlaylistKey::Delete => Action::DeletePlaylist {
+                id,
+                name: p.name.clone(),
+            },
         }
     }
 
@@ -174,6 +199,10 @@ fn row(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlaylistKey {
     List(ListAction),
+    Open,
+    Append,
+    Rename,
+    Delete,
 }
 
 /// The playlists pane's table (help section `Playlists`).
@@ -193,6 +222,30 @@ pub const PLAYLISTS_KEYS: &[Binding<PlaylistKey>] = &[
         help: "filter the names",
         bar: None,
     },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Enter), PlaylistKey::Open)],
+        keys: "⏎",
+        help: "open: replace the queue and play",
+        bar: Some("open"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('a')), PlaylistKey::Append)],
+        keys: "a",
+        help: "add the songs to the end of the queue",
+        bar: Some("append"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Char('r')), PlaylistKey::Rename)],
+        keys: "r",
+        help: "rename",
+        bar: Some("rename"),
+    },
+    Binding {
+        pats: &[(KeyPat::any(KeyCode::Delete), PlaylistKey::Delete)],
+        keys: "Del",
+        help: "delete the playlist (asks first; the songs stay)",
+        bar: None,
+    },
 ];
 
 /// The playlists pane (spec 024 `Pane`); on its filter row the `Filter` layer has the
@@ -209,6 +262,89 @@ impl KeyLayer for PlaylistsView {
             .on_filter()
             .then_some(LayerId::Filter(Pane::Playlists))
     }
+}
+
+/// What the name modal's name is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NameTarget {
+    /// Rename this playlist (the old name pre-fills the field).
+    Rename { id: PlaylistId, old: String },
+}
+
+/// The name modal (`Modal::Name`): one text field; `⏎` confirms, `Esc` cancels.
+#[derive(Debug)]
+pub struct NamePrompt {
+    pub target: NameTarget,
+    pub prompt: Prompt,
+}
+
+impl NamePrompt {
+    pub fn new(target: NameTarget) -> Self {
+        let text = match &target {
+            NameTarget::Rename { old, .. } => old.clone(),
+        };
+        Self {
+            target,
+            prompt: Prompt::new("name", text),
+        }
+    }
+
+    /// A key in the field. A blank name does nothing; an unchanged one just closes.
+    pub fn on_key(&mut self, key: KeyEvent) -> Action {
+        match self.prompt.on_key(key) {
+            PromptKey::Editing => Action::Redraw,
+            PromptKey::Cancel => Action::CloseModal,
+            PromptKey::Submit => {
+                let name = self.prompt.text.trim().to_string();
+                match &self.target {
+                    _ if name.is_empty() => Action::Redraw,
+                    NameTarget::Rename { old, .. } if *old == name => Action::CloseModal,
+                    NameTarget::Rename { id, .. } => {
+                        Action::Playlist(Method::PlaylistsRename { id: *id, name })
+                    }
+                }
+            }
+        }
+    }
+
+    fn title(&self) -> &'static str {
+        match self.target {
+            NameTarget::Rename { .. } => " Rename playlist ",
+        }
+    }
+}
+
+/// The name modal's layer (`Modal(Name)`): takes every key.
+pub struct NameModal<'a>(pub &'a mut Option<NamePrompt>);
+
+impl KeyLayer for NameModal<'_> {
+    fn on_key(&mut self, key: KeyEvent, phase: Phase, _: &mut Ctx) -> Flow<Action> {
+        if phase == Phase::Capture {
+            return Flow::Pass;
+        }
+        match self.0 {
+            Some(p) => p.on_key(key).or_block(),
+            None => Flow::Handled(Action::CloseModal),
+        }
+    }
+}
+
+/// The name modal: a small box centred in `area`, the field and its hints.
+pub fn draw_name_popup(f: &mut Frame, area: Rect, app: &App) {
+    let Some(p) = &app.name_prompt else {
+        return;
+    };
+    let width = area.width.min(56);
+    let [popup] = Layout::horizontal([Constraint::Length(width)])
+        .flex(Flex::Center)
+        .areas(area);
+    let [popup] = Layout::vertical([Constraint::Length(4.min(area.height))])
+        .flex(Flex::Center)
+        .areas(popup);
+    let inner = app.theme.floating(f, area, popup, p.title());
+    let [field, hints] = Layout::vertical([Constraint::Length(1); 2]).areas(inner);
+    p.prompt.draw(f, field);
+    f.render_widget(app.theme.hints(&[("⏎", "save"), ("Esc", "cancel")]), hints);
 }
 
 #[cfg(test)]

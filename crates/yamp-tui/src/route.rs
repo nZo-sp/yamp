@@ -120,7 +120,7 @@ pub fn blocks(id: LayerId) -> bool {
     matches!(
         id,
         LayerId::Overlay(_)
-            | LayerId::Modal(Modal::Output)
+            | LayerId::Modal(Modal::Output | Modal::Name)
             | LayerId::Song(_)
             | LayerId::SettingsEdit
             | LayerId::SettingsDoc

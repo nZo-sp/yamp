@@ -243,8 +243,18 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `PlaylistsView` (`App.playlists`: `list`, a copy of `Store.playlists` that `sync`
   refreshes after every event, the cursor kept on its playlist by id; a `ListPane` over
   the names; table `●` (the queue's linked playlist, `active`), Name, Songs, Time,
-  Edited (`fmt_ago` of `updated_ms`); `PLAYLISTS_KEYS`, help section `Playlists`;
-  `ListId::Playlists`);
+  Edited (`fmt_ago` of `updated_ms`); `PLAYLISTS_KEYS`, help section `Playlists`:
+  `⏎` → `Action::Playlist(playlists.open)`, `a` → `playlists.append`, `r` →
+  `Action::PlaylistName(Rename)`, `Del` → `Action::DeletePlaylist` (the delete overlay,
+  `DeletePrompt::Playlist`: `Delete playlist "X"? [y/N]`, `y` → `playlists.delete`);
+  `ListId::Playlists`). Name modal (`Modal::Name`, state `App.name_prompt`): `NamePrompt
+  { target: NameTarget, prompt }`, layer `NameModal` (blocking, key bar `Prompts`),
+  `draw_name_popup` (a 56-wide box: the field and `⏎ save  Esc cancel`); a blank name
+  does nothing, an unchanged rename just closes. `Action::Playlist(m)` closes the modal
+  and `App::playlist_request` sends `m` with `Tag::Playlist(done)`: the reply gives the
+  info toast `done` (`opened "X"`, `added "X" to the queue`, `renamed "X" to "Y"`,
+  `deleted "X"`, `saved "X"`), `name taken` for `name_taken`, else
+  `playlists: <message>`;
   `song.rs`: `SongView` (the song modal: detail with year/genre, tag selection, add-tag
   prompt, metadata form, play stats line `plays: N · last: 3h ago`,
    `confirm_reset`; `D` asks for confirmation before moving the song's file to the trash; lyrics header
@@ -618,7 +628,8 @@ help, quit dialog) first dims the screen above the key bar (`backdrop`, P1: fixe
 fg/bg, so stacked popups look the same); the toast is drawn after it and stays bright.
 While any popup is open (modal, help, quit, delete, one-time notice) the key bar is dimmed with
 the same backdrop: the popup's own hints (`views::hints(&[(keys, label)])`, keys `Theme::accent_fill`
-bold like the key bar) say which keys apply. Modals: `Song` (state in `App.song`), `Output`, `Source` (see *Recorder*). `i` on a queue entry,
+bold like the key bar) say which keys apply. Modals: `Song` (state in `App.song`), `Output`, `Source` (see *Recorder*), `Name`
+(playlist name, see `playlists.rs`). `i` on a queue entry,
 library row, finished download or `✓` search hit opens it (`Action::Open`,
 `App::open_song`). Keys go to the top modal instead of the view; an `Esc` the modal
 ignores (no prompt open) pops it; switching views (`Alt+N`, `Alt+←/→`, nav click)

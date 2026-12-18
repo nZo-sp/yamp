@@ -30,7 +30,7 @@ and *TUI*).
   linked playlist. The queue pane sits beside it (stacked under 100 columns). Colours
   come only from theme roles, so the view-guard test passes. Render tests at the wide and
   narrow sizes.
-- [ ] 3. [M] View actions: `⏎` → `playlists.open`, `a` → `playlists.append`, `Del` →
+- [x] 3. [M] View actions: `⏎` → `playlists.open`, `a` → `playlists.append`, `Del` →
   confirm `Delete playlist "X"?` → `playlists.delete`, `r` → name modal (pre-filled) →
   `playlists.rename`. Errors show as toasts. Key bar and help entries. Key tests.
 - [ ] 4. [M] Name modal and saving from the queue: a `Prompt` popup (one field, `⏎`/`Esc`)

@@ -257,7 +257,8 @@ C-c      redraw=true
 
 ## Playlists
 x        redraw=false (nothing)
-a        redraw=false (nothing)
+a        redraw=true
+    request Playlist("added \"mix\" to the queue") PlaylistsAppend { id: 1 }
 y        redraw=false (nothing)
 n        redraw=true
     flash: None -> Some(Next)
@@ -277,7 +278,8 @@ space    redraw=true
     flash: None -> Some(Play)
     request Command("player.toggle") Toggle
 Esc      redraw=false (nothing)
-Enter    redraw=false (nothing)
+Enter    redraw=true
+    request Playlist("opened \"mix\"") PlaylistsOpen { id: 1 }
 Tab      redraw=true
     pane: Playlists -> Queue
     context: Playlists -> Queue
@@ -299,6 +301,42 @@ A-Right  redraw=true
     view: Playlists -> Download
     pane: Playlists -> Search
     context: Playlists -> Search field
+    list: filter=false query="" item=Some(0) marked=[] -> filter=true query="" item=None marked=[]
+C-c      redraw=true
+    quit_prompt: Hidden -> Asking
+
+## Playlists/Name
+x        redraw=true (nothing)
+a        redraw=true (nothing)
+y        redraw=true (nothing)
+n        redraw=true (nothing)
+q        redraw=true (nothing)
+?        redraw=true (nothing)
+o        redraw=true (nothing)
+E        redraw=true (nothing)
+/        redraw=true (nothing)
+space    redraw=true (nothing)
+Esc      redraw=true
+    modals: [Name] -> []
+    context: Prompts -> Playlists
+Enter    redraw=true
+    modals: [Name] -> []
+    context: Prompts -> Playlists
+Tab      redraw=true (nothing)
+S-Tab    redraw=true (nothing)
+Left     redraw=true (nothing)
+Right    redraw=true (nothing)
+Down     redraw=true (nothing)
+A-1      redraw=true
+    view: Playlists -> NowPlaying
+    pane: Playlists -> Queue
+    modals: [Name] -> []
+    context: Prompts -> Queue
+A-Right  redraw=true
+    view: Playlists -> Download
+    pane: Playlists -> Search
+    modals: [Name] -> []
+    context: Prompts -> Search field
     list: filter=false query="" item=Some(0) marked=[] -> filter=true query="" item=None marked=[]
 C-c      redraw=true
     quit_prompt: Hidden -> Asking

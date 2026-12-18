@@ -29,10 +29,16 @@
  ^^^        ^^^        ^
 
 ## Playlists (Playlists)
- ? help
- ^
- ? help
- ^
+ ⏎ open  a append  r rename  ? help
+ ^       ^         ^         ^
+ ⏎ open  a append  r rename  ? help
+ ^       ^         ^         ^
+
+## Playlists/Name (Prompts)
+ ⏎ Esc submit/cancel  ? help
+
+ ⏎ Esc submit/cancel  ? help
+
 
 ## Search field (Search field)
  ⏎ search  ↓ results  Esc clear  ? help

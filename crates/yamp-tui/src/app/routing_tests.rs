@@ -92,6 +92,12 @@ const TARGETS: &[(&str, Setup)] = &[
         a.store.playlists = vec![playlist(1, "mix"), playlist(2, "road")];
         a.playlists.sync(&a.store.playlists);
     }),
+    ("Playlists/Name", |a| {
+        a.switch_view(View::Playlists);
+        a.store.playlists = vec![playlist(1, "mix")];
+        a.playlists.sync(&a.store.playlists);
+        a.on_key(key(KeyCode::Char('r')));
+    }),
     ("Search field", |a| a.switch_view(View::Download)),
     ("Search", |a| {
         a.switch_view(View::Download);

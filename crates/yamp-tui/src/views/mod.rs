@@ -121,6 +121,16 @@ pub enum Action {
         id: String,
         name: String,
     },
+    /// Send this `playlists.*` request (the reply goes to a toast) and close the name
+    /// modal.
+    Playlist(Method),
+    /// Open the name modal for this.
+    PlaylistName(playlists::NameTarget),
+    /// Ask before deleting a playlist.
+    DeletePlaylist {
+        id: yamp_proto::PlaylistId,
+        name: String,
+    },
     /// Ask before deleting a recording session and its files.
     RecDelete {
         id: String,
@@ -216,6 +226,7 @@ pub fn draw(f: &mut Frame, app: &App) {
                     now_playing::draw_output_popup(f, main, app);
                 }
                 Modal::Source => recorder::draw_source_popup(f, main, app),
+                Modal::Name => playlists::draw_name_popup(f, main, app),
             }
         }
     }
@@ -423,6 +434,7 @@ fn draw_delete(
     let question = match prompt {
         DeletePrompt::Songs(ids) => format!("Move {} song(s) to trash? [y/N]", ids.len()),
         DeletePrompt::EqProfile(_, name) => format!("Delete the EQ profile {name}? [y/N]"),
+        DeletePrompt::Playlist(_, name) => format!("Delete playlist \"{name}\"? [y/N]"),
         DeletePrompt::RecSession(_, name) => {
             format!("Delete the recording \"{name}\" and its files? [y/N]")
         }
