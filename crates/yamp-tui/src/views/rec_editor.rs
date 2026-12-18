@@ -743,30 +743,31 @@ pub fn draw_wave(f: &mut Frame, area: Rect, app: &App, e: &EditState, name: &str
     let ed = &e.ed;
     let (from, to) = ed.view(inner.width);
     let playhead = app.recorder.playhead_of(&e.id);
+    let pal = app.theme.palette;
     let mut info = Vec::new();
     if !e.proposal.is_empty() {
-        info.push(
-            Span::raw(format!(
-                " proposal: {} segments (a / Esc) ",
-                e.proposal.len()
-            ))
-            .yellow(),
-        );
+        let n = e.proposal.len();
+        info.push(Span::styled(
+            format!(" proposal: {n} segments (a / Esc) "),
+            pal.highlight,
+        ));
     }
     if let Some((_, done, total)) = app.recorder.saving.as_ref().filter(|s| s.0 == e.id) {
-        info.push(
-            Span::raw(format!(" saving {done}/{total} "))
-                .yellow()
-                .bold(),
-        );
+        info.push(Span::styled(
+            format!(" saving {done}/{total} "),
+            pal.warning.bold(),
+        ));
     }
     if let Some(p) = playhead {
-        info.push(Span::raw(format!(" ▶ {}", fmt_tenths(p))).green());
+        info.push(Span::styled(format!(" ▶ {}", fmt_tenths(p)), pal.active));
     }
     info.extend([
         Span::raw(format!(" cursor {}", fmt_tenths(ed.cursor_ms))),
-        Span::raw(format!(" · {} / {}", fmt_ms(from), fmt_ms(ed.duration_ms))).dim(),
-        Span::raw(format!(" · {} ", zoom_label(ed, inner.width))).dim(),
+        Span::styled(
+            format!(" · {} / {}", fmt_ms(from), fmt_ms(ed.duration_ms)),
+            pal.dim,
+        ),
+        Span::styled(format!(" · {} ", zoom_label(ed, inner.width)), pal.dim),
     ]);
     let info = Line::from(info);
     let wave_area = Rect {
@@ -786,7 +787,9 @@ pub fn draw_wave(f: &mut Frame, area: Rect, app: &App, e: &EditState, name: &str
         },
         wave_area.width,
         wave_area.height,
+        pal,
     );
+    app.theme.screen(f.buffer_mut(), wave_area);
     f.render_widget(Paragraph::new(lines), wave_area);
     app.hits.push(wave_area, Hit::Wave);
     let info_row = Rect {
@@ -830,7 +833,10 @@ pub fn draw_segments(f: &mut Frame, area: Rect, app: &App, e: &EditState) {
     }
     if n == 0 {
         f.render_widget(
-            Paragraph::new(Line::raw(" no segments: [ or ] at the cursor adds one").dim()),
+            Paragraph::new(Line::styled(
+                " no segments: [ or ] at the cursor adds one",
+                app.theme.palette.dim,
+            )),
             inner,
         );
         return;
@@ -849,7 +855,7 @@ pub fn draw_segments(f: &mut Frame, area: Rect, app: &App, e: &EditState) {
         .map(|i| {
             let text = format!("{:<width$}", segment_row(i, &e.ed.segments[i], width));
             let style = match (i == sel, focused) {
-                (true, true) => Style::new().add_modifier(Modifier::REVERSED),
+                (true, true) => app.theme.cursor(true),
                 (true, false) => Style::new().add_modifier(Modifier::BOLD),
                 _ => Style::new(),
             };

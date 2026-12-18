@@ -56,16 +56,22 @@ Invariant for every task: classic + `terminal` renders exactly as before.
   `White` in `terminal`). The mockups were already gone, so the decks are: `terminal` and
   `amber` today's deck, `graphite` cyan/teal stripes, `light` blue stripes. The "save
   note" is the sessions list's `unsaved` state (`warning`).
-- [ ] 6. [M] Recorder editor: `waveform` takes the palette (segments `segment[i]`, selected
+- [x] 6. [M] Recorder editor: `waveform` takes the palette (segments `segment[i]`, selected
   bold, gaps `disabled`, playhead `active`, proposal `highlight`, ruler `dim`, cursor
   column `cursor`); filled: wave area on `screen`; segment list and metadata pane
   (inherited values `dim`), meta/gap form.
+  Done: `waveform::draw` takes the `Palette`. Selected segment = its `segment` colour +
+  bold (the light variants are gone, per D4); strip text `on_accent`, `▼` `peak` bold;
+  the playhead column `on_accent` on `active`. Editor info line: proposal `highlight`,
+  saving `warning` bold, `▶` `active`. Segment list cursor `cursor` (unfocused stays
+  bold). `theme::fg_of` is public for renderers.
 - [ ] 7. [M] Remaining views: Download (job states → `warning`/`success`/`error`, `✓`),
   Library, Logs (level colours), Settings table (errors, headings), help overlay,
   one-time notice, quit, input prompts.
 - [ ] 8. [S] Guard test: scan `crates/yamp-tui/src/views/*.rs` (non-test code) and fail
   on `Color::`, `.dim()`, `.reversed()`, `Modifier::DIM`, `Modifier::REVERSED` outside
-  `theme.rs`.
+  `theme.rs`. Also the `Stylize` colour shorthands (`.yellow()`, `.green()`, `.red()`,
+  `.cyan()`, …): task 6 found some.
 - [ ] 9. [M] Docs and review: `docs/modules/tui.md` (roles per view), `docs/reference.md`,
   `CHANGELOG.md` entry, delete the untracked mockups in `crates/yamp-tui/examples/`.
   Review the diff of both parts against the spec; the user runs every view in each

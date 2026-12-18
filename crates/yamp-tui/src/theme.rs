@@ -391,7 +391,8 @@ fn bg_of(s: Style) -> Color {
     s.bg.unwrap_or(Color::Reset)
 }
 
-fn fg_of(s: Style) -> Color {
+/// The foreground colour of a role (the terminal's default when it has none).
+pub fn fg_of(s: Style) -> Color {
     s.fg.unwrap_or(Color::Reset)
 }
 

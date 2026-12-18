@@ -4,24 +4,18 @@
 //! Rows, top to bottom: a segment strip (segments as alternating coloured spans with
 //! their numbers, the cursor as `▼`), the wave in braille (two min/max dot columns per
 //! cell; left channel above right when there are at least two rows per channel, mixed
-//! otherwise) and a time ruler. Gaps (outside every segment) are dimmed, the cursor
-//! column is reversed, the playhead column is green and a detection proposal's
-//! boundaries are dashed `┆` markers. With fewer than 3 rows the ruler, then the strip,
+//! otherwise) and a time ruler. Colours are palette roles: segments `segment` (the
+//! selected one bold), gaps `disabled`, the cursor column `cursor`, the playhead column
+//! `active` and a detection proposal's boundaries dashed `┆` markers in `highlight`. With fewer than 3 rows the ruler, then the strip,
 //! are left out.
 
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
+
+use crate::theme::{Palette, fg_of as fg};
 use ratatui::text::{Line, Span};
 use yamp_proto::{Segment, Waveform};
 
 use super::fmt_ms;
-
-/// Segment colours, alternating; the selected segment uses the bright variant.
-const SEGMENT: [Color; 2] = [Color::Cyan, Color::Blue];
-const SEGMENT_SELECTED: [Color; 2] = [Color::LightCyan, Color::LightBlue];
-const GAP: Color = Color::Indexed(240);
-const PROPOSAL: Color = Color::Yellow;
-const PLAYHEAD: Color = Color::Green;
-const RULER: Color = Color::Indexed(245);
 
 /// Braille dot bits by dot row (top first), for the left and right dot column.
 const LEFT: [u32; 4] = [0x01, 0x02, 0x04, 0x40];
@@ -73,7 +67,7 @@ pub fn ms_of(col: u16, from_ms: u64, to_ms: u64, width: u16) -> u64 {
 }
 
 /// The waveform as `height` lines of `width` cells.
-pub fn draw(w: &Wave, width: u16, height: u16) -> Vec<Line<'static>> {
+pub fn draw(w: &Wave, width: u16, height: u16, p: &Palette) -> Vec<Line<'static>> {
     if width == 0 || height == 0 {
         return Vec::new();
     }
@@ -110,28 +104,29 @@ pub fn draw(w: &Wave, width: u16, height: u16) -> Vec<Line<'static>> {
 
     let mut lines = Vec::with_capacity(usize::from(height));
     if strip {
-        lines.push(strip_line(w, &seg_of, cursor));
+        lines.push(strip_line(w, &seg_of, cursor, p));
     }
-    let wave_color = |c: usize| match seg_of[c] {
-        Some(i) if w.selected == Some(i) => SEGMENT_SELECTED[i % 2],
-        Some(i) => SEGMENT[i % 2],
-        None => GAP,
+    // Segments alternate; the selected one is bold.
+    let wave_style = |c: usize| match seg_of[c] {
+        Some(i) if w.selected == Some(i) => p.segment[i % 2].bold(),
+        Some(i) => p.segment[i % 2],
+        None => p.disabled,
     };
     for row in wave_rows_cells(w, width, wave_rows) {
         let cells = row
             .into_iter()
             .enumerate()
             .map(|(c, ch)| {
-                let mut style = Style::new().fg(wave_color(c));
+                let mut style = wave_style(c);
                 let mut ch = ch;
                 if marks[c] {
                     ch = '┆';
-                    style = style.fg(PROPOSAL);
+                    style = style.patch(p.highlight);
                 }
                 if playhead == Some(c) {
-                    style = style.fg(Color::Black).bg(PLAYHEAD);
+                    style = style.patch(p.on_accent).bg(fg(p.active));
                 } else if cursor == Some(c) {
-                    style = style.add_modifier(Modifier::REVERSED);
+                    style = style.patch(p.cursor);
                 }
                 (ch, style)
             })
@@ -139,25 +134,23 @@ pub fn draw(w: &Wave, width: u16, height: u16) -> Vec<Line<'static>> {
         lines.push(merge(cells));
     }
     if ruler {
-        lines.push(ruler_line(w.from_ms, w.to_ms, width));
+        lines.push(ruler_line(w.from_ms, w.to_ms, width, p));
     }
     lines
 }
 
 /// The segment strip: coloured spans with the segment number at their first column,
-/// `▼` at the cursor.
-fn strip_line(w: &Wave, seg_of: &[Option<usize>], cursor: Option<usize>) -> Line<'static> {
+/// `▼` at the cursor (`peak`, bold).
+fn strip_line(
+    w: &Wave,
+    seg_of: &[Option<usize>],
+    cursor: Option<usize>,
+    p: &Palette,
+) -> Line<'static> {
     let mut cells: Vec<(char, Style)> = seg_of
         .iter()
         .map(|s| match s {
-            Some(i) => {
-                let bg = if w.selected == Some(*i) {
-                    SEGMENT_SELECTED[i % 2]
-                } else {
-                    SEGMENT[i % 2]
-                };
-                (' ', Style::new().fg(Color::Black).bg(bg))
-            }
+            Some(i) => (' ', p.on_accent.bg(fg(p.segment[i % 2]))),
             None => (' ', Style::new()),
         })
         .collect();
@@ -185,7 +178,7 @@ fn strip_line(w: &Wave, seg_of: &[Option<usize>], cursor: Option<usize>) -> Line
     }
     if let Some(c) = cursor {
         cells[c].0 = '▼';
-        cells[c].1 = cells[c].1.fg(Color::White).add_modifier(Modifier::BOLD);
+        cells[c].1 = cells[c].1.patch(p.peak).add_modifier(Modifier::BOLD);
     }
     merge(cells)
 }
@@ -268,10 +261,10 @@ fn column_peaks(w: &Wave, width: u16, chans: &[usize]) -> Vec<(u8, u8)> {
 }
 
 /// Tick marks `╵` with their time at a step that keeps the labels apart.
-fn ruler_line(from_ms: u64, to_ms: u64, width: u16) -> Line<'static> {
+fn ruler_line(from_ms: u64, to_ms: u64, width: u16, p: &Palette) -> Line<'static> {
     let cols = usize::from(width);
     let span = to_ms.saturating_sub(from_ms);
-    let mut cells = vec![(' ', Style::new().fg(RULER)); cols];
+    let mut cells = vec![(' ', p.dim); cols];
     if span == 0 {
         return merge(cells);
     }
@@ -320,6 +313,7 @@ fn merge(cells: Vec<(char, Style)>) -> Line<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{GRAPHITE, TERMINAL};
     use yamp_proto::WaveChannel;
 
     fn text(l: &Line) -> String {
@@ -393,7 +387,7 @@ mod tests {
     fn stereo_splits_left_above_right_when_tall_enough() {
         let data = stereo(20);
         let segs = [seg(0, 10_000)];
-        let lines = draw(&wave(&data, &segs), 10, 6);
+        let lines = draw(&wave(&data, &segs), 10, 6, &TERMINAL);
         assert_eq!(lines.len(), 6);
         // Rows 1..=2: left, full scale → every dot set.
         assert_eq!(text(&lines[1]), "⣿".repeat(10));
@@ -407,14 +401,14 @@ mod tests {
     #[test]
     fn short_areas_mix_the_channels_and_drop_strip_and_ruler() {
         let data = stereo(20);
-        let lines = draw(&wave(&data, &[]), 4, 1);
+        let lines = draw(&wave(&data, &[]), 4, 1, &TERMINAL);
         assert_eq!(lines.len(), 1);
         // Mixed: min of mins, max of maxes → full scale.
         assert_eq!(text(&lines[0]), "⣿".repeat(4));
-        let lines = draw(&wave(&data, &[]), 4, 3);
+        let lines = draw(&wave(&data, &[]), 4, 3, &TERMINAL);
         assert_eq!(lines.len(), 3);
         assert_eq!(text(&lines[1]), "⣿".repeat(4));
-        assert!(draw(&wave(&data, &[]), 0, 3).is_empty());
+        assert!(draw(&wave(&data, &[]), 0, 3, &TERMINAL).is_empty());
     }
 
     #[test]
@@ -423,15 +417,31 @@ mod tests {
         let segs = [seg(0, 3_000), seg(3_000, 6_000), seg(8_000, 10_000)];
         let mut w = wave(&data, &segs);
         w.selected = Some(1);
-        let lines = draw(&w, 10, 3);
+        let lines = draw(&w, 10, 3, &TERMINAL);
         assert_eq!(text(&lines[0]), "1  2    3 ");
-        assert_eq!(style_at(&lines[0], 0).bg, Some(SEGMENT[0]));
-        assert_eq!(style_at(&lines[0], 4).bg, Some(SEGMENT_SELECTED[1]));
+        let seg = TERMINAL.segment.map(|s| s.fg);
+        assert_eq!(style_at(&lines[0], 0).bg, seg[0]);
+        assert_eq!(
+            style_at(&lines[0], 4).bg,
+            seg[1],
+            "selected: the same colour"
+        );
         assert!(style_at(&lines[0], 3).add_modifier.contains(Modifier::BOLD));
         assert_eq!(style_at(&lines[0], 6).bg, None);
-        assert_eq!(style_at(&lines[0], 9).bg, Some(SEGMENT[0]));
-        assert_eq!(style_at(&lines[1], 1).fg, Some(SEGMENT[0]));
-        assert_eq!(style_at(&lines[1], 7).fg, Some(GAP));
+        assert_eq!(style_at(&lines[0], 9).bg, seg[0]);
+        assert_eq!(style_at(&lines[1], 1).fg, seg[0]);
+        assert!(!style_at(&lines[1], 1).add_modifier.contains(Modifier::BOLD));
+        assert_eq!(
+            style_at(&lines[1], 4),
+            TERMINAL.segment[1].bold(),
+            "selected bold"
+        );
+        assert_eq!(style_at(&lines[1], 7).fg, TERMINAL.disabled.fg);
+        // Another palette: its segment and gap colours, the ruler `dim`.
+        let lines = draw(&w, 10, 3, &GRAPHITE);
+        assert_eq!(style_at(&lines[0], 0).bg, GRAPHITE.segment[0].fg);
+        assert_eq!(style_at(&lines[1], 7).fg, GRAPHITE.disabled.fg);
+        assert_eq!(style_at(&lines[2], 0), GRAPHITE.dim);
     }
 
     #[test]
@@ -443,18 +453,18 @@ mod tests {
         w.cursor_ms = 1_500;
         w.playhead_ms = Some(8_200);
         w.proposal = &proposal;
-        let lines = draw(&w, 10, 3);
+        let lines = draw(&w, 10, 3, &TERMINAL);
         assert_eq!(text(&lines[0]).chars().nth(1), Some('▼'));
         assert!(
             style_at(&lines[1], 1)
                 .add_modifier
                 .contains(Modifier::REVERSED)
         );
-        assert_eq!(style_at(&lines[1], 8).bg, Some(PLAYHEAD));
+        assert_eq!(style_at(&lines[1], 8).bg, TERMINAL.active.fg);
         let wave_row = text(&lines[1]);
         assert_eq!(wave_row.chars().nth(2), Some('┆'));
         assert_eq!(wave_row.chars().nth(5), Some('┆'));
-        assert_eq!(style_at(&lines[1], 2).fg, Some(PROPOSAL));
+        assert_eq!(style_at(&lines[1], 2).fg, TERMINAL.highlight.fg);
         assert_eq!(wave_row.chars().nth(3), Some('⣿'));
     }
 
@@ -467,28 +477,28 @@ mod tests {
             duration_ms: 10_000,
             channels: vec![chan(0, 255, 10)],
         };
-        let lines = draw(&wave(&data, &[]), 10, 1);
+        let lines = draw(&wave(&data, &[]), 10, 1, &TERMINAL);
         assert_eq!(
             text(&lines[0]),
             format!("{}{}", "⠀".repeat(5), "⣿".repeat(5))
         );
         // No data at all: blank wave, strip and ruler still drawn.
         let empty = Waveform::default();
-        let lines = draw(&wave(&empty, &[]), 10, 3);
+        let lines = draw(&wave(&empty, &[]), 10, 3, &TERMINAL);
         assert_eq!(text(&lines[1]), "⠀".repeat(10));
     }
 
     #[test]
     fn ruler_picks_a_step_that_keeps_labels_apart() {
         // 60 s over 60 columns → 10 s step.
-        let l = ruler_line(0, 60_000, 60);
+        let l = ruler_line(0, 60_000, 60, &TERMINAL);
         let t = text(&l);
         assert!(t.starts_with("╵0:00     ╵0:10"), "{t}");
         // Starts at the first step after `from`.
-        let t = text(&ruler_line(61_000, 121_000, 60));
+        let t = text(&ruler_line(61_000, 121_000, 60, &TERMINAL));
         assert!(t.starts_with("         ╵1:10"), "{t}");
         // Hours.
-        let t = text(&ruler_line(0, 4 * 3_600_000, 40));
+        let t = text(&ruler_line(0, 4 * 3_600_000, 40, &TERMINAL));
         assert!(t.contains("╵1:00:00"), "{t}");
     }
 }

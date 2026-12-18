@@ -2,6 +2,7 @@
 //! sessions fetch, recorder events.
 use super::test_support::*;
 use super::*;
+use ratatui::style::Color;
 use yamp_proto::{RecorderState, RecorderStatus};
 
 type Requests = UnboundedReceiver<(Method, Tag)>;
@@ -917,5 +918,35 @@ async fn deck_and_sessions_use_the_palette_roles() {
         let r = rows(&buf);
         let (y, row) = row_with(&r, "● REC").unwrap();
         assert_eq!(buf[(col(row, "● REC"), y as u16)].fg, p.record.fg.unwrap());
+    }
+}
+
+#[tokio::test]
+async fn editor_uses_the_palette_roles() {
+    use crate::theme::{LIGHT, Theme, UiStyle};
+    let (mut app, _rx) = editor_app();
+    for theme in [
+        Theme::default(),
+        Theme {
+            style: UiStyle::Filled,
+            palette: &LIGHT,
+        },
+    ] {
+        let p = theme.palette;
+        app.theme = theme;
+        let buf = render(&app, 100, 40);
+        let r = rows(&buf);
+        // The wave area (under the editor's title row) sits on the screen when filled.
+        let (ty, _) = row_with(&r, " Editor · ").unwrap();
+        let screen = theme
+            .surface(crate::theme::Surface::Screen)
+            .bg
+            .unwrap_or(Color::Reset);
+        assert_eq!(buf[(5, ty as u16 + 3)].bg, screen);
+        // Segment 1 has no title: the metadata pane shows the default one in `dim`.
+        let (y, row) = row_with(&r, " title ").unwrap();
+        let cell = &buf[(col(row, "Track 1"), y as u16)];
+        assert_eq!(cell.fg, p.dim.fg.unwrap_or(Color::Reset));
+        assert_eq!(cell.modifier, p.dim.add_modifier);
     }
 }

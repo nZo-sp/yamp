@@ -22,6 +22,7 @@ use crate::app::{App, Pane};
 use crate::mouse::Hit;
 use crate::notice::Level;
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, Phase, lookup};
+use crate::theme::Palette;
 
 /// The metadata labels after the first field (the name or the title), in row order.
 const META_LABELS: [&str; 6] = ["artist", "album", "album artist", "year", "genre", "tags"];
@@ -381,28 +382,24 @@ impl KeyLayer for FormLayer<'_> {
 }
 
 /// A label + value row; `inherited` values (from the shared ones) are dim.
-fn row(label: &str, value: String, inherited: bool) -> Line<'static> {
-    let style = if inherited {
-        Style::new().dim()
-    } else {
-        Style::new()
-    };
+fn row(p: &Palette, label: &str, value: String, inherited: bool) -> Line<'static> {
+    let style = if inherited { p.dim } else { Style::new() };
     Line::from(vec![
-        Span::raw(format!(" {label:<13}")).dim(),
+        Span::styled(format!(" {label:<13}"), p.dim),
         Span::styled(value, style),
     ])
 }
 
 /// The metadata rows of `m` (the segment's overrides over `shared` when given).
-fn meta_rows(m: &SegmentMeta, shared: Option<&SegmentMeta>) -> Vec<Line<'static>> {
+fn meta_rows(p: &Palette, m: &SegmentMeta, shared: Option<&SegmentMeta>) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = (0..5)
         .map(|i| {
             let own = get(m, i);
             let sh = shared.map(|s| get(s, i)).unwrap_or_default();
             if own.is_empty() && !sh.is_empty() {
-                row(META_LABELS[i], sh, true)
+                row(p, META_LABELS[i], sh, true)
             } else {
-                row(META_LABELS[i], own, false)
+                row(p, META_LABELS[i], own, false)
             }
         })
         .collect();
@@ -414,7 +411,7 @@ fn meta_rows(m: &SegmentMeta, shared: Option<&SegmentMeta>) -> Vec<Line<'static>
         _ => m.tags.join(", "),
     };
     let inherited = shared.is_some() && m.tags.is_empty();
-    lines.push(row("tags", tags, inherited));
+    lines.push(row(p, "tags", tags, inherited));
     lines
 }
 
@@ -442,14 +439,16 @@ pub fn draw_meta(f: &mut Frame, area: Rect, app: &App, e: &EditState, name: &str
     }
     let focused = app.focused(Pane::RecMeta);
     let inner = app.theme.pane(f, area, " Metadata ", focused);
+    let p = app.theme.palette;
     // The lines, and the metadata row each one shows (headers show none).
     let mut lines = vec![row(
+        p,
         "name",
         e.name.clone().unwrap_or(name.to_string()),
         false,
     )];
     lines.push(Line::raw(" Shared").bold());
-    lines.extend(meta_rows(&e.shared, None));
+    lines.extend(meta_rows(p, &e.shared, None));
     let mut rows: Vec<Option<usize>> = vec![Some(0), None];
     rows.extend((1..SHARED_ROWS).map(Some));
     if let Some(s) = e.ed.segments.get(e.ed.selected) {
@@ -459,8 +458,8 @@ pub fn draw_meta(f: &mut Frame, area: Rect, app: &App, e: &EditState, name: &str
             Some(t) => (t.clone(), false),
             None => (format!("Track {}", i + 1), true),
         };
-        lines.push(row("title", title, inherited));
-        lines.extend(meta_rows(&s.overrides, Some(&e.shared)));
+        lines.push(row(p, "title", title, inherited));
+        lines.extend(meta_rows(p, &s.overrides, Some(&e.shared)));
         rows.push(None);
         rows.extend((SHARED_ROWS..ALL_ROWS).map(Some));
     }
@@ -473,11 +472,11 @@ pub fn draw_meta(f: &mut Frame, area: Rect, app: &App, e: &EditState, name: &str
             Span::raw(m.prompt.text.clone()),
         ];
         if m.prompt.text.is_empty() {
-            spans.push(Span::raw(hint(e, field, m.seg)).dim().italic());
+            spans.push(Span::styled(hint(e, field, m.seg), p.dim.italic()));
         }
         lines[at] = Line::from(spans);
     } else if focused {
-        lines[at] = std::mem::take(&mut lines[at]).reversed();
+        lines[at] = std::mem::take(&mut lines[at]).patch_style(p.cursor);
     }
     let top = (at + 1).saturating_sub(usize::from(inner.height).max(1));
     f.render_widget(Paragraph::new(lines).scroll((top as u16, 0)), inner);

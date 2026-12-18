@@ -118,7 +118,7 @@ impl Fields {
             let label = if i == self.focus {
                 label.bold()
             } else {
-                label.dim()
+                label.style(theme.palette.dim)
             };
             Line::from(vec![label, Span::raw(p.text.as_str())])
         });
