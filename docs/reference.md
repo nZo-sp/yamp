@@ -254,6 +254,31 @@ and so on if that name is taken) and the TUI shows a warning. Rescans ignore
 these files; remove or rename them by hand. yamp never deletes a song file
 permanently.
 
+## Playlists
+
+Playlists are named, ordered song lists kept in the library database. You edit
+one through the queue: open it (this replaces the queue and starts playing),
+change the queue, then save. The daemon remembers which playlist the queue
+came from and shows whether the queue still matches it (`playlist` in the
+queue: `{id, name, dirty}`).
+
+```sh
+curl -s localhost:7373/playlists
+curl -s -X POST localhost:7373/playlists/save -d '{"name": "Road trip"}'  # save as
+curl -s -X POST localhost:7373/playlists/save -d '{}'      # overwrite the linked one
+curl -s -X POST localhost:7373/playlists/3/open
+curl -s -X POST localhost:7373/playlists/3/append          # add to the end; no link
+curl -s -X POST localhost:7373/playlists/3/rename -d '{"name": "Summer"}'
+curl -s -X DELETE localhost:7373/playlists/3
+```
+
+Editing the queue keeps the link; clearing the queue, opening another
+playlist or deleting the linked one drops it. Names are trimmed and unique
+without regard to case (`name_taken`, HTTP 409). A playlist may hold a song
+more than once. Songs a rescan marks missing stay in playlists and are
+skipped when played; deleting a song from yamp removes it from every playlist.
+The link isn't kept across daemon restarts, like the queue.
+
 ## Play statistics
 
 A song counts as played after it has played for half its length or four

@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/050-playlists.md
 depends_on: []
 ---
@@ -51,7 +51,7 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
     edit, and save as re-linking the queue.
 - [x] 5. [S] HTTP: route tests (the `ROUTES` entries and `name_taken` → 409 came with
   task 2, since the index test needs a route for every method).
-- [ ] 6. [S] One e2e WS test (save as → `playlists_changed`, open → `queue_changed` with
+- [x] 6. [S] One e2e WS test (save as → `playlists_changed`, open → `queue_changed` with
   the link, edit → dirty). Update the module docs, `docs/reference.md` and the
   `CHANGELOG.md` entry, then review this part.
 
@@ -71,3 +71,6 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
   deletion touched a playlist is found by comparing `playlists.list` before and after.
 - The `mix` branch also adds migrations after 5. Merging it later means renumbering its
   migrations after master's 8.
+- Review: the diff matches spec D1–D10, *Data* and *Wire*. Link-only changes (open with
+  the same songs, rename, delete, clear of an empty linked queue, save) send
+  `queue_changed` from the daemon; everything else rides the bridged player event.

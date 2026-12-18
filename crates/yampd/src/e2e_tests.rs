@@ -231,3 +231,65 @@ async fn http_commands_drive_ws_events() {
         (Some("stopped"), &Value::Null)
     );
 }
+
+#[tokio::test]
+async fn playlists_over_http_and_ws() {
+    let t = daemon(&["a.wav", "b.wav"]).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(crate::http::serve(
+        listener,
+        t.d.clone(),
+        std::future::pending(),
+    ));
+    let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws"))
+        .await
+        .unwrap();
+    let mut ws = Events {
+        ws,
+        pending: Vec::new(),
+    };
+    let snap = ws.wait("snapshot", |_| true).await;
+    assert_eq!(snap["playlists"], Value::Null);
+
+    let songs = ok(addr, "GET", "/library/songs", None).await;
+    let ids: Vec<i64> = songs["songs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_i64().unwrap())
+        .collect();
+    ok(addr, "POST", "/queue", Some(json!({"songs": ids}))).await;
+
+    // Save as → playlists_changed, and the queue becomes linked.
+    let info = ok(
+        addr,
+        "POST",
+        "/playlists/save",
+        Some(json!({"name": "Mix"})),
+    )
+    .await;
+    let id = info["id"].clone();
+    let list = ws.wait("playlists_changed", |_| true).await;
+    assert_eq!(list, json!([info]));
+    let linked = json!({"id": id, "name": "Mix", "dirty": false});
+    ws.wait("queue_changed", |d| d["playlist"] == linked).await;
+
+    // Open → queue_changed with the link.
+    ok(addr, "DELETE", "/queue", None).await;
+    ws.wait("queue_changed", |d| d["playlist"].is_null()).await;
+    let q = ok(addr, "POST", &format!("/playlists/{id}/open"), None).await;
+    assert_eq!(q["playlist"], linked);
+    ws.wait("queue_changed", |d| d["playlist"] == linked).await;
+
+    // Edit → dirty.
+    ok(
+        addr,
+        "POST",
+        "/queue/move",
+        Some(json!({"from": 1, "to": 0})),
+    )
+    .await;
+    ws.wait("queue_changed", |d| d["playlist"]["dirty"] == true)
+        .await;
+}

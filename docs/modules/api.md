@@ -19,7 +19,8 @@ daemon (see `yamp.md`).
 - Tests: `http/tests.rs` (`tower::ServiceExt::oneshot` per route, guard), `http/ws_tests.rs`
   (real server on an ephemeral port + `tokio-tungstenite`), `src/e2e_tests.rs` (HTTP over a
   raw `TcpStream` driving the spec's command sequence while a WS client checks events; its
-  `Events` helper buffers unmatched events, since event order between kinds isn't fixed).
+  `Events` helper buffers unmatched events, since event order between kinds isn't fixed;
+  a second test covers playlists: save as, open, edit → dirty).
   Fixture in `src/testutil.rs`.
 
 ## Request flow
