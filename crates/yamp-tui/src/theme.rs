@@ -108,6 +108,8 @@ pub struct Palette {
     pub key_face: Style,
     pub key_edge: Style,
     pub key_shadow: Style,
+    /// The compact layout's one-line keys, not pressed.
+    pub key_flat: Style,
     pub display: Style,
     pub display_dim: Style,
     pub deck: Deck,
@@ -158,6 +160,7 @@ pub const TERMINAL: Palette = Palette {
     key_face: fg(Color::Black).bg(Color::Gray),
     key_edge: fg(Color::Gray),
     key_shadow: fg(Color::DarkGray),
+    key_flat: fg(Color::White).bg(Color::DarkGray),
     display: Style::new(),
     display_dim: Style::new().add_modifier(Modifier::DIM),
     deck: DECK,
@@ -194,6 +197,7 @@ pub const GRAPHITE: Palette = Palette {
     key_face: fg(ix(16)).bg(ix(250)),
     key_edge: fg(ix(255)),
     key_shadow: fg(ix(242)),
+    key_flat: fg(ix(252)).bg(ix(239)),
     display: fg(ix(87)),
     display_dim: fg(ix(37)),
     deck: DECK,
@@ -230,6 +234,7 @@ pub const AMBER: Palette = Palette {
     key_face: fg(ix(16)).bg(ix(250)),
     key_edge: fg(ix(255)),
     key_shadow: fg(ix(242)),
+    key_flat: fg(ix(252)).bg(ix(238)),
     display: fg(ix(214)),
     display_dim: fg(ix(130)),
     deck: DECK,
@@ -266,6 +271,7 @@ pub const LIGHT: Palette = Palette {
     key_face: fg(ix(16)).bg(ix(250)),
     key_edge: fg(ix(255)),
     key_shadow: fg(ix(242)),
+    key_flat: fg(ix(235)).bg(ix(250)),
     display: fg(ix(22)),
     display_dim: fg(ix(65)),
     deck: DECK,
@@ -552,6 +558,15 @@ impl Theme {
         buf.set_style(area.intersection(buf.area), style);
     }
 
+    /// Filled only: paints a data display (`area`) with the `screen` surface and the
+    /// `display` text colour.
+    pub fn screen(&self, buf: &mut Buffer, area: Rect) {
+        if self.is_filled() {
+            let style = self.palette.screen.patch(self.palette.display);
+            buf.set_style(area.intersection(buf.area), style);
+        }
+    }
+
     /// Paints `area` with a surface and the text colour (nothing in the classic style).
     pub fn fill(&self, buf: &mut Buffer, area: Rect, s: Surface) {
         let style = self.surface(s).patch(self.text());
@@ -682,6 +697,16 @@ mod tests {
         assert_eq!(p.curve, Style::new().fg(Color::LightCyan));
         assert_eq!(p.key_face, Style::new().fg(Color::Black).bg(Color::Gray));
         assert_eq!(
+            [p.key_edge, p.key_shadow],
+            [Color::Gray, Color::DarkGray].map(|c| Style::new().fg(c))
+        );
+        assert_eq!(
+            p.key_flat,
+            Style::new().fg(Color::White).bg(Color::DarkGray)
+        );
+        assert_eq!(p.display, Style::new());
+        assert_eq!(p.display_dim, Style::new().dim());
+        assert_eq!(
             p.backdrop,
             Style::new().fg(Color::Indexed(242)).bg(Color::Indexed(234))
         );
@@ -793,6 +818,7 @@ mod tests {
                 p.key_face,
                 p.key_edge,
                 p.key_shadow,
+                p.key_flat,
                 p.display,
                 p.display_dim,
                 p.backdrop,

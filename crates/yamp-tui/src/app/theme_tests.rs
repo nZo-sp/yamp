@@ -155,3 +155,34 @@ async fn filled_floating_box_has_an_accent_strip_over_the_backdrop() {
     // Around the box: the backdrop.
     assert_eq!(buf[(0, 0)].bg, p.backdrop.bg.unwrap());
 }
+
+#[tokio::test]
+async fn filled_box_has_a_screen_window_and_half_block_keys() {
+    let (mut app, _rx) = busy_app();
+    app.notice = None;
+    app.switch_view(View::NowPlaying);
+    let p = &crate::theme::AMBER;
+    app.theme = filled(p);
+    let buf = render(&app, 80, 24);
+    let r = rows(&buf);
+    // Box rows 3-13: the display window (rows 4-8) has no border, only the screen.
+    let screen = p.screen.bg.unwrap();
+    assert_eq!((buf[(1, 4)].symbol(), buf[(1, 4)].bg), (" ", screen));
+    let title = col(&r[5], "song 1");
+    assert_eq!(buf[(title, 5)].bg, screen);
+    assert_eq!(buf[(title, 5)].fg, p.display.fg.unwrap());
+    // Played progress in `active`, the rest `disabled`.
+    let knob = col(&r[8], "●");
+    assert_eq!(buf[(knob, 8)].fg, p.active.fg.unwrap());
+    assert_eq!(buf[(knob + 1, 8)].fg, p.disabled.fg.unwrap());
+    // Keys: half-block edges over the panel; ▶ is pressed (active face, shadow on top).
+    let play = col(&r[11], "▶");
+    assert_eq!(buf[(play, 11)].bg, p.active.fg.unwrap());
+    assert_eq!(buf[(play, 10)].symbol(), "▄");
+    assert_eq!(buf[(play, 10)].fg, p.key_shadow.fg.unwrap());
+    assert_eq!(buf[(play, 10)].bg, p.surface.bg.unwrap());
+    let next = col(&r[11], "⏭");
+    assert_eq!(buf[(next, 11)].bg, p.key_face.bg.unwrap());
+    assert_eq!(buf[(next, 10)].fg, p.key_edge.fg.unwrap());
+    assert_eq!(buf[(next, 12)].symbol(), "▀");
+}

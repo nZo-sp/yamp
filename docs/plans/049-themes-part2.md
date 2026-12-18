@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 spec: docs/specs/049-themes.md
 depends_on: [docs/plans/049-themes-part1.md]
 ---
@@ -25,7 +25,7 @@ Invariant for every task: classic + `terminal` renders exactly as before.
 - docs: `docs/modules/tui.md`, `docs/reference.md`, `CHANGELOG.md`, `AGENTS.md`
 
 ## Tasks
-- [ ] 1. [L] Now playing box and mini player: display window (`screen` bg in filled,
+- [x] 1. [L] Now playing box and mini player: display window (`screen` bg in filled,
   `display`/`display_dim` text), modes line (`active` when on, `dim` off), progress
   (`active` played, `disabled` rest), play-state symbol (`active`/`warning`/`disabled`),
   level meters and volume LEDs (`level_*`, `accent`, `disabled`), boombox keys

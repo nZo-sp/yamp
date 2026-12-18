@@ -4,7 +4,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use yamp_proto::{EqState, EqTarget, Method, PlaybackState, RecorderState, Song, Status};
@@ -16,6 +16,7 @@ use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, Phase, lookup};
 use crate::state::{CurrentLyrics, LyricsBody};
+use crate::theme::{Palette, Theme};
 
 /// The output-device popup (`o`, spec 024 `Modal(Output)`). It takes every key.
 #[derive(Debug, Default)]
@@ -350,9 +351,6 @@ impl Button {
     }
 }
 
-/// The one colour of a pressed key or a mode that is on.
-pub(crate) const LIT: Color = Color::Green;
-
 /// Height of the full player box (P1b); the compact one is [`COMPACT_HEIGHT`].
 const FULL_HEIGHT: u16 = 11;
 const COMPACT_HEIGHT: u16 = 6;
@@ -521,7 +519,7 @@ pub fn draw_output_popup(f: &mut Frame, area: Rect, app: &App) {
             let marker = if i == requested { " · requested" } else { "" };
             let line = Line::from(format!("{}{}", name, marker));
             if i == app.output.cursor {
-                line.reversed()
+                line.patch_style(app.theme.cursor(true))
             } else {
                 line
             }
@@ -555,12 +553,14 @@ fn draw_lyrics(f: &mut Frame, area: Rect, app: &App) {
     };
     let inner = app.theme.pane(f, area, title, app.focused(Pane::Lyrics));
     app.lyrics_pane.rows.set(usize::from(inner.height));
+    let p = app.theme.palette;
     let lines: Vec<Line> = match lyrics.map(|l| (&l.body, l.needs_sync)) {
         None => {
             let [mid] = Layout::vertical([Constraint::Length(1)])
                 .flex(Flex::Center)
                 .areas(inner);
-            f.render_widget(Paragraph::new("no lyrics").centered().dim(), mid);
+            let none = Paragraph::new("no lyrics").centered().style(p.dim);
+            f.render_widget(none, mid);
             return;
         }
         Some((LyricsBody::Plain(text), _)) => {
@@ -591,9 +591,9 @@ fn draw_lyrics(f: &mut Frame, area: Rect, app: &App) {
                     };
                     if Some(i as usize) == highlighted {
                         let text = if l.text.is_empty() { "♪" } else { &l.text };
-                        Line::styled(text.to_string(), Style::new().fg(Color::Yellow).bold())
+                        Line::styled(text.to_string(), p.highlight.bold())
                     } else {
-                        Line::from(l.text.clone()).dim()
+                        Line::styled(l.text.clone(), p.dim)
                     }
                 })
                 .collect()
@@ -614,15 +614,22 @@ fn draw_full(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     ])
     .areas(upper);
 
-    let window = super::block().border_style(Style::new().fg(Color::DarkGray));
+    let p = app.theme.palette;
+    // The display window: a dark border (classic) or the `screen` surface (filled).
+    let window = super::block().border_style(p.disabled);
     let inner = window.inner(display);
-    f.render_widget(window, display);
-    let [title, sub, modes, gauge] = Layout::vertical([Constraint::Length(1); 4]).areas(inner);
-    f.render_widget(title_line(app, status, title.width), title);
-    if let Some(s) = app.store.current_song() {
-        f.render_widget(Line::from(format!("   {}", artist_album(s))).dim(), sub);
+    if app.theme.is_filled() {
+        app.theme.screen(f.buffer_mut(), display);
+    } else {
+        f.render_widget(window, display);
     }
-    f.render_widget(modes_line(status, &app.store.eq), modes);
+    let [title, sub, modes, gauge] = Layout::vertical([Constraint::Length(1); 4]).areas(inner);
+    f.render_widget(title_line(app, status, title.width, p.display), title);
+    if let Some(s) = app.store.current_song() {
+        let line = Line::styled(format!("   {}", artist_album(s)), p.display_dim);
+        f.render_widget(line, sub);
+    }
+    f.render_widget(modes_line(status, &app.store.eq, p), modes);
     draw_progress(f, gauge, app, status);
 
     let [_, eq, _, vol, steps] = Layout::vertical([
@@ -637,7 +644,7 @@ fn draw_full(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     // meters take its place.
     if app.settings.shows(NowPane::Spectrum) {
         let (levels, peaks) = app.store.spectrum.channels(app.now);
-        f.render_widget(Paragraph::new(level_meters(levels, peaks)), eq);
+        f.render_widget(Paragraph::new(level_meters(levels, peaks, p)), eq);
     } else if app.store.current_song().is_some() {
         // The real spectrum (S4); the fake animation for a daemon without one (S9).
         let lines = if app.store.spectrum.unsupported {
@@ -649,7 +656,7 @@ fn draw_full(f: &mut Frame, area: Rect, app: &App, status: &Status) {
         };
         f.render_widget(Paragraph::new(lines), eq);
     }
-    f.render_widget(led_volume(status.volume), vol);
+    f.render_widget(led_volume(status.volume, p), vol);
     f.render_widget(volume_steps(status.volume), steps);
     // `VOL ` is 4 cells; `−` sits under the first segment, `+` under the last.
     let bar = Rect::new(vol.x + 4, vol.y, SEGMENTS as u16, 1).intersection(vol);
@@ -660,7 +667,7 @@ fn draw_full(f: &mut Frame, area: Rect, app: &App, status: &Status) {
 
     let row: [Rect; Button::ALL.len()] = key_row(keys);
     for (b, r) in Button::ALL.into_iter().zip(row) {
-        draw_key(f, r, b, pressed(app, status, b));
+        draw_key(f, r, b, pressed(app, status, b), &app.theme);
         app.hits.push(r, Hit::Button(b));
     }
 }
@@ -671,14 +678,15 @@ fn draw_compact(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     const EQ_WIDTH: u16 = 12;
     let [title, eq] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(EQ_WIDTH + 1)]).areas(title);
-    f.render_widget(title_line(app, status, title.width), title);
+    let p = app.theme.palette;
+    f.render_widget(title_line(app, status, title.width, Style::new()), title);
     // The compact layout doesn't subscribe to the spectrum (S7): fake animation.
     if app.store.current_song().is_some() {
         let lines = anim::equalizer(EQ_WIDTH, eq.height, status.state, app.anim_time());
         f.render_widget(Paragraph::new(lines), eq);
     }
     if let Some(s) = app.store.current_song() {
-        f.render_widget(Line::from(format!("   {}", artist_album(s))).dim(), sub);
+        f.render_widget(Line::styled(format!("   {}", artist_album(s)), p.dim), sub);
     }
     draw_progress(f, gauge, app, status);
 
@@ -687,9 +695,9 @@ fn draw_compact(f: &mut Frame, area: Rect, app: &App, status: &Status) {
     for b in Button::COMPACT {
         let key = if b.key() == "space" { "␣" } else { b.key() };
         let style = if pressed(app, status, b) {
-            Style::new().bg(LIT).fg(Color::Black).bold()
+            pressed_face(p, p.active)
         } else {
-            Style::new().bg(Color::DarkGray).fg(Color::White)
+            p.key_flat
         };
         let span = Span::styled(format!(" {} {key} ", b.symbol()), style);
         let w = span.width() as u16;
@@ -741,15 +749,16 @@ pub fn draw_mini(f: &mut Frame, area: Rect, app: &App) {
     for (i, b) in Button::TRANSPORT.into_iter().enumerate() {
         let cell =
             Rect::new(buttons.x + 1 + BUTTON * i as u16, area.y, BUTTON, 1).intersection(buttons);
+        let p = app.theme.palette;
         let style = if pressed(app, status, b) {
-            Style::new().fg(LIT).bold()
+            p.active.bold()
         } else {
-            Style::new().dim()
+            p.dim
         };
         f.render_widget(Line::styled(format!(" {}", b.symbol()), style), cell);
         app.hits.push(cell, Hit::Button(b));
     }
-    f.render_widget(Line::raw(volume).dim(), vol);
+    f.render_widget(Line::styled(volume, app.theme.palette.dim), vol);
     let rest = match rec_badge(app) {
         Some(badge) => {
             let w = badge.width() as u16;
@@ -803,13 +812,10 @@ fn rec_badge(app: &App) -> Option<Line<'static>> {
     }
     let blink_off =
         r.state == RecorderState::Paused && (app.anim_time().as_millis() / 500) % 2 == 1;
-    let counter = if blink_off {
-        Style::new().fg(Color::DarkGray)
-    } else {
-        Style::new().fg(Color::Red)
-    };
+    let p = app.theme.palette;
+    let counter = if blink_off { p.disabled } else { p.record };
     Some(Line::from(vec![
-        Span::styled(" ● REC ", Style::new().fg(Color::Red).bold()),
+        Span::styled(" ● REC ", p.record.bold()),
         Span::styled(fmt_ms(r.elapsed_ms), counter.bold()),
         Span::raw(" "),
     ]))
@@ -839,54 +845,71 @@ fn key_row(area: Rect) -> [Rect; Button::ALL.len()] {
 
 /// A boombox key over [`KEY_HEIGHT`] rows. The face shows `<symbol> <key>` (just the
 /// symbol on keys narrower than [`MID_KEY_WIDTH`]). Raised = light face between a top and
-/// a bottom edge; pressed = same rows, the face lit in [`LIT`], the dark edge moved
+/// a bottom edge; pressed = same rows, the face lit in `active`, the dark edge moved
 /// from the bottom to the top.
-fn draw_key(f: &mut Frame, area: Rect, b: Button, pressed: bool) {
+fn draw_key(f: &mut Frame, area: Rect, b: Button, pressed: bool, theme: &Theme) {
     let key = if b.key() == "space" { "␣" } else { b.key() };
     let label = if area.width >= MID_KEY_WIDTH {
         format!("{} {key}", b.symbol())
     } else {
         b.symbol().to_string()
     };
-    draw_keycap(f, area, &label, pressed.then_some(LIT));
+    let lit = pressed.then_some(theme.palette.active);
+    draw_keycap(f, area, &label, lit, theme);
+}
+
+/// A pressed key's face: the `key_face` text on the fill colour of `lit` (its `fg`).
+fn pressed_face(p: &Palette, lit: Style) -> Style {
+    let face = p.key_face.bold();
+    match lit.fg {
+        Some(c) => face.bg(c),
+        None => face.patch(lit),
+    }
 }
 
 /// A boombox keycap over [`KEY_HEIGHT`] rows with `label` on its face; `lit` = pressed,
-/// its face in that colour (see [`draw_key`]).
-pub(crate) fn draw_keycap(f: &mut Frame, area: Rect, label: &str, lit: Option<Color>) {
+/// its face filled with that role's colour (see [`draw_key`]). Classic: thin edges
+/// (`▁`, `▔`); filled: half blocks over the panel.
+pub(crate) fn draw_keycap(
+    f: &mut Frame,
+    area: Rect,
+    label: &str,
+    lit: Option<Style>,
+    theme: &Theme,
+) {
+    let p = theme.palette;
     let w = usize::from(area.width);
     let row = |dy: u16| Rect::new(area.x, area.y + dy, area.width, 1).intersection(area);
-    let pressed = lit.is_some();
-    let bg = lit.unwrap_or(Color::Gray);
-    let face = Paragraph::new(label.to_string())
-        .centered()
-        .style(Style::new().bg(bg).fg(Color::Black).bold());
-    if pressed {
-        f.render_widget(Line::styled("▁".repeat(w), Color::DarkGray), row(0));
+    let (top, bottom) = if theme.is_filled() {
+        ("▄", "▀")
     } else {
-        f.render_widget(Line::styled("▁".repeat(w), Color::Gray), row(0));
-        f.render_widget(Line::styled("▔".repeat(w), Color::DarkGray), row(2));
+        ("▁", "▔")
+    };
+    let face = match lit {
+        Some(lit) => pressed_face(p, lit),
+        None => p.key_face.bold(),
+    };
+    let face = Paragraph::new(label.to_string()).centered().style(face);
+    if lit.is_some() {
+        f.render_widget(Line::styled(top.repeat(w), p.key_shadow), row(0));
+    } else {
+        f.render_widget(Line::styled(top.repeat(w), p.key_edge), row(0));
+        f.render_widget(Line::styled(bottom.repeat(w), p.key_shadow), row(2));
     }
     f.render_widget(face, row(1));
 }
 
 /// The display window's mode row: `EQ ON · <matched profile>` (or `EQ off`), `LOUD`
-/// on/off and `REPEAT` on/off, each lit in [`LIT`] when on.
-fn modes_line(status: &Status, eq: &EqState) -> Line<'static> {
-    let lit = |on: bool| {
-        if on {
-            Style::new().fg(LIT).bold()
-        } else {
-            Style::new().fg(Color::DarkGray)
-        }
-    };
+/// on/off and `REPEAT` on/off, each `active` when on, `disabled` when off.
+fn modes_line(status: &Status, eq: &EqState, p: &Palette) -> Line<'static> {
+    let lit = |on: bool| if on { p.active.bold() } else { p.disabled };
     let on_off = |on: bool| if on { "on" } else { "off" };
     let mut spans = vec![Span::raw("   ")];
     if eq.enabled {
         spans.push(Span::styled("EQ ON", lit(true)));
         spans.push(Span::styled(
             format!(" · {}", eq_profile_label(eq)),
-            Style::new().fg(LIT),
+            p.active,
         ));
     } else {
         spans.push(Span::styled("EQ off", lit(false)));
@@ -919,14 +942,15 @@ fn eq_profile_label(eq: &EqState) -> String {
     }
 }
 
-/// Icon (pulsing / blinking) and the title, scrolling while playing.
-fn title_line(app: &App, status: &Status, width: u16) -> Line<'static> {
-    let (icon, color) = state_icon(status.state);
+/// Icon (pulsing / blinking) and the title (in `text`), scrolling while playing.
+fn title_line(app: &App, status: &Status, width: u16, text: Style) -> Line<'static> {
+    let p = app.theme.palette;
     let t = app.anim_time();
-    let mut icon_style = Style::new().fg(color).bold();
+    let mut icon_style = state_style(status.state, p).bold();
     if !anim::icon_bright(status.state, t) {
-        icon_style = icon_style.dim();
+        icon_style = icon_style.patch(p.dim);
     }
+    let icon = state_icon(status.state);
     let name = app
         .store
         .current_song()
@@ -935,15 +959,24 @@ fn title_line(app: &App, status: &Status, width: u16) -> Line<'static> {
     let playing = status.state == PlaybackState::Playing;
     Line::from(vec![
         Span::styled(format!(" {icon} "), icon_style),
-        Span::raw(anim::marquee(name, room, playing, t)).bold(),
+        Span::styled(anim::marquee(name, room, playing, t), text.bold()),
     ])
 }
 
-fn state_icon(state: PlaybackState) -> (&'static str, Color) {
+fn state_icon(state: PlaybackState) -> &'static str {
     match state {
-        PlaybackState::Playing => ("▶", Color::Green),
-        PlaybackState::Paused => ("⏸", Color::Yellow),
-        PlaybackState::Stopped => ("■", Color::DarkGray),
+        PlaybackState::Playing => "▶",
+        PlaybackState::Paused => "⏸",
+        PlaybackState::Stopped => "■",
+    }
+}
+
+/// The play state's colour (icon, played part of the progress bar).
+fn state_style(state: PlaybackState, p: &Palette) -> Style {
+    match state {
+        PlaybackState::Playing => p.active,
+        PlaybackState::Paused => p.warning,
+        PlaybackState::Stopped => p.disabled,
     }
 }
 
@@ -973,20 +1006,26 @@ fn progress_line(app: &App, status: &Status, width: u16) -> (Line<'static>, u16)
         .saturating_sub(label.chars().count() as u16 + 1)
         .saturating_sub(1);
     let mut spans = vec![Span::raw(" ")];
-    spans.extend(progress_bar(bar_width, ratio, state_icon(status.state).1));
+    let p = app.theme.palette;
+    spans.extend(progress_bar(
+        bar_width,
+        ratio,
+        state_style(status.state, p),
+        p.disabled,
+    ));
     spans.push(Span::raw(label));
     (Line::from(spans), bar_width)
 }
 
 /// `VOL ■■■■■■■■■■■■■□□□□□□□`: one segment per 5 %, green → yellow → red.
-fn led_volume(volume: u8) -> Line<'static> {
+fn led_volume(volume: u8, p: &Palette) -> Line<'static> {
     let lit = usize::from(volume.min(100)).div_ceil(5);
     let mut spans = vec![Span::raw("VOL ").bold()];
     spans.extend((0..SEGMENTS).map(|i| {
         if i < lit {
-            Span::styled("■", Style::new().fg(led_color(i)))
+            Span::styled("■", led_style(i, p))
         } else {
-            Span::styled("□", Style::new().fg(Color::DarkGray))
+            Span::styled("□", p.disabled)
         }
     }));
     Line::from(spans)
@@ -1004,7 +1043,7 @@ fn meter_segments(level: u8) -> usize {
 
 /// `  L ■■■■■□□□■□…` / `  R …`: left/right level meters (`levels`, `peaks` in channel
 /// order) in the volume LED style, the peak segment lit while it holds.
-pub(crate) fn level_meters(levels: [u8; 2], peaks: [u8; 2]) -> Vec<Line<'static>> {
+pub(crate) fn level_meters(levels: [u8; 2], peaks: [u8; 2], p: &Palette) -> Vec<Line<'static>> {
     ["  L ", "  R "]
         .into_iter()
         .zip(levels.into_iter().zip(peaks))
@@ -1014,9 +1053,9 @@ pub(crate) fn level_meters(levels: [u8; 2], peaks: [u8; 2]) -> Vec<Line<'static>
             let mut spans = vec![Span::raw(label).bold()];
             spans.extend((0..SEGMENTS).map(|i| {
                 if i < lit || (peak > 0 && i == peak - 1) {
-                    Span::styled("■", Style::new().fg(led_color(i)))
+                    Span::styled("■", led_style(i, p))
                 } else {
-                    Span::styled("□", Style::new().fg(Color::DarkGray))
+                    Span::styled("□", p.disabled)
                 }
             }));
             Line::from(spans)
@@ -1024,11 +1063,11 @@ pub(crate) fn level_meters(levels: [u8; 2], peaks: [u8; 2]) -> Vec<Line<'static>
         .collect()
 }
 
-fn led_color(segment: usize) -> Color {
+fn led_style(segment: usize, p: &Palette) -> Style {
     match segment {
-        0..12 => Color::Green,
-        12..16 => Color::Yellow,
-        _ => Color::Red,
+        0..12 => p.level_low,
+        12..16 => p.level_mid,
+        _ => p.level_high,
     }
 }
 
@@ -1043,8 +1082,8 @@ fn volume_steps(volume: u8) -> Line<'static> {
     ])
 }
 
-/// A `width`-cell progress bar: `━` played (in `color`), a `●` knob, `─` to go (dim).
-fn progress_bar(width: u16, ratio: f64, color: Color) -> Vec<Span<'static>> {
+/// A `width`-cell progress bar: `━` played (in `played`), a `●` knob, `─` to go (`rest`).
+fn progress_bar(width: u16, ratio: f64, played_style: Style, rest: Style) -> Vec<Span<'static>> {
     if width == 0 {
         return vec![];
     }
@@ -1052,9 +1091,9 @@ fn progress_bar(width: u16, ratio: f64, color: Color) -> Vec<Span<'static>> {
     // The knob takes one cell; it sits at the start at 0 and at the end at 1.
     let played = ((w - 1) as f64 * ratio).round() as usize;
     vec![
-        Span::styled("━".repeat(played), Style::new().fg(color)),
-        Span::styled("●", Style::new().fg(color).bold()),
-        Span::styled("─".repeat(w - 1 - played), Style::new().fg(Color::DarkGray)),
+        Span::styled("━".repeat(played), played_style),
+        Span::styled("●", played_style.bold()),
+        Span::styled("─".repeat(w - 1 - played), rest),
     ]
 }
 
@@ -1070,11 +1109,13 @@ fn artist_album(s: &Song) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::TERMINAL;
+    use ratatui::style::Color;
 
     #[test]
     fn progress_bar_places_the_knob() {
         let text = |w, r| -> String {
-            progress_bar(w, r, Color::Green)
+            progress_bar(w, r, Style::new(), Style::new())
                 .iter()
                 .map(|s| s.content.as_ref())
                 .collect()
@@ -1087,13 +1128,13 @@ mod tests {
 
     #[test]
     fn led_volume_lights_segments_by_5_percent() {
-        let text = |v| led_volume(v).to_string();
+        let text = |v| led_volume(v, &TERMINAL).to_string();
         assert_eq!(text(0), format!("VOL {}", "□".repeat(20)));
         assert_eq!(text(65), format!("VOL {}{}", "■".repeat(13), "□".repeat(7)));
         assert_eq!(text(100), format!("VOL {}", "■".repeat(20)));
         // Any volume above a step lights its segment.
         assert_eq!(text(1).matches('■').count(), 1);
-        let line = led_volume(100);
+        let line = led_volume(100, &TERMINAL);
         assert_eq!(line.spans[1].style.fg, Some(Color::Green));
         assert_eq!(line.spans[13].style.fg, Some(Color::Yellow));
         assert_eq!(line.spans[20].style.fg, Some(Color::Red));
@@ -1107,7 +1148,7 @@ mod tests {
     #[test]
     fn level_meters_light_up_to_the_level_and_mark_the_peak() {
         let text = |l, p| -> Vec<String> {
-            level_meters([l, l], [p, p])
+            level_meters([l, l], [p, p], &TERMINAL)
                 .iter()
                 .map(|l| l.to_string())
                 .collect()
@@ -1123,7 +1164,7 @@ mod tests {
         assert_eq!(rows[0], format!("  L {}{}■", "■".repeat(10), "□".repeat(9)));
         assert_eq!(rows[0].replace('L', "R"), rows[1]);
         // Each row follows its own channel.
-        let rows: Vec<String> = level_meters([255, 0], [255, 0])
+        let rows: Vec<String> = level_meters([255, 0], [255, 0], &TERMINAL)
             .iter()
             .map(|l| l.to_string())
             .collect();
@@ -1138,11 +1179,12 @@ mod tests {
 
     #[test]
     fn keys_draw_raised_or_pressed() {
+        let theme = Theme::default();
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(22, 3)).unwrap();
         t.draw(|f| {
-            draw_key(f, Rect::new(0, 0, 7, 3), Button::Play, false);
-            draw_key(f, Rect::new(8, 0, 7, 3), Button::Loop, true);
-            draw_key(f, Rect::new(16, 0, 5, 3), Button::Loud, false);
+            draw_key(f, Rect::new(0, 0, 7, 3), Button::Play, false, &theme);
+            draw_key(f, Rect::new(8, 0, 7, 3), Button::Loop, true, &theme);
+            draw_key(f, Rect::new(16, 0, 5, 3), Button::Loud, false, &theme);
         })
         .unwrap();
         let buf = t.backend().buffer();
@@ -1156,7 +1198,7 @@ mod tests {
         assert_eq!(buf[(8, 0)].symbol(), "▁");
         assert_eq!(buf[(8, 0)].fg, Color::DarkGray);
         assert_eq!(buf[(0, 0)].fg, Color::Gray);
-        assert_eq!(buf[(8, 1)].bg, LIT);
+        assert_eq!(buf[(8, 1)].bg, Color::Green);
         assert_eq!(buf[(8, 2)].symbol(), " ");
     }
 
@@ -1191,16 +1233,16 @@ mod tests {
             ..EqState::default()
         };
         assert_eq!(
-            modes_line(&status, &eq).to_string(),
+            modes_line(&status, &eq, &TERMINAL).to_string(),
             "   EQ ON · #italodance   LOUD off   ↻ REPEAT off"
         );
         eq.enabled = false;
         eq.loudness = true;
         status.loop_on = true;
-        let line = modes_line(&status, &eq);
+        let line = modes_line(&status, &eq, &TERMINAL);
         assert_eq!(line.to_string(), "   EQ off   LOUD on   ↻ REPEAT on");
         assert_eq!(line.spans[1].style.fg, Some(Color::DarkGray));
-        assert_eq!(line.spans[3].style.fg, Some(LIT));
+        assert_eq!(line.spans[3].style.fg, Some(Color::Green));
         eq.active = EqTarget::Genre {
             genre: "dance".into(),
         };

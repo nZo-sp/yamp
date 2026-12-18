@@ -403,7 +403,7 @@ fn session_row(
     let (state, style) = if live {
         ("● rec", Style::new().fg(Color::Red).bold())
     } else if s.saved {
-        ("saved", Style::new().fg(super::now_playing::LIT))
+        ("saved", Style::new().fg(Color::Green))
     } else {
         ("unsaved", Style::new().fg(Color::Yellow))
     };
@@ -517,7 +517,13 @@ fn draw_deck(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Paragraph::new(lines), tape_area);
     if let Some(panel) = panel {
         let roomy = panel.height >= 10;
-        let mut lines = panel_lines(status, app.store.rec_levels.get(app.now), t, roomy);
+        let mut lines = panel_lines(
+            status,
+            app.store.rec_levels.get(app.now),
+            t,
+            roomy,
+            app.theme.palette,
+        );
         if app.recorder.starting && idle {
             lines[0] = starting_line(t);
         }
@@ -555,15 +561,12 @@ fn draw_keys(f: &mut Frame, area: Rect, app: &App) {
             && state == RecorderState::Idle
             && (app.anim_time().as_millis() / 250).is_multiple_of(2);
         let lit = if k.held(state) || starting || app.rec_flashing(k) {
-            Some(if k == RecKey::Rec {
-                Color::Red
-            } else {
-                super::now_playing::LIT
-            })
+            let p = app.theme.palette;
+            Some(if k == RecKey::Rec { p.record } else { p.active })
         } else {
             None
         };
-        draw_keycap(f, cell, &label, lit);
+        draw_keycap(f, cell, &label, lit, &app.theme);
         app.hits.push(cell, Hit::Rec(k));
     }
 }
@@ -767,7 +770,7 @@ pub fn draw_source_popup(f: &mut Frame, area: Rect, app: &App) {
             let name = fit(&s.name, room);
             let pad = room.saturating_sub(Span::raw(name.as_str()).width()) + 1;
             let line = Line::from(vec![
-                Span::styled(tick, Style::new().fg(super::now_playing::LIT).bold()),
+                Span::styled(tick, app.theme.palette.active.bold()),
                 Span::raw(name),
                 Span::raw(" ".repeat(pad)),
                 Span::raw(format!("{:>8}", kind(s.kind))).dim(),
@@ -851,6 +854,7 @@ pub fn panel_lines(
     (levels, peaks): ([u8; 2], [u8; 2]),
     t: Duration,
     roomy: bool,
+    p: &crate::theme::Palette,
 ) -> Vec<Line<'static>> {
     let idle = status.state == RecorderState::Idle;
     let (badge, style) = match status.state {
@@ -881,7 +885,7 @@ pub fn panel_lines(
         ));
         lines.push(Line::raw(""));
     }
-    lines.extend(level_meters(levels, peaks));
+    lines.extend(level_meters(levels, peaks, p));
     lines.push(meter_scale());
     if roomy {
         lines.push(Line::raw(""));
@@ -980,6 +984,7 @@ mod tests {
             ([255, 0], [255, 0]),
             Duration::ZERO,
             true,
+            &crate::theme::TERMINAL,
         );
         let rows: Vec<String> = lines.iter().map(text).collect();
         assert_eq!(rows[0], "● REC  1:01");
@@ -1000,6 +1005,7 @@ mod tests {
             ([0; 2], [0; 2]),
             Duration::ZERO,
             false,
+            &crate::theme::TERMINAL,
         );
         assert_eq!(lines.len(), 7);
         // Idle: a stopped deck at 0:00, no numbers.
@@ -1008,6 +1014,7 @@ mod tests {
             ([0; 2], [0; 2]),
             Duration::ZERO,
             true,
+            &crate::theme::TERMINAL,
         )
         .iter()
         .map(text)
@@ -1020,7 +1027,13 @@ mod tests {
     fn dropped_frames_are_red_and_formats_read_well() {
         let mut s = status(RecorderState::Recording);
         s.dropped_frames = 12;
-        let lines = panel_lines(&s, ([0; 2], [0; 2]), Duration::ZERO, false);
+        let lines = panel_lines(
+            &s,
+            ([0; 2], [0; 2]),
+            Duration::ZERO,
+            false,
+            &crate::theme::TERMINAL,
+        );
         let dropped = &lines[5].spans[1];
         assert_eq!(
             (dropped.content.as_ref(), dropped.style.fg),
