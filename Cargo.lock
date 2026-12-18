@@ -4352,7 +4352,7 @@ checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yamp"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -4364,7 +4364,7 @@ dependencies = [
 
 [[package]]
 name = "yamp-audio"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "audioadapter-buffers",
  "cpal",
@@ -4380,7 +4380,7 @@ dependencies = [
 
 [[package]]
 name = "yamp-library"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "lofty",
  "rusqlite",
@@ -4396,7 +4396,7 @@ dependencies = [
 
 [[package]]
 name = "yamp-media"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "mpris-server",
  "thiserror 2.0.21",
@@ -4407,7 +4407,7 @@ dependencies = [
 
 [[package]]
 name = "yamp-player"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "fastrand",
  "tempfile",
@@ -4420,7 +4420,7 @@ dependencies = [
 
 [[package]]
 name = "yamp-proto"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "serde",
  "serde_json",
@@ -4428,7 +4428,7 @@ dependencies = [
 
 [[package]]
 name = "yamp-provider"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "axum",
  "reqwest",
@@ -4443,7 +4443,7 @@ dependencies = [
 
 [[package]]
 name = "yamp-recorder"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "flacenc",
  "lofty",
@@ -4457,7 +4457,7 @@ dependencies = [
 
 [[package]]
 name = "yamp-tui"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -4475,7 +4475,7 @@ dependencies = [
 
 [[package]]
 name = "yampd"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "axum",

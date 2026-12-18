@@ -2,7 +2,7 @@
 
 What's new in each version of yamp, newest first.
 
-## Unreleased
+## 0.1.11 (2026-12-18)
 
 ### New
 - **Themes.** Settings → TUI has two new rows. **Style** picks `classic` (today's line
