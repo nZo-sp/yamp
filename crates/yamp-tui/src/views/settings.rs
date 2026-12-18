@@ -18,7 +18,6 @@ use std::collections::BTreeMap;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Position, Rect};
-use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table};
 use yamp_proto::{AudioStatus, DownloadJob, DownloadState, Method, ProviderEntry, ProviderInfo};
@@ -181,44 +180,45 @@ fn provider_rows(providers: &[ProviderInfo], daemon: Daemon) -> Vec<ProviderRow>
 }
 
 /// A provider row's value: version, state, jobs and what a restart changes.
-fn provider_value(row: &ProviderRow, jobs: &BTreeMap<u64, DownloadJob>) -> Line<'static> {
+fn provider_value(
+    row: &ProviderRow,
+    jobs: &BTreeMap<u64, DownloadJob>,
+    p: &Palette,
+) -> Line<'static> {
     let mut spans = Vec::new();
     let Some(info) = &row.info else {
-        spans.push(Span::styled("not running", Style::new().dim()));
-        if let Some(p) = row.pending {
-            spans.push(Span::styled(
-                format!(" · {p}"),
-                Style::new().fg(Color::Yellow),
-            ));
+        spans.push(Span::styled("not running", p.dim));
+        if let Some(pending) = row.pending {
+            spans.push(Span::styled(format!(" · {pending}"), p.warning));
         }
         return Line::from(spans);
     };
     if let Some(v) = &info.version {
-        spans.push(Span::styled(format!("{v} "), Style::new().dim()));
+        spans.push(Span::styled(format!("{v} "), p.dim));
     }
     let state = match &info.update {
         Some(u) if u.running => Span::styled(
             match u.progress.percent {
-                Some(p) => format!("updating {p:.0}%"),
+                Some(pct) => format!("updating {pct:.0}%"),
                 None => "updating…".into(),
             },
-            Style::new().fg(Color::Yellow),
+            p.warning,
         ),
         Some(u) => Span::styled(
             format!(
                 "update failed: {}",
                 u.error.as_deref().unwrap_or("unknown error")
             ),
-            Style::new().fg(Color::Red),
+            p.error,
         ),
         None if !info.available => Span::styled(
             match &info.message {
                 Some(m) => format!("unavailable: {m}"),
                 None => "unavailable".into(),
             },
-            Style::new().fg(Color::Red),
+            p.error,
         ),
-        None => Span::styled("available", Style::new().fg(Color::Green)),
+        None => Span::styled("available", p.success),
     };
     spans.push(state);
     let count = |state| {
@@ -231,13 +231,10 @@ fn provider_value(row: &ProviderRow, jobs: &BTreeMap<u64, DownloadJob>) -> Line<
         spans.push(Span::raw(format!(" · {running} running, {queued} queued")));
     }
     if row.embedded {
-        spans.push(Span::styled(" · built in", Style::new().dim()));
+        spans.push(Span::styled(" · built in", p.dim));
     }
-    if let Some(p) = row.pending {
-        spans.push(Span::styled(
-            format!(" · {p}"),
-            Style::new().fg(Color::Yellow),
-        ));
+    if let Some(pending) = row.pending {
+        spans.push(Span::styled(format!(" · {pending}"), p.warning));
     }
     Line::from(spans)
 }
@@ -1109,6 +1106,7 @@ impl Settings {
         (focused, theme): (bool, &Theme),
     ) {
         hits.push(area, Hit::Pane(Pane::Settings));
+        let p = theme.palette;
         let inner = theme.pane(f, area, " Settings ", focused);
         let [_, value_cell] = ratatui::layout::Layout::horizontal(COLUMNS)
             .spacing(1)
@@ -1123,58 +1121,56 @@ impl Settings {
         };
         let heading = |label: &'static str, note: Span<'static>| {
             Row::new([
-                Cell::from(Span::styled(label, Style::new().fg(Color::Cyan).bold())),
+                Cell::from(Span::styled(label, p.accent.bold())),
                 Cell::from(note),
             ])
         };
         let rows = items.iter().enumerate().map(|(i, item)| {
             match *item {
                 Item::Heading(label, file) => {
-                    return heading(label, Span::styled(file, Style::new().dim()));
+                    return heading(label, Span::styled(file, p.dim));
                 }
                 Item::ProvidersHeading => {
                     let note = match daemon.settings() {
-                        Some(d) if !d.providers_editable => Span::styled(
-                            "read-only: the daemon doesn't listen on localhost",
-                            Style::new().dim(),
-                        ),
-                        Some(d) if d.providers_restart => Span::styled(
-                            "restart the daemon to apply",
-                            Style::new().fg(Color::Yellow).bold(),
-                        ),
-                        _ => Span::styled("config.toml [[providers]]", Style::new().dim()),
+                        Some(d) if !d.providers_editable => {
+                            Span::styled("read-only: the daemon doesn't listen on localhost", p.dim)
+                        }
+                        Some(d) if d.providers_restart => {
+                            Span::styled("restart the daemon to apply", p.warning.bold())
+                        }
+                        _ => Span::styled("config.toml [[providers]]", p.dim),
                     };
                     return heading("Providers", note);
                 }
                 _ => {}
             }
             let value = match (item, item.choices(tui, daemon, audio)) {
-                (Item::Provider(j), _) => provider_value(&provider_rows[*j], jobs),
-                (Item::AddProvider, _) => Line::from("a new config entry").dim(),
+                (Item::Provider(j), _) => provider_value(&provider_rows[*j], jobs, p),
+                (Item::AddProvider, _) => Line::from("a new config entry").style(p.dim),
                 (Item::NoProviders, _) => Line::from(match daemon {
                     Daemon::Disconnected => "—",
                     Daemon::Waiting => "…",
                     Daemon::Loaded(_) => "none configured",
                 })
-                .dim(),
+                .style(p.dim),
                 (_, Some((choices, current))) => {
                     let (start, end) = choice_window(&choices, current, value_width);
                     let mut spans = vec![Span::raw("◂ ")];
                     if start > 0 {
-                        spans.push(Span::styled("… ", Style::new().dim()));
+                        spans.push(Span::styled("… ", p.dim));
                     }
                     for (j, c) in choices.iter().enumerate().take(end).skip(start) {
                         if j > start {
                             spans.push(Span::raw("  "));
                         }
                         spans.push(if j == current {
-                            Span::styled(format!("[{c}]"), Style::new().fg(Color::Yellow).bold())
+                            Span::styled(format!("[{c}]"), p.highlight.bold())
                         } else {
-                            Span::styled(format!(" {c} "), Style::new().dim())
+                            Span::styled(format!(" {c} "), p.dim)
                         });
                     }
                     if end < choices.len() {
-                        spans.push(Span::styled(" …", Style::new().dim()));
+                        spans.push(Span::styled(" …", p.dim));
                     }
                     spans.push(Span::raw(" ▸"));
                     Line::from(spans)
@@ -1183,7 +1179,7 @@ impl Settings {
                     let text = item.text(tui, daemon, audio);
                     if matches!(*item, Item::Address | Item::Output) || daemon.settings().is_none()
                     {
-                        Line::from(text).dim()
+                        Line::from(text).style(p.dim)
                     } else {
                         Line::from(text)
                     }
@@ -1201,28 +1197,28 @@ impl Settings {
                         form.entry.name,
                         ON_OFF[usize::from(form.entry.auto_update)]
                     ),
-                    Style::new().fg(Color::Yellow).bold(),
+                    p.highlight.bold(),
                 )),
                 (Some(Edit::Confirm(path)), true) => Line::from(Span::styled(
                     format!("rescan library at {path}? [y/N]"),
-                    Style::new().fg(Color::Yellow).bold(),
+                    p.highlight.bold(),
                 )),
                 (Some(Edit::Remove(name)), true) => Line::from(Span::styled(
                     format!("remove {name} from config.toml? [y/N]"),
-                    Style::new().fg(Color::Yellow).bold(),
+                    p.highlight.bold(),
                 )),
                 _ => value,
             };
             let label = match item {
                 Item::Address | Item::NoProviders => {
-                    Span::styled(format!("  {}", item.label()), Style::new().dim())
+                    Span::styled(format!("  {}", item.label()), p.dim)
                 }
                 Item::Provider(j) => Span::raw(format!("  {}", provider_rows[*j].name)),
                 _ => Span::raw(format!("  {}", item.label())),
             };
             let row = Row::new([Cell::from(label), Cell::from(value)]);
             if i == cursor && focused && self.edit.is_none() {
-                row.reversed()
+                row.style(theme.cursor(true))
             } else {
                 row
             }
@@ -1230,13 +1226,13 @@ impl Settings {
         let table = Table::new(rows, COLUMNS);
         f.render_widget(table, inner);
         match &self.edit {
-            Some(Edit::Typing(prompt)) => self.draw_prompt(f, inner, "", prompt),
+            Some(Edit::Typing(prompt)) => self.draw_prompt(f, inner, "", prompt, theme),
             Some(Edit::Provider(form)) if form.step != Step::AutoUpdate => {
                 let prefix = match form.step {
                     Step::Name => String::from("name: "),
                     _ => format!("{} {}: ", form.entry.name, form.prompt.label),
                 };
-                self.draw_prompt(f, inner, &prefix, &form.prompt);
+                self.draw_prompt(f, inner, &prefix, &form.prompt, theme);
             }
             _ => {}
         }
@@ -1308,7 +1304,10 @@ impl Settings {
                 },
             };
             // D5: every variant ends with the doc modal's key.
-            f.render_widget(Paragraph::new(format!("{text} · ? help")).dim(), help);
+            f.render_widget(
+                Paragraph::new(format!("{text} · ? help")).style(theme.palette.dim),
+                help,
+            );
         }
         if let Some(Edit::Pick(cursor)) = &self.edit
             && let Some((choices, current)) = item.choices(tui, daemon, audio)
@@ -1376,7 +1375,11 @@ fn draw_pick(
         .map(|(j, c)| {
             let marker = if j == current { " · current" } else { "" };
             let line = Line::from(format!("{c}{marker}"));
-            if j == cursor { line.reversed() } else { line }
+            if j == cursor {
+                line.style(theme.cursor(true))
+            } else {
+                line
+            }
         })
         .collect();
     f.render_widget(Paragraph::new(lines), inner);
@@ -1389,7 +1392,7 @@ fn draw_doc(f: &mut Frame, area: Rect, item: Item, theme: &Theme) {
     let width = 74.min(area.width);
     // Border plus one cell of padding each side.
     let text_width = usize::from(width.saturating_sub(4)).max(1);
-    let label = Style::new().fg(Color::Cyan).bold();
+    let label = theme.palette.accent.bold();
     let mut lines: Vec<Line> = super::wrap(item.doc(), text_width)
         .into_iter()
         .map(Line::raw)
@@ -1433,7 +1436,14 @@ fn draw_doc(f: &mut Frame, area: Rect, item: Item, theme: &Theme) {
 impl Settings {
     /// The text prompt over the cursor row's value cell after `prefix`, scrolled so the
     /// text cursor shows.
-    fn draw_prompt(&self, f: &mut Frame, inner: Rect, prefix: &str, prompt: &Prompt) {
+    fn draw_prompt(
+        &self,
+        f: &mut Frame,
+        inner: Rect,
+        prefix: &str,
+        prompt: &Prompt,
+        theme: &Theme,
+    ) {
         let y = inner.y + self.cursor as u16;
         if y >= inner.bottom() {
             return;
@@ -1447,7 +1457,7 @@ impl Settings {
             });
         let pre = (prefix.chars().count() as u16).min(cell.width);
         f.render_widget(
-            Paragraph::new(prefix.to_owned()).style(Style::new().fg(Color::Yellow).bold()),
+            Paragraph::new(prefix.to_owned()).style(theme.palette.highlight.bold()),
             cell,
         );
         let cell = Rect {
@@ -1462,7 +1472,7 @@ impl Settings {
         let skip = (prompt.cursor() + 1).saturating_sub(width);
         let text: String = prompt.text.chars().skip(skip).take(width).collect();
         f.render_widget(
-            Paragraph::new(text).style(Style::new().fg(Color::Yellow).underlined()),
+            Paragraph::new(text).style(theme.palette.highlight.underlined()),
             cell,
         );
         f.set_cursor_position(Position::new(cell.x + (prompt.cursor() - skip) as u16, y));
@@ -2248,7 +2258,8 @@ mod tests {
             job(5, "other", DownloadState::Running),
         ]
         .into();
-        let text = |row: &ProviderRow| provider_value(row, &jobs).to_string();
+        let text =
+            |row: &ProviderRow| provider_value(row, &jobs, &crate::theme::TERMINAL).to_string();
         let mut row = ProviderRow {
             name: "ext".into(),
             info: Some(ProviderInfo {
@@ -2260,6 +2271,11 @@ mod tests {
             pending: None,
         };
         assert_eq!(text(&row), "1.2 available · 1 running, 2 queued · built in");
+        // States take the palette's roles.
+        let g = &crate::theme::GRAPHITE;
+        let line = provider_value(&row, &jobs, g);
+        assert_eq!(line.spans[0].style, g.dim);
+        assert_eq!(line.spans[1].style, g.success);
         let i = row.info.as_mut().unwrap();
         i.update = Some(yamp_proto::ProviderUpdate {
             running: true,

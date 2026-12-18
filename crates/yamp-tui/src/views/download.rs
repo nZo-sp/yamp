@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use yamp_proto::{
     DownloadJob, DownloadState, EnqueuePosition, Method, ProviderInfo, RemoteTrack, SongId,
@@ -166,10 +166,10 @@ impl Downloads {
                 };
                 let state = state_name(job.state);
                 let style = match job.state {
-                    DownloadState::Queued => Style::new().dim(),
-                    DownloadState::Running => Style::new().fg(Color::Yellow),
-                    DownloadState::Done => Style::new().fg(Color::Green),
-                    DownloadState::Failed => Style::new().fg(Color::Red),
+                    DownloadState::Queued => theme.palette.dim,
+                    DownloadState::Running => theme.palette.warning,
+                    DownloadState::Done => theme.palette.success,
+                    DownloadState::Failed => theme.palette.error,
                 };
                 // Split the line's marks per column (see `line`).
                 let len = |t: &str| t.chars().count();
@@ -186,7 +186,7 @@ impl Downloads {
                     &job.provider,
                     provider_w,
                     &local(0, len(&job.provider)),
-                    Style::new().dim(),
+                    theme.palette.dim,
                 );
                 spans.extend(cell(state, state_w, &local(state_at, len(state)), style));
                 spans.extend(cell(
@@ -201,15 +201,13 @@ impl Downloads {
                     DownloadState::Done if store.downloaded_songs.contains_key(&job.id) => {
                         Span::raw(job.path.clone().unwrap_or_default())
                     }
-                    DownloadState::Done => Span::raw(format!(
-                        "{} (not in the library)",
-                        job.path.as_deref().unwrap_or("")
-                    ))
-                    .dim(),
-                    DownloadState::Failed => Span::styled(
-                        job.error.clone().unwrap_or_default(),
-                        Style::new().fg(Color::Red),
+                    DownloadState::Done => Span::styled(
+                        format!("{} (not in the library)", job.path.as_deref().unwrap_or("")),
+                        theme.palette.dim,
                     ),
+                    DownloadState::Failed => {
+                        Span::styled(job.error.clone().unwrap_or_default(), theme.palette.error)
+                    }
                 };
                 let cut = fit(&detail.content, usize::from(detail_w));
                 spans.push(Span::styled(cut, detail.style));
@@ -523,7 +521,7 @@ impl RemoteSearch {
                     return Line::default();
                 };
                 let mark = if self.in_library.contains_key(&t.id) {
-                    Span::styled("✓", Style::new().fg(Color::Green))
+                    Span::styled("✓", theme.palette.success)
                 } else {
                     Span::raw(" ")
                 };
@@ -539,7 +537,7 @@ impl RemoteSearch {
                     Span::raw(pad(&t.title, title_w)),
                     Span::styled(
                         pad(t.uploader.as_deref().unwrap_or(""), uploader_w),
-                        Style::new().dim(),
+                        theme.palette.dim,
                     ),
                     Span::raw(format!("{time:>w$}", w = usize::from(time_w))),
                 ])

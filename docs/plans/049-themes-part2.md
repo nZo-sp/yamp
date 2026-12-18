@@ -65,9 +65,14 @@ Invariant for every task: classic + `terminal` renders exactly as before.
   the playhead column `on_accent` on `active`. Editor info line: proposal `highlight`,
   saving `warning` bold, `▶` `active`. Segment list cursor `cursor` (unfocused stays
   bold). `theme::fg_of` is public for renderers.
-- [ ] 7. [M] Remaining views: Download (job states → `warning`/`success`/`error`, `✓`),
+- [x] 7. [M] Remaining views: Download (job states → `warning`/`success`/`error`, `✓`),
   Library, Logs (level colours), Settings table (errors, headings), help overlay,
   one-time notice, quit, input prompts.
+  Done: Settings headings and help sections `accent` bold; choices, prompts and `[y/N]`
+  questions `highlight` bold (like the quit dialog); row cursor `cursor`. Library tags
+  column `accent`; a missing song is `error` plus `dim`'s modifiers (Red + DIM in
+  `terminal`, plain `error` where `dim` is a colour). One-time, quit and input had no
+  colours of their own.
 - [ ] 8. [S] Guard test: scan `crates/yamp-tui/src/views/*.rs` (non-test code) and fail
   on `Color::`, `.dim()`, `.reversed()`, `Modifier::DIM`, `Modifier::REVERSED` outside
   `theme.rs`. Also the `Stylize` colour shorthands (`.yellow()`, `.green()`, `.red()`,

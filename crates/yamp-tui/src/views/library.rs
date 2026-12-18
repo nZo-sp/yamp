@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use yamp_proto::{EnqueuePosition, Method, Song, SongId, SongPage, SongSort};
 
@@ -21,7 +21,7 @@ use crate::app::{App, Pane};
 use crate::fuzzy::song_line;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
-use crate::theme::Theme;
+use crate::theme::{Palette, Theme};
 
 /// Songs per `library.songs` request while loading (the daemon's maximum page).
 pub const PAGE: u32 = 1000;
@@ -313,7 +313,7 @@ impl Library {
             &widths,
             &COLUMNS.map(|c| (c.to_string(), Vec::new())),
             Style::new().bold(),
-            theme.palette.highlight,
+            theme.palette,
         );
         let now = now_secs();
         let selected = self.pane.selected_item().and_then(|i| self.songs.get(i));
@@ -341,7 +341,11 @@ impl Library {
             |i, marks| {
                 let s = &self.songs[i];
                 let style = if s.missing {
-                    Style::new().fg(Color::Red).dim()
+                    // The error colour, faded the way `dim` fades text.
+                    theme
+                        .palette
+                        .error
+                        .add_modifier(theme.palette.dim.add_modifier)
                 } else {
                     Style::new()
                 };
@@ -378,7 +382,7 @@ impl Library {
                         tags
                     },
                 ];
-                row(&widths, &cells, style, theme.palette.highlight)
+                row(&widths, &cells, style, theme.palette)
             },
         );
     }
@@ -475,12 +479,13 @@ fn fields(s: &Song) -> [(String, usize); 4] {
     [title, artist, album, tags]
 }
 
-/// One table row: each cell cut or padded to its width, filter marks highlighted.
+/// One table row: each cell cut or padded to its width, filter marks highlighted, tags
+/// in the accent colour.
 fn row(
     widths: &[u16; 7],
     cells: &[(String, Vec<usize>); 7],
     style: Style,
-    mark: Style,
+    p: &Palette,
 ) -> Line<'static> {
     let mut spans = Vec::new();
     for (i, ((text, marks), &w)) in cells.iter().zip(widths).enumerate() {
@@ -494,8 +499,8 @@ fn row(
         if right {
             spans.push(Span::styled(" ".repeat(pad), style));
         }
-        let base = if i == 6 { style.fg(Color::Cyan) } else { style };
-        spans.extend(highlighted(&cut, marks, base, mark));
+        let base = if i == 6 { style.patch(p.accent) } else { style };
+        spans.extend(highlighted(&cut, marks, base, p.highlight));
         if !right {
             spans.push(Span::styled(" ".repeat(pad), style));
         }

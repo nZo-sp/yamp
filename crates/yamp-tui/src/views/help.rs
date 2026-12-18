@@ -3,7 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -210,7 +210,7 @@ fn view_sections(view: View) -> &'static [&'static str] {
     }
 }
 
-fn lines<'a>(sections: impl Iterator<Item = &'a Section>) -> Vec<Line<'static>> {
+fn lines<'a>(sections: impl Iterator<Item = &'a Section>, theme: &Theme) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     for (section, keys) in sections {
         if !lines.is_empty() {
@@ -218,7 +218,7 @@ fn lines<'a>(sections: impl Iterator<Item = &'a Section>) -> Vec<Line<'static>> 
         }
         lines.push(Line::from(Span::styled(
             *section,
-            Style::new().bold().fg(Color::Cyan),
+            theme.palette.accent.bold(),
         )));
         for (k, what, _) in keys {
             lines.push(Line::from(vec![
@@ -243,18 +243,18 @@ pub fn draw(f: &mut Frame, area: Rect, view: View, theme: &Theme) {
         .filter_map(|n| all.iter().find(|s| s.0 == *n))
         .collect();
     // Two columns split between whole sections where the taller one is shortest.
-    let height = |s: &[&Section]| lines(s.iter().copied()).len();
+    let height = |s: &[&Section]| lines(s.iter().copied(), theme).len();
     let split = (1..shown.len())
         .min_by_key(|&i| height(&shown[..i]).max(height(&shown[i..])))
         .unwrap_or(shown.len());
-    let left = lines(shown[..split].iter().copied());
-    let right = lines(shown[split..].iter().copied());
+    let left = lines(shown[..split].iter().copied(), theme);
+    let right = lines(shown[split..].iter().copied(), theme);
     let (lw, rw) = (width(&left), width(&right));
     // Two columns if they fit, else one (clipped at the bottom on tiny terminals).
     let columns = if lw + rw + 2 <= area.width {
         vec![(left, lw), (right, rw)]
     } else {
-        let all = lines(shown.iter().copied());
+        let all = lines(shown.iter().copied(), theme);
         let w = width(&all);
         vec![(all, w)]
     };

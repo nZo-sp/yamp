@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::Line;
 
 use super::Action;
@@ -112,11 +112,11 @@ impl Logs {
                 let e = &self.entries[i];
                 let style = match e.level {
                     Level::Info => Style::new(),
-                    Level::Error => Style::new().fg(Color::Red),
+                    Level::Error => theme.palette.error,
                 };
                 let time = format!("{}  ", e.time);
                 let spans = highlighted_parts(
-                    &[(&time, Style::new().dim()), (&e.text, style)],
+                    &[(&time, theme.palette.dim), (&e.text, style)],
                     marks,
                     theme.palette.highlight,
                 );
