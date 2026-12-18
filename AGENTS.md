@@ -100,9 +100,8 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: none. Plan 050 part 1 (playlists in the daemon) is done; part 2 (TUI,
-`docs/plans/050-playlists-part2.md`) is drafted and next; its plan, part 1 and the spec
-are deleted at its review. Plan 049 (themes, parts 1–2) is done; its manual check of every view in
+Active: none. Plan 050 (playlists, parts 1–2) is done; its manual TUI check is left to
+the user. Plan 049 (themes, parts 1–2) is done; its manual check of every view in
 each style × palette is left to the user. Plan 048 (macOS support) is done. Plan 047 (recorder, parts 1–4) is done;
 its manual TUI test (part 4 task 8) is left to the user. Plan 044 (external providers)
 is done; its plan is tracked in a private repo.
@@ -118,9 +117,6 @@ doc is deleted.
 |---|---|
 | `CHANGELOG.md` | Human-readable list of changes per release; add an entry for user-visible changes |
 | `docs/reference.md` | Human-facing daemon, TUI, HTTP API, lyrics, and download reference |
-| `docs/specs/050-playlists.md` | Spec: playlists (storage, queue link, API, TUI view) |
-| `docs/plans/050-playlists-part1.md` | Plan (done): playlists in the daemon |
-| `docs/plans/050-playlists-part2.md` | Plan (draft): playlists in the TUI |
 | `docs/intent/macos-media-keys.md` | Parked: macOS Now Playing / media keys; spike findings and proposed design (spec 048 D6) |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |

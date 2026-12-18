@@ -83,6 +83,9 @@ The main views are:
   `LYRC`, `QUEU` keys).
 - **Library** — search and filter songs, sort by artist, title, recently played or most played, and
   add songs to the queue.
+- **Playlists** — your playlists beside the queue (see *Playlists*): `Enter` open,
+  `a` append, `r` rename, `Del` delete, `/` filter. `●` marks the playlist the queue
+  came from.
 - **Download** — search a provider and monitor download jobs.
 - **Recorder** — record what the computer plays or an input (see *Recorder*): a
   cassette deck with level meters and the keys `r` record, `p` pause/resume, `s` stop,
@@ -214,7 +217,7 @@ The player has two more deck keys after `↻`: **EQ** (`E`) and **LOUD** (`O`).
 They stay pressed while the EQ or the loudness switch is on; click or press
 the key to flip it, from any view.
 
-The **EQ** view (`Alt+5`) has the Profiles list on the left (`▶` = the profile
+The **EQ** view (`Alt+6`) has the Profiles list on the left (`▶` = the profile
 in the editor, `✓` = the one playing now), the editor with the preamp and the
 10 sliders, and the spectrum after the EQ below. Over the spectrum a cyan line
 draws the edited curve's response (bands plus preamp, ±12 dB), so Q, type and
@@ -278,6 +281,12 @@ without regard to case (`name_taken`, HTTP 409). A playlist may hold a song
 more than once. Songs a rescan marks missing stay in playlists and are
 skipped when played; deleting a song from yamp removes it from every playlist.
 The link isn't kept across daemon restarts, like the queue.
+
+In the TUI, the **Playlists** view (`Alt+3`) lists them. The queue pane's title
+shows the linked playlist (` Queue (12) · Road trip `) and adds ` • modified `
+when the queue no longer matches it. In the queue pane of any view, `w` saves
+the queue to the linked playlist (or asks for a name when there is none) and
+`W` saves it as a new playlist.
 
 ## Play statistics
 

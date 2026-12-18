@@ -10,10 +10,18 @@ What's new in each version of yamp, newest first.
   `terminal` (your terminal's own colours, the default), `graphite`, `amber` or
   `light`. Any style works with any palette, and a change shows at once. Nothing
   changes until you pick something.
-- **Playlists (API).** The daemon keeps named playlists: save the queue as a
-  playlist, open one into the queue, append it, rename or delete it
-  (`/playlists`, see the reference). The queue shows which playlist it came from
-  and whether you changed it since. The TUI view comes next.
+- **Playlists.** Keep named song lists. In the queue, `w` saves the queue as a
+  playlist (`W` saves it under a new name). The new **Playlists** view (`Alt+3`)
+  lists them: `Enter` opens one into the queue and plays it, `a` adds it to the end,
+  `r` renames, `Del` deletes. The queue's title shows which playlist it came from
+  and `• modified` once you change it; `w` then saves your changes. Also in the
+  HTTP API (`/playlists`, see the reference).
+
+### Changed
+- The sections after Library moved one `Alt` number up for the new Playlists view:
+  Download is `Alt+4`, Recorder `Alt+5`, EQ `Alt+6`, Logs `Alt+7`, Settings `Alt+8`.
+  On narrow terminals (under 82 columns) the nav buttons lose their padding so all
+  of them still fit.
 
 ## 0.1.10 (2026-12-14)
 

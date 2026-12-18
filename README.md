@@ -120,8 +120,8 @@ no authentication, so don't expose it to the network.
 - `L`: toggle loop
 - `?`: show the full keymap
 
-The TUI has different tabs: now playing, library, downloads, recorder,
-equalizer, logs and settings. Jump between them with `Alt+1` to `Alt+7`. Press `i` on
+The TUI has different tabs: now playing, library, playlists, downloads, recorder,
+equalizer, logs and settings. Jump between them with `Alt+1` to `Alt+8`. Press `i` on
 a song to see its details, tags and lyrics.
 
 While the daemon runs, your keyboard's play/pause, next, previous and stop keys control
