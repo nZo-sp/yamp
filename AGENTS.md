@@ -100,7 +100,8 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: none. Plan 049 (themes, parts 1–2) is done; its manual check of every view in
+Active: plan 050 part 1 (playlists in the daemon, `docs/plans/050-playlists-part1.md`);
+part 2 (TUI) is a draft that depends on it. Plan 049 (themes, parts 1–2) is done; its manual check of every view in
 each style × palette is left to the user. Plan 048 (macOS support) is done. Plan 047 (recorder, parts 1–4) is done;
 its manual TUI test (part 4 task 8) is left to the user. Plan 044 (external providers)
 is done; its plan is tracked in a private repo.

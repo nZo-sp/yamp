@@ -1,0 +1,59 @@
+---
+status: active
+spec: docs/specs/050-playlists.md
+depends_on: []
+---
+# Plan 050 part 1: Playlists in the daemon
+
+## Scope
+Storage, wire types, the queue link and dirty state, the `playlists.*` methods,
+the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
+[part 2](050-playlists-part2.md).
+
+## Files / modules touched
+- `crates/yamp-library/src/db.rs`: migration 8 (`playlists`, `playlist_songs`), playlist
+  queries, `Error::NameTaken`.
+- `crates/yamp-proto/src/{dto,method,event,error}.rs` (+ `tests.rs`): `PlaylistInfo`,
+  `Playlist`, `QueueLink`, `Queue.playlist`, `Snapshot.playlists`, the `playlists.*`
+  methods, `Event::PlaylistsChanged`, `ErrorCode::NameTaken` (409).
+- `crates/yamp-player/src/{queue,actor}.rs`: `Command::Replace(ids)`, which replaces the
+  queue and plays the first playable song with a single `QueueChanged`.
+- `crates/yampd/src/playlists.rs` (new) + `dispatch.rs`: the link state (`Link {id, name,
+  ids}` in `Inner`), method dispatch, and `Queue.playlist` filled in by `queue_dto`,
+  `snapshot` and the player-event `bridge`.
+- `crates/yampd/src/http/{routes,index}.rs` (+ tests): routes and the generated docs.
+- Docs: `docs/modules/{library,proto,player,yampd,api}.md`, `docs/reference.md`.
+
+## Tasks
+- [ ] 1. [M] Library: migration 8 (`playlists` with `name` `COLLATE NOCASE UNIQUE`,
+  `playlist_songs(playlist_id, pos, song_id)` with cascades on both FKs). Add
+  `playlists()`, `playlist(id)` (info + ids in `pos` order), `create_playlist(name, ids)`,
+  `set_playlist_songs(id, ids)`, `rename_playlist(id, name)` and `delete_playlist(id)`.
+  Names are trimmed and must not be empty. A duplicate name gives `NameTaken`. Unit tests
+  cover round trips, the case-insensitive clash, the cascade when a song is deleted,
+  duplicate songs and info counts/duration.
+- [ ] 2. [S] Proto: the DTOs, methods, event and error code from the spec. `Queue.playlist`
+  and `Snapshot.playlists` use `#[serde(default)]` and are skipped when empty or `None`.
+  Serde tests cover the new shapes, and old JSON without the new fields still parses.
+- [ ] 3. [S] Player: `Command::Replace(ids)`. Empty ids give `NoMatch`. It sets the queue
+  and starts at index 0, skipping unplayable songs the same way `next` does, and emits one
+  `QueueChanged`. Queue and actor tests.
+- [ ] 4. [L] Daemon: `playlists.rs` with `list`, `get`, `open` (Replace + set the link),
+  `append` (Enqueue End, link untouched), `save {name?}`, `rename` and `delete`.
+  - `dirty` = the queue ids differ from `link.ids`.
+  - `queue.clear` and deleting the linked playlist drop the link. A rename updates
+    `link.name`.
+  - After `delete_song(s)`, re-read `link.ids` and emit `playlists_changed`.
+  - Every queue DTO (method replies, snapshot, `queue_changed`) carries the link.
+  - Map `NameTaken` to `name_taken`.
+  - Dispatch tests cover each method, the D4 link lifetime, dirty → clean after undoing an
+    edit, and save as re-linking the queue.
+- [ ] 5. [S] HTTP: the `ROUTES` entries from the spec with examples. Index/OpenAPI
+  generation picks them up, and `name_taken` → 409. Route tests.
+- [ ] 6. [S] One e2e WS test (save as → `playlists_changed`, open → `queue_changed` with
+  the link, edit → dirty). Update the module docs, `docs/reference.md` and the
+  `CHANGELOG.md` entry, then review this part.
+
+## Review notes
+- The `mix` branch also adds migrations after 5. Merging it later means renumbering its
+  migrations after master's 8.
