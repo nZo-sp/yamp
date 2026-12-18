@@ -239,3 +239,61 @@ async fn queue_and_lyrics_use_the_palette_roles() {
         assert_eq!(cell.modifier, p.dim.add_modifier);
     }
 }
+
+#[tokio::test]
+async fn eq_view_uses_the_palette_roles() {
+    let (mut app, _rx) = busy_app();
+    app.notice = None;
+    let mut eq = yamp_proto::EqState::default();
+    let mut curve = yamp_proto::EqCurve::default();
+    curve.bands[0].gain_db = 12.0;
+    curve.bands[1].gain_db = -12.0;
+    eq.profiles.push(yamp_proto::EqProfile {
+        target: yamp_proto::EqTarget::Tag {
+            tag: "dance".into(),
+        },
+        curve,
+        song: None,
+    });
+    eq.active = yamp_proto::EqTarget::Tag {
+        tag: "dance".into(),
+    };
+    app.store.apply(Event::EqChanged(Box::new(eq)));
+    app.switch_view(View::Eq);
+    app.sync_views();
+    for theme in [Theme::default(), filled(&crate::theme::AMBER)] {
+        let p = theme.palette;
+        app.theme = theme;
+        let buf = render(&app, 100, 30);
+        let r = rows(&buf);
+        let fg = |s: ratatui::style::Style| s.fg.unwrap_or(Color::Reset);
+        // Profile marks `active` (classic: the filled cursor row takes its own colours).
+        let (y, row) = row_with(&r, "▶✓ #dance").unwrap();
+        if !theme.is_filled() {
+            assert_eq!(buf[(col(row, "▶✓"), y as u16)].fg, fg(p.active));
+        }
+        // The dB scale `display_dim`, on the screen when filled.
+        let (y, row) = row_with(&r, "+12").unwrap();
+        let cell = &buf[(col(row, "+12"), y as u16)];
+        assert_eq!(
+            (cell.fg, cell.modifier),
+            (fg(p.display_dim), p.display_dim.add_modifier)
+        );
+        let screen = theme
+            .surface(crate::theme::Surface::Screen)
+            .bg
+            .unwrap_or(Color::Reset);
+        assert_eq!(cell.bg, screen);
+        // Band 1 (a boost) shows a `level_low` bar, band 2 (a cut) a `cut` bar.
+        let bars = |style: ratatui::style::Style| {
+            buf.content()
+                .iter()
+                .filter(|c| c.symbol() == "┃" && c.fg == fg(style))
+                .count()
+        };
+        assert!(bars(p.level_low) > 0 && bars(p.cut) > 0);
+        // The response curve `curve`.
+        assert!(buf.content().iter().any(|c| c.fg == fg(p.curve)
+            && ('\u{2801}'..='\u{28ff}').contains(&c.symbol().chars().next().unwrap())));
+    }
+}

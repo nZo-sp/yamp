@@ -101,6 +101,8 @@ pub struct Palette {
     pub level_mid: Style,
     pub level_high: Style,
     pub peak: Style,
+    /// An EQ slider's bar below 0 dB (a boost is `level_low`).
+    pub cut: Style,
     // Data.
     pub segment: [Style; 2],
     pub curve: Style,
@@ -155,6 +157,7 @@ pub const TERMINAL: Palette = Palette {
     level_mid: fg(Color::Yellow),
     level_high: fg(Color::Red),
     peak: fg(Color::White),
+    cut: fg(Color::Blue),
     segment: [fg(Color::Cyan), fg(Color::Blue)],
     curve: fg(Color::LightCyan),
     key_face: fg(Color::Black).bg(Color::Gray),
@@ -192,6 +195,7 @@ pub const GRAPHITE: Palette = Palette {
     level_mid: fg(ix(178)),
     level_high: fg(ix(167)),
     peak: fg(ix(255)),
+    cut: fg(ix(33)),
     segment: [fg(ix(44)), fg(ix(33))],
     curve: fg(ix(87)),
     key_face: fg(ix(16)).bg(ix(250)),
@@ -229,6 +233,7 @@ pub const AMBER: Palette = Palette {
     level_mid: fg(ix(178)),
     level_high: fg(ix(167)),
     peak: fg(ix(255)),
+    cut: fg(ix(67)),
     segment: [fg(ix(208)), fg(ix(172))],
     curve: fg(ix(214)),
     key_face: fg(ix(16)).bg(ix(250)),
@@ -266,6 +271,7 @@ pub const LIGHT: Palette = Palette {
     level_mid: fg(ix(178)),
     level_high: fg(ix(167)),
     peak: fg(ix(255)),
+    cut: fg(ix(75)),
     segment: [fg(ix(39)), fg(ix(75))],
     curve: fg(ix(81)),
     key_face: fg(ix(16)).bg(ix(250)),
@@ -690,6 +696,7 @@ mod tests {
             [p.level_low, p.level_mid, p.level_high, p.peak],
             [Color::Green, Color::Yellow, Color::Red, Color::White].map(|c| Style::new().fg(c))
         );
+        assert_eq!(p.cut, Style::new().fg(Color::Blue));
         assert_eq!(
             p.segment,
             [Color::Cyan, Color::Blue].map(|c| Style::new().fg(c))
@@ -812,6 +819,7 @@ mod tests {
                 p.level_mid,
                 p.level_high,
                 p.peak,
+                p.cut,
                 p.segment[0],
                 p.segment[1],
                 p.curve,

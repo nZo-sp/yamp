@@ -43,9 +43,12 @@ Invariant for every task: classic + `terminal` renders exactly as before.
   (`error`, `dim`, form highlights).
   Done: the `needs sync` title stays plain text; song modal tags list `accent`, cursor
   `cursor`. The edit form's own colours move with `meta_form` in task 6.
-- [ ] 4. [M] EQ view: profile list marks (`active` target, `disabled` built-ins while
+- [x] 4. [M] EQ view: profile list marks (`active` target, `disabled` built-ins while
   off), editor sliders and dB scale, response curve (`curve`), prompt hints; filled:
   editor graph on `screen`.
+  Done: new level role `cut` (Blue in `terminal`) for a slider's bar below 0 dB; boost
+  `level_low`, knob `peak` (`highlight` selected), track and scale `display_dim` (on the
+  screen). Built-ins while off went from `DIM` to `disabled` (DarkGray), as the spec says.
 - [ ] 5. [L] Recorder deck: `cassette` takes the palette (`deck_*` roles, counter/lamp
   `record`/`warning`/`dim`), recorder panel badges and source picker, save note
   (`warning`). Each palette's `deck_*` values picked by eye against the mockup.

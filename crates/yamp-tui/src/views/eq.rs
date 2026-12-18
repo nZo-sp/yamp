@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use yamp_proto::{
@@ -24,6 +24,7 @@ use crate::mouse::{Hit, ListId};
 use crate::notice::Level;
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
 use crate::state::Store;
+use crate::theme::Palette;
 
 /// From this width the profiles list is a pane left of the editor.
 pub const WIDE: u16 = 80;
@@ -768,19 +769,20 @@ pub fn draw_view(f: &mut Frame, area: Rect, app: &App) {
             .iter()
             .find(|p| p.target == app.store.eq.active)
             .map_or_else(|| target_name(&app.store.eq.active), profile_name);
+        let pal = app.theme.palette;
         let line = if app.focused(Pane::EqProfiles) {
             // The cursor's profile; ↑↓ pick, ⏎ edits.
             let name = view.selected().map_or_else(String::new, profile_name);
             Line::from(vec![
                 Span::raw(" profile: ").bold(),
-                Span::raw(format!(" {name} ")).reversed(),
-                Span::raw("  ↑↓ ⏎").dim(),
+                Span::styled(format!(" {name} "), pal.cursor),
+                Span::styled("  ↑↓ ⏎", pal.dim),
             ])
         } else {
             Line::from(vec![
                 Span::raw(" ▶ ").bold(),
                 Span::raw(view.edited_name()).bold(),
-                Span::raw(format!("   ✓ {active}")).dim(),
+                Span::styled(format!("   ✓ {active}"), pal.dim),
             ])
         };
         f.render_widget(line, picker);
@@ -796,6 +798,7 @@ fn draw_profiles(f: &mut Frame, area: Rect, app: &App) {
     app.hits.push(area, Hit::Pane(Pane::EqProfiles));
     let inner = app.theme.pane(f, area, " Profiles ", focused);
     let edited = view.edited.clone().unwrap_or_default();
+    let p = app.theme.palette;
     view.profiles.draw(
         f,
         inner,
@@ -813,13 +816,10 @@ fn draw_profiles(f: &mut Frame, area: Rect, app: &App) {
             } else {
                 " "
             };
-            let mut spans = vec![Span::styled(
-                format!("{edit}{active} "),
-                Style::new().fg(Color::Green).bold(),
-            )];
-            // Presets are dimmed while the switch is off.
+            let mut spans = vec![Span::styled(format!("{edit}{active} "), p.active.bold())];
+            // Presets are disabled while the switch is off.
             let style = if preset && !app.store.eq.genre_presets {
-                Style::new().dim()
+                p.disabled
             } else {
                 Style::new()
             };
@@ -827,10 +827,10 @@ fn draw_profiles(f: &mut Frame, area: Rect, app: &App) {
                 &profile_name(&view.synced[i]),
                 marks,
                 style,
-                app.theme.palette.highlight,
+                p.highlight,
             ));
             if preset {
-                spans.push(Span::raw(" built-in").dim());
+                spans.push(Span::styled(" built-in", p.dim));
             }
             Line::from(spans)
         },
@@ -878,9 +878,12 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &App) {
     let col = ((inner.width - SCALE) / SLIDERS as u16).clamp(3, 7);
     let x0 = inner.x + SCALE;
     let zero = gain_row(0.0, sliders.height);
+    let p = app.theme.palette;
+    // The scale and sliders form the graph: filled, on the `screen`.
+    app.theme.screen(f.buffer_mut(), sliders);
     for (row, text) in [(0, "+12"), (zero, "  0"), (sliders.height - 1, "-12")] {
         let r = Rect::new(inner.x, sliders.y + row, SCALE, 1).intersection(sliders);
-        f.render_widget(Line::raw(text).dim(), r);
+        f.render_widget(Line::styled(text, p.display_dim), r);
     }
     for s in 0..SLIDERS {
         let x = x0 + col * s as u16;
@@ -889,21 +892,18 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &App) {
             break;
         }
         let selected = s == view.slider;
-        let lines = slider_lines(slider_gain(&view.curve, s), sliders.height, col, selected);
+        let gain = slider_gain(&view.curve, s);
+        let lines = slider_lines(gain, sliders.height, col, selected, p);
         f.render_widget(Paragraph::new(lines), cell);
         app.hits.push(cell, Hit::EqSlider(s));
         let label = Rect::new(x, labels.y, col, 1).intersection(labels);
-        let style = if selected {
-            Style::new().fg(Color::Yellow).bold()
-        } else {
-            Style::new().dim()
-        };
+        let style = if selected { p.highlight.bold() } else { p.dim };
         f.render_widget(
             Paragraph::new(slider_label(s)).centered().style(style),
             label,
         );
     }
-    if let Some(p) = &view.prompt {
+    if let Some(prompt) = &view.prompt {
         let hints = view.tag_hints();
         let hint = fit_hints(&hints, detail.width / 2);
         let [left, right] = Layout::horizontal([
@@ -911,8 +911,8 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &App) {
             Constraint::Length(hint.chars().count() as u16),
         ])
         .areas(detail);
-        p.draw(f, left);
-        f.render_widget(Line::raw(hint).dim(), right);
+        prompt.draw(f, left);
+        f.render_widget(Line::styled(hint, p.dim), right);
         return;
     }
     let [left, right] =
@@ -925,7 +925,7 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(
         Line::raw(format!("headroom {:+.1} dB ", app.store.eq.headroom_db))
             .right_aligned()
-            .dim(),
+            .style(p.dim),
         right,
     );
 }
@@ -964,31 +964,30 @@ pub fn detail_line(curve: &EqCurve, slider: usize) -> String {
     }
 }
 
-/// One slider, `height` rows of `width` cells: a dim track, a bar from 0 dB to the gain
-/// (green for a boost, blue for a cut) and the knob (yellow when selected).
-fn slider_lines(gain_db: f32, height: u16, width: u16, selected: bool) -> Vec<Line<'static>> {
+/// One slider, `height` rows of `width` cells: a `display_dim` track, a bar from 0 dB to
+/// the gain (`level_low` for a boost, `cut` for a cut) and the knob (`peak`, `highlight`
+/// when selected).
+fn slider_lines(
+    gain_db: f32,
+    height: u16,
+    width: u16,
+    selected: bool,
+    p: &Palette,
+) -> Vec<Line<'static>> {
     let (zero, knob) = (gain_row(0.0, height), gain_row(gain_db, height));
     let pad = usize::from(width.saturating_sub(1) / 2);
-    let fill = if gain_db > 0.0 {
-        Color::Green
-    } else {
-        Color::Blue
-    };
+    let fill = if gain_db > 0.0 { p.level_low } else { p.cut };
     (0..height)
         .map(|row| {
             let (glyph, style) = if row == knob {
-                let color = if selected {
-                    Color::Yellow
-                } else {
-                    Color::White
-                };
-                ("━", Style::new().fg(color).bold())
+                let knob = if selected { p.highlight } else { p.peak };
+                ("━", knob.bold())
             } else if (row > knob && row < zero) || (row < knob && row > zero) {
-                ("┃", Style::new().fg(fill))
+                ("┃", fill)
             } else if row == zero {
-                ("┼", Style::new().dim())
+                ("┼", p.display_dim)
             } else {
-                ("│", Style::new().dim())
+                ("│", p.display_dim)
             };
             Line::from(vec![Span::raw(" ".repeat(pad)), Span::styled(glyph, style)])
         })
@@ -1040,7 +1039,7 @@ fn draw_spectrum(f: &mut Frame, area: Rect, app: &App) {
     let shown = note.map_or(state, |_| PlaybackState::Stopped);
     draw_bars(f, bars, app, shown);
     // The response line: its cells show only its dots, in its colour.
-    let line_style = Style::new().fg(Color::LightCyan).bold();
+    let line_style = app.theme.palette.curve.bold();
     let buf = f.buffer_mut();
     for (dy, row) in eq_response::line(&app.eq.view.curve, bars.width, bars.height)
         .into_iter()
