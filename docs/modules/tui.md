@@ -248,7 +248,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   `⏎` → `Action::Playlist(playlists.open)`, `a` → `playlists.append`, `r` →
   `Action::PlaylistName(Rename)`, `Del` → `Action::DeletePlaylist` (the delete overlay,
   `DeletePrompt::Playlist`: `Delete playlist "X"? [y/N]`, `y` → `playlists.delete`);
-  `ListId::Playlists`). Name modal (`Modal::Name`, state `App.name_prompt`): `NamePrompt
+  `ListId::Playlists`: a click selects, a double click opens, the wheel scrolls). Name modal (`Modal::Name`, state `App.name_prompt`): `NamePrompt
   { target: NameTarget, prompt }`, layer `NameModal` (blocking, key bar `Prompts`),
   `draw_name_popup` (a 56-wide box: the field and `⏎ save  Esc cancel`); a blank name
   does nothing, an unchanged rename just closes. `Action::Playlist(m)` closes the modal

@@ -1,6 +1,7 @@
 //! The Playlists view (spec 050 D11).
 use super::test_support::{
-    key, owning_app, playing_status, playlist, render, row_with, rows, sent, song,
+    click, col, key, owning_app, playing_status, playlist, render, row_with, rows, sent, song,
+    wheel,
 };
 use super::*;
 
@@ -277,4 +278,28 @@ async fn queue_saves_to_its_playlist_or_as_a_new_one() {
         assert_eq!(toast(&app), "nothing to save: the queue is empty");
     }
     assert!(sent(&mut rx).is_empty());
+}
+
+#[tokio::test]
+async fn mouse_selects_opens_and_reaches_the_view() {
+    let (mut app, mut rx) = capturing_app();
+    app.switch_view(View::NowPlaying);
+    sent(&mut rx);
+    // The nav button opens the view.
+    let r = rows(&render(&app, 120, 20));
+    app.on_term(click(col(&r[1], "Playlists"), 1));
+    assert_eq!(app.view, View::Playlists);
+    // A click selects a row, a second one on it opens the playlist.
+    let r = rows(&render(&app, 120, 20));
+    let (y, l) = row_with(&r, "● road").unwrap();
+    let x = col(l, "● road") + 2;
+    app.on_term(click(x, y as u16));
+    assert_eq!(app.playlists.selected().unwrap().name, "road");
+    assert_eq!(app.pane(), Pane::Playlists);
+    assert!(sent(&mut rx).is_empty());
+    app.on_term(click(x, y as u16));
+    assert_eq!(sent(&mut rx), vec![Method::PlaylistsOpen { id: 2 }]);
+    // The wheel scrolls the list.
+    app.on_term(wheel(false, x, y as u16));
+    assert_eq!(app.playlists.selected().unwrap().name, "mix");
 }

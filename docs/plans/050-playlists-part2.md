@@ -38,7 +38,7 @@ and *TUI*).
   ` Queue · <name> ` plus ` • modified ` when dirty. `w` → `playlists.save` (opens the
   modal when unlinked), `W` → the modal → `playlists.save {name}`. Toasts:
   `saved "X"` / `name taken`. Tests for the keys, the title and the toasts.
-- [ ] 5. [S] Mouse: nav hit for the new view, a click selects a row, and a double click
+- [x] 5. [S] Mouse: nav hit for the new view, a click selects a row, and a double click
   opens (same as the Library pane). Test.
 - [ ] 6. [S] Docs (`tui.md`, `reference.md`, `CHANGELOG.md`, the `AGENTS.md` current
   state). Review the whole of plan 050 against the spec, set both parts to `done`, and
