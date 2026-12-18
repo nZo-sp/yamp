@@ -148,6 +148,7 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
         ListId::Queue,
         focused,
         "empty: space plays the whole library shuffled",
+        &app.theme,
         |i, marks| {
             let s = &queue.songs[i];
             let playing = queue.current == Some(i);
@@ -163,7 +164,11 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
             if let Some(a) = &artist {
                 parts.push((a.as_str(), Style::new().dim()));
             }
-            spans.extend(highlighted_parts(&parts, marks));
+            spans.extend(highlighted_parts(
+                &parts,
+                marks,
+                app.theme.palette.highlight,
+            ));
             if let Some(d) = s.duration_ms {
                 spans.push(Span::raw(format!("  {}", fmt_ms(d))).dim());
             }

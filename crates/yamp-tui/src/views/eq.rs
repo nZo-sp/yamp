@@ -803,6 +803,7 @@ fn draw_profiles(f: &mut Frame, area: Rect, app: &App) {
         ListId::EqProfiles,
         focused,
         "no profiles",
+        &app.theme,
         |i, marks| {
             let target = &view.synced[i].target;
             let preset = matches!(target, EqTarget::Genre { .. });
@@ -822,7 +823,12 @@ fn draw_profiles(f: &mut Frame, area: Rect, app: &App) {
             } else {
                 Style::new()
             };
-            spans.extend(highlighted(&profile_name(&view.synced[i]), marks, style));
+            spans.extend(highlighted(
+                &profile_name(&view.synced[i]),
+                marks,
+                style,
+                app.theme.palette.highlight,
+            ));
             if preset {
                 spans.push(Span::raw(" built-in").dim());
             }

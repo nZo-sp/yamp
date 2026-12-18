@@ -107,6 +107,7 @@ impl Logs {
             ListId::Logs,
             focused,
             "nothing logged yet",
+            theme,
             |i, marks| {
                 let e = &self.entries[i];
                 let style = match e.level {
@@ -114,8 +115,11 @@ impl Logs {
                     Level::Error => Style::new().fg(Color::Red),
                 };
                 let time = format!("{}  ", e.time);
-                let spans =
-                    highlighted_parts(&[(&time, Style::new().dim()), (&e.text, style)], marks);
+                let spans = highlighted_parts(
+                    &[(&time, Style::new().dim()), (&e.text, style)],
+                    marks,
+                    theme.palette.highlight,
+                );
                 Line::from(spans)
             },
         );

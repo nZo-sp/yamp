@@ -53,7 +53,7 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
   Tests: for every pane the inner rect is identical in both styles (render each view
   in classic and filled, compare `Hit`/inner areas); focused vs unfocused strip styles;
   no cell left without a background in filled.
-- [ ] 6. [M] `ListPane` rows: cursor → `cursor` (focused) / `cursor_inactive`, marked →
+- [x] 6. [M] `ListPane` rows: cursor → `cursor` (focused) / `cursor_inactive`, marked →
   `highlight` bold, filter query and fuzzy marks → `highlight`, empty/no-match → `dim`;
   filled: zebra rows (`surface`/`surface_alt`). Existing list tests updated to check
   roles. Classic + terminal unchanged.
@@ -71,3 +71,6 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
   status notes right-aligned in the chip row (chips keep their classic x positions).
   The toast is a capped panel (`Theme::toast`). `Hits::snapshot` (test only) compares
   hit areas between styles.
+- Task 6: `highlighted` / `highlighted_parts` take the mark style (callers pass
+  `palette.highlight`); `ListPane::draw` / `draw_with` take the theme. Zebra parity
+  follows the item index, so rows don't flicker while scrolling.

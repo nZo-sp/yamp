@@ -379,6 +379,7 @@ fn session_row(
     width: usize,
     marks: &[usize],
     now: i64,
+    mark: Style,
 ) -> Line<'static> {
     let live =
         status.state != RecorderState::Idle && status.session_id.as_deref() == Some(s.id.as_str());
@@ -392,7 +393,7 @@ fn session_row(
     let name = fit(&s.name, name_w);
     let pad = name_w.saturating_sub(Span::raw(name.as_str()).width());
     let mut spans = vec![Span::raw(" ")];
-    spans.extend(highlighted(&name, marks, Style::new()));
+    spans.extend(highlighted(&name, marks, Style::new(), mark));
     spans.push(Span::raw(" ".repeat(pad)));
     let created = i64::try_from(s.created_ms / 1000).unwrap_or(0);
     let cell = |text: String, w: usize| format!(" {text:>w$}");
@@ -447,7 +448,17 @@ fn draw_sessions(f: &mut Frame, area: Rect, app: &App) {
         "no recordings yet: press r to record",
         "",
         Some(sessions_header(width)),
-        |i, marks| session_row(&v.sessions[i], status, width, marks, now),
+        &app.theme,
+        |i, marks| {
+            session_row(
+                &v.sessions[i],
+                status,
+                width,
+                marks,
+                now,
+                app.theme.palette.highlight,
+            )
+        },
     );
 }
 

@@ -313,6 +313,7 @@ impl Library {
             &widths,
             &COLUMNS.map(|c| (c.to_string(), Vec::new())),
             Style::new().bold(),
+            theme.palette.highlight,
         );
         let now = now_secs();
         let selected = self.pane.selected_item().and_then(|i| self.songs.get(i));
@@ -336,6 +337,7 @@ impl Library {
             empty,
             &self.info(),
             Some(header),
+            theme,
             |i, marks| {
                 let s = &self.songs[i];
                 let style = if s.missing {
@@ -376,7 +378,7 @@ impl Library {
                         tags
                     },
                 ];
-                row(&widths, &cells, style)
+                row(&widths, &cells, style, theme.palette.highlight)
             },
         );
     }
@@ -474,7 +476,12 @@ fn fields(s: &Song) -> [(String, usize); 4] {
 }
 
 /// One table row: each cell cut or padded to its width, filter marks highlighted.
-fn row(widths: &[u16; 7], cells: &[(String, Vec<usize>); 7], style: Style) -> Line<'static> {
+fn row(
+    widths: &[u16; 7],
+    cells: &[(String, Vec<usize>); 7],
+    style: Style,
+    mark: Style,
+) -> Line<'static> {
     let mut spans = Vec::new();
     for (i, ((text, marks), &w)) in cells.iter().zip(widths).enumerate() {
         if i > 0 {
@@ -488,7 +495,7 @@ fn row(widths: &[u16; 7], cells: &[(String, Vec<usize>); 7], style: Style) -> Li
             spans.push(Span::styled(" ".repeat(pad), style));
         }
         let base = if i == 6 { style.fg(Color::Cyan) } else { style };
-        spans.extend(highlighted(&cut, marks, base));
+        spans.extend(highlighted(&cut, marks, base, mark));
         if !right {
             spans.push(Span::styled(" ".repeat(pad), style));
         }

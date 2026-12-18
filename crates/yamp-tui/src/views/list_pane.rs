@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -20,6 +20,7 @@ use crate::fuzzy::Fuzzy;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, Phase, lookup};
 use crate::tag_filter;
+use crate::theme::{Surface, Theme};
 
 /// A list key an owner pane forwards to its [`ListPane`] (spec 024 *Shared list keys*):
 /// each pane's table maps these keys with its own help text.
@@ -526,9 +527,10 @@ impl ListPane {
         list: ListId,
         focused: bool,
         empty: &str,
+        theme: &Theme,
         row: impl FnMut(usize, &[usize]) -> Line<'static>,
     ) {
-        self.draw_with(f, area, hits, list, focused, empty, "", None, row);
+        self.draw_with(f, area, hits, list, focused, empty, "", None, theme, row);
     }
 
     /// [`Self::draw`] with `info` (dim, right of the filter row, before the count) and a
@@ -544,8 +546,10 @@ impl ListPane {
         empty: &str,
         info: &str,
         header: Option<Line<'static>>,
+        theme: &Theme,
         mut row: impl FnMut(usize, &[usize]) -> Line<'static>,
     ) {
+        let p = theme.palette;
         if area.is_empty() {
             return;
         }
@@ -555,7 +559,7 @@ impl ListPane {
             height: area.height - 1,
             ..area
         };
-        self.draw_filter(f, filter, focused, info);
+        self.draw_filter(f, filter, focused, info, theme);
         if let Some(header) = header
             && items.height > 0
         {
@@ -578,7 +582,7 @@ impl ListPane {
             } else {
                 "no match"
             };
-            f.render_widget(Paragraph::new(format!(" {msg}")).dim(), items);
+            f.render_widget(Paragraph::new(format!(" {msg}")).style(p.dim), items);
             return;
         }
         let offset = self.window(height);
@@ -596,8 +600,19 @@ impl ListPane {
                 row(i, &marks)
             })
             .collect();
+        // Filled: zebra rows (by item position, so they don't flicker on scroll).
+        for y in 0..lines.len().min(height) {
+            if (offset + y) % 2 == 1 {
+                let r = Rect {
+                    y: items.y + y as u16,
+                    height: 1,
+                    ..items
+                };
+                theme.fill(f.buffer_mut(), r, Surface::PanelAlt);
+            }
+        }
         f.render_widget(Paragraph::new(lines), items);
-        let marked = Style::new().fg(Color::Yellow).bold();
+        let marked = p.highlight.bold();
         for (y, i) in self.shown[offset..].iter().take(height).enumerate() {
             if self.marked.contains(i) {
                 let r = Rect {
@@ -614,7 +629,7 @@ impl ListPane {
                 height: 1,
                 ..items
             };
-            f.buffer_mut().set_style(cursor, Style::new().reversed());
+            f.buffer_mut().set_style(cursor, theme.cursor(focused));
         }
         hits.push(
             items,
@@ -641,24 +656,22 @@ impl ListPane {
         offset
     }
 
-    fn draw_filter(&self, f: &mut Frame, area: Rect, focused: bool, info: &str) {
+    fn draw_filter(&self, f: &mut Frame, area: Rect, focused: bool, info: &str, theme: &Theme) {
+        let p = theme.palette;
         let editing = self.on_filter && focused;
-        let prompt = Span::raw(" / ").fg(Color::Cyan).bold();
+        let prompt = Span::styled(" / ", p.accent.bold());
         let placeholder = if self.search {
             "search, ⏎ to run"
         } else {
             "filter"
         };
         let line = if self.query.is_empty() && !editing {
-            Line::from(vec![prompt, Span::raw(placeholder).dim()])
+            Line::from(vec![prompt, Span::styled(placeholder, p.dim)])
         } else {
-            Line::from(vec![
-                prompt,
-                Span::raw(self.query.as_str()).fg(Color::Yellow),
-            ])
+            Line::from(vec![prompt, Span::styled(self.query.as_str(), p.highlight)])
         };
         if self.on_filter {
-            f.buffer_mut().set_style(area, Style::new().reversed());
+            f.buffer_mut().set_style(area, theme.cursor(focused));
         }
         f.render_widget(line, area);
         let mut right = info.to_string();
@@ -691,8 +704,8 @@ impl ListPane {
         }
         if !hint.is_empty() || !right.is_empty() {
             let line = Line::from(vec![
-                Span::raw(hint).fg(Color::Cyan),
-                Span::raw(right).dim(),
+                Span::styled(hint, p.accent),
+                Span::styled(right, p.dim),
             ]);
             f.render_widget(line.right_aligned(), area);
         }
@@ -703,10 +716,10 @@ impl ListPane {
     }
 }
 
-/// `text` as spans in `base`, the chars at `marks` (sorted `char` indices) yellow bold on
-/// top of it.
-pub fn highlighted(text: &str, marks: &[usize], base: Style) -> Vec<Span<'static>> {
-    let mark = base.fg(Color::Yellow).bold();
+/// `text` as spans in `base`, the chars at `marks` (sorted `char` indices) in `mark`
+/// (the `highlight` role) bold on top of it.
+pub fn highlighted(text: &str, marks: &[usize], base: Style, mark: Style) -> Vec<Span<'static>> {
+    let mark = base.patch(mark).bold();
     let mut spans = Vec::new();
     let mut run = String::new();
     let mut run_marked = false;
@@ -728,7 +741,11 @@ pub fn highlighted(text: &str, marks: &[usize], base: Style) -> Vec<Span<'static
 
 /// [`highlighted`] over consecutive parts of one line, each in its own style (`marks`
 /// index the whole line).
-pub fn highlighted_parts(parts: &[(&str, Style)], marks: &[usize]) -> Vec<Span<'static>> {
+pub fn highlighted_parts(
+    parts: &[(&str, Style)],
+    marks: &[usize],
+    mark: Style,
+) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     let mut start = 0;
     for (text, style) in parts {
@@ -738,7 +755,7 @@ pub fn highlighted_parts(parts: &[(&str, Style)], marks: &[usize]) -> Vec<Span<'
             .filter(|&&m| m >= start && m < start + len)
             .map(|m| m - start)
             .collect();
-        spans.extend(highlighted(text, &local, *style));
+        spans.extend(highlighted(text, &local, *style, mark));
         start += len;
     }
     spans
@@ -760,6 +777,8 @@ pub(crate) mod tests {
     use super::*;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+    use ratatui::style::{Color, Modifier};
 
     /// The list keys every owner maps (moves, marks, `/`), for testing the pane alone.
     pub const LIST_KEYS: &[Binding<ListAction>] = &[
@@ -799,9 +818,16 @@ pub(crate) mod tests {
         let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
         let hits = Hits::default();
         t.draw(|f| {
-            p.draw(f, f.area(), &hits, ListId::Logs, true, "empty", |i, _| {
-                Line::raw(p.lines[i].clone())
-            })
+            p.draw(
+                f,
+                f.area(),
+                &hits,
+                ListId::Logs,
+                true,
+                "empty",
+                &Theme::default(),
+                |i, _| Line::raw(p.lines[i].clone()),
+            )
         })
         .unwrap();
         let buf = t.backend().buffer();
@@ -1080,42 +1106,87 @@ pub(crate) mod tests {
         assert_eq!(q.on_key(ch('*')), ListKey::Ignored);
     }
 
+    fn draw_with_theme(p: &ListPane, theme: &Theme, focused: bool, w: u16, h: u16) -> Buffer {
+        let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+        let hits = Hits::default();
+        t.draw(|f| {
+            p.draw(
+                f,
+                f.area(),
+                &hits,
+                ListId::Logs,
+                focused,
+                "",
+                theme,
+                |i, _| Line::raw(p.lines[i].clone()),
+            )
+        })
+        .unwrap();
+        t.backend().buffer().clone()
+    }
+
     #[test]
-    fn marked_rows_are_yellow_bold_under_the_cursor() {
+    fn marked_rows_are_highlight_bold_under_the_cursor() {
         let mut p = ListPane::selectable();
         p.set_lines(vec!["a".into(), "b".into()], None);
         p.set_marked([0, 1]);
-        let mut t = Terminal::new(TestBackend::new(10, 3)).unwrap();
-        let hits = Hits::default();
-        t.draw(|f| {
-            p.draw(f, f.area(), &hits, ListId::Logs, true, "", |i, _| {
-                Line::raw(p.lines[i].clone())
-            })
-        })
-        .unwrap();
-        let buf = t.backend().buffer();
+        let theme = Theme::default();
+        let buf = draw_with_theme(&p, &theme, true, 10, 3);
+        let highlight = theme.palette.highlight.fg;
+        assert_eq!(highlight, Some(Color::Yellow), "terminal: yellow");
         let marked = buf[(0, 2)].style();
-        assert_eq!(marked.fg, Some(Color::Yellow));
-        assert!(marked.add_modifier.contains(ratatui::style::Modifier::BOLD));
+        assert_eq!(marked.fg, highlight);
+        assert!(marked.add_modifier.contains(Modifier::BOLD));
         let cursor = buf[(0, 1)].style();
-        assert!(
-            cursor
-                .add_modifier
-                .contains(ratatui::style::Modifier::REVERSED)
+        assert!(cursor.add_modifier.contains(Modifier::REVERSED));
+        assert_eq!(cursor.fg, highlight);
+    }
+
+    #[test]
+    fn filled_rows_are_zebra_and_the_cursor_follows_the_focus() {
+        let mut p = ListPane::selectable();
+        p.set_lines(vec!["a".into(), "b".into(), "c".into()], None);
+        let pal = &crate::theme::GRAPHITE;
+        let theme = Theme {
+            style: crate::theme::UiStyle::Filled,
+            palette: pal,
+        };
+        // The cursor is on row 1 (item 0): items 1 and 2 show the zebra.
+        let buf = draw_with_theme(&p, &theme, true, 10, 5);
+        assert_eq!(buf[(5, 1)].bg, pal.cursor.bg.unwrap());
+        assert_eq!(buf[(5, 2)].bg, pal.surface_alt.bg.unwrap());
+        assert_eq!(
+            buf[(5, 3)].bg,
+            Color::Reset,
+            "even rows: the panel's surface"
         );
-        assert_eq!(cursor.fg, Some(Color::Yellow));
+        let buf = draw_with_theme(&p, &theme, false, 10, 5);
+        assert_eq!(buf[(5, 1)].bg, pal.cursor_inactive.bg.unwrap());
+        // Classic paints no zebra.
+        let buf = draw_with_theme(&p, &Theme::default(), true, 10, 5);
+        assert_eq!(buf[(5, 2)].bg, Color::Reset);
     }
 
     #[test]
     fn highlights_spans() {
-        let s = highlighted("abc", &[1], Style::new());
+        let hl = Theme::default().palette.highlight;
+        let s = highlighted("abc", &[1], Style::new(), hl);
         let texts: Vec<_> = s.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(texts, ["a", "b", "c"]);
         assert_eq!(s[1].style.fg, Some(Color::Yellow));
-        let s = highlighted_parts(&[("ab", Style::new()), ("cd", Style::new().dim())], &[0, 3]);
+        let s = highlighted_parts(
+            &[("ab", Style::new()), ("cd", Style::new().dim())],
+            &[0, 3],
+            hl,
+        );
         let texts: Vec<_> = s.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(texts, ["a", "b", "c", "d"]);
         assert_eq!(s[3].style.fg, Some(Color::Yellow));
+        assert!(
+            s[3].style
+                .add_modifier
+                .contains(Modifier::DIM | Modifier::BOLD)
+        );
     }
 
     #[test]
@@ -1143,9 +1214,16 @@ pub(crate) mod tests {
             let mut t = Terminal::new(TestBackend::new(20, 4)).unwrap();
             let hits = Hits::default();
             t.draw(|f| {
-                p.draw(f, f.area(), &hits, ListId::Logs, true, "", |_, _| {
-                    Line::raw("x")
-                })
+                p.draw(
+                    f,
+                    f.area(),
+                    &hits,
+                    ListId::Logs,
+                    true,
+                    "",
+                    &Theme::default(),
+                    |_, _| Line::raw("x"),
+                )
             })
             .unwrap();
             crate::mouse::action(

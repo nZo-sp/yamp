@@ -134,7 +134,7 @@ impl Downloads {
         let cell = |text: &str, w: u16, marks: &[usize], base: Style| {
             let cut = fit(text, usize::from(w));
             let pad = usize::from(w).saturating_sub(Line::raw(cut.as_str()).width());
-            let mut spans = highlighted(&cut, marks, base);
+            let mut spans = highlighted(&cut, marks, base, theme.palette.highlight);
             spans.push(Span::raw(" ".repeat(pad + 1)));
             spans
         };
@@ -159,6 +159,7 @@ impl Downloads {
             "no downloads (search above)",
             "",
             Some(header),
+            theme,
             |i, marks| {
                 let Some(job) = self.ids.get(i).and_then(|id| store.downloads.get(id)) else {
                     return Line::default();
@@ -516,6 +517,7 @@ impl RemoteSearch {
             &empty,
             &self.info(),
             header,
+            theme,
             |i, _| {
                 let Some(t) = self.remote.get(i) else {
                     return Line::default();

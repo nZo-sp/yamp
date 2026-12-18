@@ -527,6 +527,15 @@ impl Theme {
         }
     }
 
+    /// A list cursor: `cursor` in the focused pane, `cursor_inactive` elsewhere.
+    pub fn cursor(&self, focused: bool) -> Style {
+        if focused {
+            self.palette.cursor
+        } else {
+            self.palette.cursor_inactive
+        }
+    }
+
     /// The 1-cell gap between nav sections.
     pub fn nav_sep(&self) -> Span<'static> {
         match self.style {
