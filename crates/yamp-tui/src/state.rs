@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use yamp_proto::{
-    AudioStatus, DownloadJob, EqState, Event, PlaybackState, Queue, RecorderState, RecorderStatus,
-    SPECTRUM_BANDS, Song, SongId, Status,
+    AudioStatus, DownloadJob, EqState, Event, PlaybackState, PlaylistInfo, Queue, RecorderState,
+    RecorderStatus, SPECTRUM_BANDS, Song, SongId, Status,
 };
 
 use crate::lrc::Lrc;
@@ -51,6 +51,8 @@ pub struct Store {
     /// Bumped on every `recorder_state` (and snapshot), so the Recorder view refetches
     /// its sessions.
     pub recorder_rev: u64,
+    /// Every playlist, sorted by name (snapshot + `playlists_changed`).
+    pub playlists: Vec<PlaylistInfo>,
 }
 
 /// `recorder_level` arrives about 20 times a second.
@@ -296,6 +298,7 @@ impl Default for Store {
             recorder: RecorderStatus::default(),
             rec_levels: RecorderLevels::default(),
             recorder_rev: 0,
+            playlists: Vec::new(),
         }
     }
 }
@@ -335,6 +338,7 @@ impl Store {
                 self.eq = snap.eq;
                 self.recorder = snap.recorder;
                 self.recorder_rev += 1;
+                self.playlists = snap.playlists;
                 // Job ids restart with the daemon, so old jobs (and their songs) can't be
                 // trusted; the download view refetches the list after each connect.
                 self.downloads.clear();
@@ -383,8 +387,7 @@ impl Store {
                 }
             }
             Event::LibraryChanged {} => self.library_rev += 1,
-            // The Playlists view comes with plan 050 part 2.
-            Event::PlaylistsChanged(_) => {}
+            Event::PlaylistsChanged(list) => self.playlists = list,
             Event::SongUpdated(song) => self.update_song(&song),
             Event::DownloadProgress(job) | Event::DownloadFailed(job) => {
                 self.downloads.insert(job.id, *job);
@@ -769,6 +772,29 @@ mod tests {
         // A snapshot replaces the status.
         st.apply(snapshot());
         assert_eq!(st.recorder, RecorderStatus::default());
+    }
+
+    #[test]
+    fn playlists_follow_snapshot_and_event() {
+        let info = |id, name: &str| PlaylistInfo {
+            id,
+            name: name.into(),
+            songs: 2,
+            duration_ms: 2000,
+            updated_ms: 0,
+        };
+        let mut st = Store::default();
+        st.apply(Event::PlaylistsChanged(vec![info(1, "a"), info(2, "b")]));
+        assert_eq!(st.playlists.len(), 2);
+        // A snapshot replaces the list (an older daemon sends none).
+        st.apply(snapshot());
+        assert!(st.playlists.is_empty());
+        let Event::Snapshot(mut snap) = snapshot() else {
+            unreachable!()
+        };
+        snap.playlists = vec![info(3, "c")];
+        st.apply(Event::Snapshot(snap));
+        assert_eq!(st.playlists, vec![info(3, "c")]);
     }
 
     #[test]

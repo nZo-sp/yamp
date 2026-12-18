@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 spec: docs/specs/050-playlists.md
 depends_on: [docs/plans/050-playlists-part1.md]
 ---
@@ -23,7 +23,7 @@ and *TUI*).
 - Docs: `docs/modules/tui.md`, `docs/reference.md`, `CHANGELOG.md`, the `AGENTS.md` state.
 
 ## Tasks
-- [ ] 1. [S] Store: `playlists: Vec<PlaylistInfo>` filled from the snapshot and the event.
+- [x] 1. [S] Store: `playlists: Vec<PlaylistInfo>` filled from the snapshot and the event.
   Store tests.
 - [ ] 2. [M] Playlists view (read-only): `View::Playlists` in the nav after Library, and
   a `ListPane` table (Name, Songs, Time, Edited) with a filter row and a `●` on the

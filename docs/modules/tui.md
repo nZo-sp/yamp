@@ -35,6 +35,7 @@ to the daemon only over `/ws` (D2); starting a daemon is the binary's job.
   and `lookup` (best-ranked match: needs-a-modifier > key > text > any key).
 - `crates/yamp-tui/src/client.rs`: `Client<T>` + connection task.
 - `crates/yamp-tui/src/state.rs`: `Store` (daemon state mirror, including audio devices,
+  `playlists` (snapshot + `playlists_changed`),
   active output and the recorder: see *Recorder*) and `Conn`.
 - `crates/yamp-tui/src/app.rs`: `App` event loop, keymap, `View` (nav order: Now playing,
   Library, Download, Recorder, EQ, Logs, Settings), `Pane` (focusable parts of a view), `Modal` (song, output-device and
