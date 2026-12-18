@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 spec: docs/specs/049-themes.md
 depends_on: []
 ---
@@ -28,7 +28,7 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
 - docs: `docs/modules/tui.md`
 
 ## Tasks
-- [ ] 1. [M] `theme.rs`: `UiStyle { Classic, Filled }`, `Palette` (one `Style` field per
+- [x] 1. [M] `theme.rs`: `UiStyle { Classic, Filled }`, `Palette` (one `Style` field per
   spec D4 role; `segment: [Style; 2]`, `deck_*` group), the four built-ins (`terminal`,
   `graphite`, `amber`, `light`) by name (`Palette::named`, `Palette::NAMES`), `Theme {
   style, palette }` with `Theme::default()` = classic + terminal. Classic surface rule
@@ -57,7 +57,7 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
   `highlight` bold, filter query and fuzzy marks → `highlight`, empty/no-match → `dim`;
   filled: zebra rows (`surface`/`surface_alt`). Existing list tests updated to check
   roles. Classic + terminal unchanged.
-- [ ] 7. [S] Docs: `docs/modules/tui.md` (theme module, settings, chrome API, filled
+- [ ] 7. [S] Remove the `#[allow(dead_code)]` on `mod theme` if part 2 is done, else leave it for part 2. Docs: `docs/modules/tui.md` (theme module, settings, chrome API, filled
   rules), `docs/reference.md` (`tui.toml` `style` / `palette`). Review part 1, status
   `done`.
 

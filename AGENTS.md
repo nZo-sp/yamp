@@ -100,7 +100,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: none. Plan 049 (themes, parts 1–2) is drafted, waiting to start. Plan 048 (macOS support) is done. Plan 047 (recorder, parts 1–4) is done;
+Active: plan 049 part 1 (themes: core, setting, chrome); part 2 is drafted. Plan 048 (macOS support) is done. Plan 047 (recorder, parts 1–4) is done;
 its manual TUI test (part 4 task 8) is left to the user. Plan 044 (external providers)
 is done; its plan is tracked in a private repo.
 Parked ideas are in `docs/intent/`.
@@ -116,7 +116,7 @@ doc is deleted.
 | `CHANGELOG.md` | Human-readable list of changes per release; add an entry for user-visible changes |
 | `docs/reference.md` | Human-facing daemon, TUI, HTTP API, lyrics, and download reference |
 | `docs/specs/049-themes.md` | Spec: TUI style (classic/filled) + palettes, semantic colour roles |
-| `docs/plans/049-themes-part1.md` | Plan (draft): theme core, setting, shared chrome |
+| `docs/plans/049-themes-part1.md` | Plan (active): theme core, setting, shared chrome |
 | `docs/plans/049-themes-part2.md` | Plan (draft): move every view to colour roles, guard, docs |
 | `docs/intent/macos-media-keys.md` | Parked: macOS Now Playing / media keys; spike findings and proposed design (spec 048 D6) |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
