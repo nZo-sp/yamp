@@ -552,4 +552,62 @@ mod tests {
         // The key bar row stays as it is.
         assert!((0..20).all(|x| !dimmed(x, 7)));
     }
+
+    /// Spec 049 D4: views take every colour and fading modifier from the theme's roles,
+    /// so a palette change reaches them. Scans the non-test code of every view.
+    #[test]
+    fn views_use_no_hard_coded_colours() {
+        const COLOURS: [&str; 16] = [
+            "black",
+            "red",
+            "green",
+            "yellow",
+            "blue",
+            "magenta",
+            "cyan",
+            "gray",
+            "dark_gray",
+            "light_red",
+            "light_green",
+            "light_yellow",
+            "light_blue",
+            "light_magenta",
+            "light_cyan",
+            "white",
+        ];
+        let mut banned: Vec<String> = ["Color::", ".dim()", ".reversed()", "Modifier::DIM"]
+            .into_iter()
+            .chain(["Modifier::REVERSED"])
+            .map(String::from)
+            .collect();
+        for c in COLOURS {
+            banned.push(format!(".{c}()"));
+            banned.push(format!(".on_{c}()"));
+        }
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/views");
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            // The test module comes last in every view (indented `#[cfg(test)]` items stay in).
+            let code = text.split("\n#[cfg(test)]\n").next().unwrap_or("");
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            for (i, line) in code.lines().enumerate() {
+                if line.trim_start().starts_with("//") {
+                    continue;
+                }
+                if banned.iter().any(|b| line.contains(b.as_str())) {
+                    found.push(format!("{name}:{}: {}", i + 1, line.trim()));
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "use theme roles instead:\n{}",
+            found.join("\n")
+        );
+    }
 }
