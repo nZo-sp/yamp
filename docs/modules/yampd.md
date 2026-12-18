@@ -112,6 +112,8 @@ manager at `Config::downloads_dir()`.
   file), so they never touch the user's trash. On Windows the `trash` crate uses COM
   (`IFileOperation`) on the `spawn_blocking` thread; that the files reach the Recycle Bin
   is not yet verified by hand.
+  Then re-reads the link's stored ids and, if `playlists.list` changed (DB cascade),
+  emits `playlists_changed` and a `queue_changed` with the new `dirty` (see *Playlists*).
 - `rescan()`: one at a time (mutex), on a **second** `Library` connection in
   `spawn_blocking`, so the library thread and the player stay responsive (WAL; other writers
   wait up to the 5 s busy timeout). Emits `library_changed` only if the scan changed something.
@@ -119,8 +121,32 @@ manager at `Config::downloads_dir()`.
 - `daemon.info` → `DaemonInfo {name: "yamp", version, pid}`. `daemon.shutdown` replies `{}`
   and fires the shutdown `Notify` 100 ms later; `shutdown_requested()` resolves on it (also
   if it fired before the call).
-- Error mapping: `InvalidTag`/`InvalidEdit`/`InvalidEq` → `invalid_params`, `Meta` → `internal`, `SongNotFound` → `not_found`,
+- Error mapping: `InvalidTag`/`InvalidEdit`/`InvalidEq`/`InvalidPlaylist` → `invalid_params`, `Meta` → `internal`,
+  `SongNotFound`/`PlaylistNotFound` → `not_found`, `NameTaken` → `name_taken`,
   `NoMatch` → `no_match`, `EmptyLibrary` → `empty_library`, closed services → `unavailable`.
+
+## Playlists (spec 050)
+`crates/yampd/src/playlists.rs` (child module of `dispatch`). `Inner.link:
+Mutex<Option<Link {id, name, ids}>>` is the queue's playlist link, in memory only (gone
+after a restart, like the queue). `queue_link(queue_ids)` turns it into `QueueLink`, with
+`dirty = queue ids != link.ids` (D8); `queue_dto`, `snapshot` and the player-event bridge
+(`QueueChanged`) all fill `Queue.playlist` through it. `Snapshot.playlists` =
+`playlists.list`.
+- `playlists.open`: empty playlist → `invalid_params`. Sets the link **before** sending
+  `Replace`, so the bridged `queue_changed` carries it (restored if `Replace` fails). If the
+  queue already held the same ids the player emits nothing, so the daemon sends
+  `queue_changed` itself.
+- `playlists.append`: `Enqueue {Songs(ids), End}` (missing songs included, D9); link
+  untouched. Empty playlist → `invalid_params`.
+- `playlists.save {name?}`: empty queue → `invalid_params`. `name` → `create_playlist`;
+  none → `set_playlist_songs` on the linked id (unlinked → `invalid_params`). Either way
+  links the queue to the result, emits `playlists_changed` then `queue_changed`.
+- `playlists.rename`: emits `playlists_changed`; if linked, updates `link.name` and emits
+  `queue_changed`. `playlists.delete` replies `{}`, emits `playlists_changed`; deleting the
+  linked one drops the link and emits `queue_changed`.
+- `queue.clear` drops the link before `Clear`; if the queue was already empty (no player
+  event) and it was linked, the daemon sends `queue_changed` itself.
+- Other queue edits keep the link (D4). Link-only changes never go through the player.
 
 ## Equalizer (specs 038, 039)
 `EqRuntime` (one `Arc`, created before the player) is shared by the player's resolver and

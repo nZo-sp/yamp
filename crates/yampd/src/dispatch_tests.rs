@@ -2025,3 +2025,244 @@ async fn recorder_preview_errors() {
     f.ok::<Value>("recorder.preview_stop", json!({})).await;
     f.ok::<Value>("recorder.preview", json!({"id": busy})).await;
 }
+
+// ---- playlists (spec 050) ----
+
+impl Fixture {
+    /// Skips pushes until one matches `pred`.
+    async fn wait_for(&mut self, pred: impl Fn(&Event) -> bool) -> Event {
+        loop {
+            if let Push::Event(ev) = self.next_push().await
+                && pred(&ev)
+            {
+                return ev;
+            }
+        }
+    }
+
+    async fn link(&self) -> Option<proto::QueueLink> {
+        self.ok::<Queue>("queue.get", Value::Null).await.playlist
+    }
+}
+
+fn queue_ids(q: &Queue) -> Vec<i64> {
+    q.songs.iter().map(|s| s.id).collect()
+}
+
+fn link(id: i64, name: &str, dirty: bool) -> Option<proto::QueueLink> {
+    Some(proto::QueueLink {
+        id,
+        name: name.into(),
+        dirty,
+    })
+}
+
+#[tokio::test]
+async fn playlist_methods_and_errors() {
+    let f = fixture(&["a.wav", "b.wav"]).await;
+    let (a, b) = (f.id("a.wav").await, f.id("b.wav").await);
+    // Empty queue; unlinked save.
+    assert_eq!(
+        f.code("playlists.save", json!({"name": "x"})).await,
+        ErrorCode::InvalidParams
+    );
+    f.ok::<Value>("queue.add", json!({"songs": [a, b, a]}))
+        .await;
+    assert_eq!(
+        f.code("playlists.save", json!({})).await,
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
+        f.code("playlists.save", json!({"name": "  "})).await,
+        ErrorCode::InvalidParams
+    );
+
+    let mix: proto::PlaylistInfo = f.ok("playlists.save", json!({"name": " Mix "})).await;
+    assert_eq!((mix.name.as_str(), mix.songs), ("Mix", 3));
+    assert!(mix.updated_ms > 0);
+    let other: proto::PlaylistInfo = f.ok("playlists.save", json!({"name": "Alpha"})).await;
+    assert_eq!(
+        f.code("playlists.save", json!({"name": "mix"})).await,
+        ErrorCode::NameTaken
+    );
+
+    let list: Vec<proto::PlaylistInfo> = f.ok("playlists.list", Value::Null).await;
+    assert_eq!(
+        list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+        ["Alpha", "Mix"]
+    );
+    let p: proto::Playlist = f.ok("playlists.get", json!({"id": mix.id})).await;
+    assert_eq!(p.info, mix);
+    assert_eq!(
+        p.songs.iter().map(|s| s.id).collect::<Vec<_>>(),
+        vec![a, b, a]
+    );
+
+    let renamed: proto::PlaylistInfo = f
+        .ok("playlists.rename", json!({"id": mix.id, "name": "Party"}))
+        .await;
+    assert_eq!(renamed.name, "Party");
+    assert_eq!(
+        f.code("playlists.rename", json!({"id": mix.id, "name": "ALPHA"}))
+            .await,
+        ErrorCode::NameTaken
+    );
+    f.ok::<Value>("playlists.delete", json!({"id": other.id}))
+        .await;
+    let list: Vec<proto::PlaylistInfo> = f.ok("playlists.list", Value::Null).await;
+    assert_eq!(list, vec![renamed]);
+
+    let gone = other.id;
+    for (m, p) in [
+        ("playlists.get", json!({"id": gone})),
+        ("playlists.open", json!({"id": gone})),
+        ("playlists.append", json!({"id": gone})),
+        ("playlists.rename", json!({"id": gone, "name": "z"})),
+        ("playlists.delete", json!({"id": gone})),
+    ] {
+        assert_eq!(f.code(m, p.clone()).await, ErrorCode::NotFound, "{m} {p}");
+    }
+}
+
+#[tokio::test]
+async fn queue_link_lifetime_and_dirty() {
+    let f = fixture(&["a.wav", "b.wav", "c.wav"]).await;
+    let (a, b, c) = (
+        f.id("a.wav").await,
+        f.id("b.wav").await,
+        f.id("c.wav").await,
+    );
+    f.ok::<Value>("queue.add", json!({"songs": [a, b]})).await;
+    let ab: proto::PlaylistInfo = f.ok("playlists.save", json!({"name": "AB"})).await;
+    // Save as links the queue.
+    assert_eq!(f.link().await, link(ab.id, "AB", false));
+    f.ok::<Value>("queue.clear", Value::Null).await;
+    assert_eq!(f.link().await, None);
+    f.ok::<Value>("queue.add", json!({"songs": [c]})).await;
+    let cc: proto::PlaylistInfo = f.ok("playlists.save", json!({"name": "C"})).await;
+
+    // Open replaces, links and plays.
+    let q: Queue = f.ok("playlists.open", json!({"id": ab.id})).await;
+    assert_eq!(queue_ids(&q), vec![a, b]);
+    assert_eq!(q.current, Some(0));
+    assert_eq!(q.playlist, link(ab.id, "AB", false));
+    let s: Status = f.ok("status", Value::Null).await;
+    assert_eq!(s.state, PlaybackState::Playing);
+
+    // Edits keep the link; undoing them makes it clean again.
+    let q: Queue = f.ok("queue.move", json!({"from": 1, "to": 0})).await;
+    assert_eq!(q.playlist, link(ab.id, "AB", true));
+    let q: Queue = f.ok("queue.move", json!({"from": 1, "to": 0})).await;
+    assert_eq!(q.playlist, link(ab.id, "AB", false));
+
+    // Append keeps the link (now dirty); save overwrites and cleans it.
+    let q: Queue = f.ok("playlists.append", json!({"id": cc.id})).await;
+    assert_eq!(queue_ids(&q), vec![a, b, c]);
+    assert_eq!(q.playlist, link(ab.id, "AB", true));
+    let saved: proto::PlaylistInfo = f.ok("playlists.save", json!({})).await;
+    assert_eq!((saved.id, saved.songs), (ab.id, 3));
+    assert_eq!(f.link().await, link(ab.id, "AB", false));
+
+    // Rename follows; save as re-links.
+    f.ok::<Value>("playlists.rename", json!({"id": ab.id, "name": "ABC"}))
+        .await;
+    assert_eq!(f.link().await, link(ab.id, "ABC", false));
+    let copy: proto::PlaylistInfo = f.ok("playlists.save", json!({"name": "Copy"})).await;
+    assert_eq!(f.link().await, link(copy.id, "Copy", false));
+
+    // Deleting another playlist keeps the link; deleting the linked one drops it.
+    f.ok::<Value>("playlists.delete", json!({"id": ab.id}))
+        .await;
+    assert_eq!(f.link().await, link(copy.id, "Copy", false));
+    f.ok::<Value>("playlists.delete", json!({"id": copy.id}))
+        .await;
+    assert_eq!(f.link().await, None);
+
+    // Opening another playlist moves the link.
+    let q: Queue = f.ok("playlists.open", json!({"id": cc.id})).await;
+    assert_eq!(q.playlist, link(cc.id, "C", false));
+}
+
+#[tokio::test]
+async fn playlist_events() {
+    let mut f = fixture(&["a.wav", "b.wav"]).await;
+    let (a, b) = (f.id("a.wav").await, f.id("b.wav").await);
+    f.ok::<Value>("queue.add", json!({"songs": [a, b]})).await;
+    let p: proto::PlaylistInfo = f.ok("playlists.save", json!({"name": "P"})).await;
+    let ev = f
+        .wait_for(|e| matches!(e, Event::PlaylistsChanged(_)))
+        .await;
+    assert_eq!(ev, Event::PlaylistsChanged(vec![p.clone()]));
+    f.wait_for(|e| matches!(e, Event::QueueChanged(q) if q.playlist == link(p.id, "P", false)))
+        .await;
+
+    // Same songs: the player is silent, the daemon sends the link itself.
+    f.ok::<Value>("queue.clear", Value::Null).await;
+    f.wait_for(
+        |e| matches!(e, Event::QueueChanged(q) if q.songs.is_empty() && q.playlist.is_none()),
+    )
+    .await;
+    f.ok::<Value>("queue.add", json!({"songs": [a, b]})).await;
+    f.ok::<Queue>("playlists.open", json!({"id": p.id})).await;
+    f.wait_for(|e| matches!(e, Event::QueueChanged(q) if q.playlist == link(p.id, "P", false)))
+        .await;
+
+    // An edit is bridged with the dirty link.
+    f.ok::<Value>("queue.move", json!({"from": 1, "to": 0}))
+        .await;
+    f.wait_for(|e| matches!(e, Event::QueueChanged(q) if q.playlist == link(p.id, "P", true)))
+        .await;
+
+    let snap = f.d.snapshot().await.unwrap();
+    assert_eq!(snap.queue.playlist, link(p.id, "P", true));
+    assert_eq!(snap.playlists.len(), 1);
+
+    // Clearing an empty linked queue still announces the unlink.
+    f.ok::<Value>("queue.remove", json!({"indices": [0, 1]}))
+        .await;
+    f.ok::<Value>("queue.clear", Value::Null).await;
+    f.wait_for(|e| matches!(e, Event::QueueChanged(q) if q.playlist.is_none()))
+        .await;
+}
+
+#[tokio::test]
+async fn deleting_a_song_updates_playlists_and_the_link() {
+    let mut f = fixture(&["a.wav", "b.wav", "c.wav"]).await;
+    let (a, b, c) = (
+        f.id("a.wav").await,
+        f.id("b.wav").await,
+        f.id("c.wav").await,
+    );
+    f.ok::<Value>("queue.add", json!({"songs": [a, b, a]}))
+        .await;
+    let p: proto::PlaylistInfo = f.ok("playlists.save", json!({"name": "P"})).await;
+    f.wait_for(|e| matches!(e, Event::PlaylistsChanged(_)))
+        .await;
+
+    f.ok::<Value>("library.delete_songs", json!({"ids": [a]}))
+        .await;
+    let ev = f
+        .wait_for(|e| matches!(e, Event::PlaylistsChanged(_)))
+        .await;
+    let Event::PlaylistsChanged(list) = ev else {
+        unreachable!()
+    };
+    assert_eq!(list[0].songs, 1);
+    // The queue lost the song too, so it still matches the playlist.
+    let q: Queue = f.ok("queue.get", Value::Null).await;
+    assert_eq!(queue_ids(&q), vec![b]);
+    assert_eq!(q.playlist, link(p.id, "P", false));
+
+    // A song in no playlist: no `playlists_changed`.
+    f.ok::<Value>("library.delete_songs", json!({"ids": [c]}))
+        .await;
+    f.wait_for(|e| matches!(e, Event::LibraryChanged {})).await;
+    f.ok::<Value>("status", Value::Null).await;
+    let rest: Vec<_> = std::iter::from_fn(|| f.events.try_recv().ok()).collect();
+    assert!(
+        !rest
+            .iter()
+            .any(|p| matches!(p, Push::Event(Event::PlaylistsChanged(_)))),
+        "{rest:?}"
+    );
+}

@@ -39,7 +39,7 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
 - [x] 3. [S] Player: `Command::Replace(ids)`. Empty ids give `NoMatch`. It sets the queue
   and starts at index 0, skipping unplayable songs the same way `next` does, and emits one
   `QueueChanged`. Queue and actor tests.
-- [ ] 4. [L] Daemon: `playlists.rs` with `list`, `get`, `open` (Replace + set the link),
+- [x] 4. [L] Daemon: `playlists.rs` with `list`, `get`, `open` (Replace + set the link),
   `append` (Enqueue End, link untouched), `save {name?}`, `rename` and `delete`.
   - `dirty` = the queue ids differ from `link.ids`.
   - `queue.clear` and deleting the linked playlist drop the link. A rename updates
@@ -66,5 +66,8 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
 - Task 3: `Replace` with the same ids as the queue emits no `QueueChanged` (the actor
   only emits on a change), so task 4 must broadcast the new link itself in that case.
   Unplayable songs are skipped by `load_current` (an `error` event each), as for `next`.
+- Task 4: opening or appending an empty playlist is `invalid_params` (not the player's
+  `no_match`). `playlists.delete` replies `{}` like `library.delete_song`. Whether a song
+  deletion touched a playlist is found by comparing `playlists.list` before and after.
 - The `mix` branch also adds migrations after 5. Merging it later means renumbering its
   migrations after master's 8.

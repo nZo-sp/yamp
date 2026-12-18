@@ -27,6 +27,8 @@ const EVENT_CAPACITY: usize = 256;
 
 #[path = "lyrics.rs"]
 mod lyrics;
+#[path = "playlists.rs"]
+mod playlists;
 /// Delay between the `daemon.shutdown` reply and the shutdown itself.
 const SHUTDOWN_REPLY_GRACE: std::time::Duration = std::time::Duration::from_millis(100);
 
@@ -58,6 +60,8 @@ struct Inner {
     eq: Arc<EqRuntime>,
     /// The recorder (spec 047); its events go straight to `events`.
     recorder: yamp_recorder::Recorder,
+    /// The queue's playlist link (spec 050 D3).
+    link: std::sync::Mutex<Option<playlists::Link>>,
 }
 
 /// Lists openable output devices; the ids given are always listed.
@@ -117,6 +121,7 @@ impl Dispatcher {
             devices: std::sync::Mutex::new(yamp_audio::output::cpal_devices),
             eq,
             recorder,
+            link: Default::default(),
         }));
         tokio::spawn(eq_bridge(Arc::downgrade(&this.0)));
         tokio::spawn(download_bridge(downloads, Arc::downgrade(&this.0)));
@@ -232,10 +237,7 @@ impl Dispatcher {
                 self.send(Command::Enqueue { source, position }).await?;
                 json(self.queue().await?)
             }
-            Method::QueueClear {} => {
-                self.send(Command::Clear).await?;
-                json(self.queue().await?)
-            }
+            Method::QueueClear {} => json(self.queue_clear().await?),
             Method::QueueRemove { index, indices } => {
                 let cmd = match (index, indices) {
                     (Some(i), None) => Command::Remove(i),
@@ -532,15 +534,15 @@ impl Dispatcher {
                 check_spectrum_fps(fps)?;
                 Err(ApiError::new(ErrorCode::InvalidRequest, "websocket only"))
             }
-            // TODO(050 task 4): the playlist methods.
-            Method::PlaylistsList {}
-            | Method::PlaylistsGet { .. }
-            | Method::PlaylistsOpen { .. }
-            | Method::PlaylistsAppend { .. }
-            | Method::PlaylistsSave { .. }
-            | Method::PlaylistsRename { .. }
-            | Method::PlaylistsDelete { .. } => {
-                Err(ApiError::internal("playlists are not implemented yet"))
+            Method::PlaylistsList {} => json(self.playlist_infos().await?),
+            Method::PlaylistsGet { id } => json(self.playlist_get(id).await?),
+            Method::PlaylistsOpen { id } => json(self.playlist_open(id).await?),
+            Method::PlaylistsAppend { id } => json(self.playlist_append(id).await?),
+            Method::PlaylistsSave { name } => json(self.playlist_save(name).await?),
+            Method::PlaylistsRename { id, name } => json(self.playlist_rename(id, name).await?),
+            Method::PlaylistsDelete { id } => {
+                self.playlist_delete(id).await?;
+                json(serde_json::json!({}))
             }
             Method::EqGet {} => json(self.eq_state().await?),
             Method::EqSave { target, curve } => {
@@ -664,17 +666,19 @@ impl Dispatcher {
         ids: Vec<SongId>,
         current: Option<usize>,
     ) -> ApiResult<proto::Queue> {
+        let playlist = self.queue_link(&ids);
         let songs = self.lib(move |lib| songs_dto(lib, &ids)).await?;
         Ok(proto::Queue {
             current,
             songs,
-            playlist: None,
+            playlist,
         })
     }
 
     pub async fn snapshot(&self) -> ApiResult<proto::Snapshot> {
         let st = self.player_state().await?;
         let (ids, current, song) = (st.songs.clone(), st.current, st.current);
+        let playlist = self.queue_link(&ids);
         let songs = self.lib(move |lib| songs_dto(lib, &ids)).await?;
         let song = song.and_then(|i| songs.get(i).cloned());
         Ok(proto::Snapshot {
@@ -682,12 +686,12 @@ impl Dispatcher {
             queue: proto::Queue {
                 current,
                 songs,
-                playlist: None,
+                playlist,
             },
             audio: self.audio_status().await?,
             eq: self.eq_state().await?,
             recorder: self.recorder_status(),
-            playlists: vec![],
+            playlists: self.playlist_infos().await?,
         })
     }
 
@@ -999,6 +1003,8 @@ impl Dispatcher {
         .await
         .map_err(|e| ApiError::internal(format!("delete task failed: {e}")))?;
 
+        // To tell whether the deletion touched a playlist (DB cascade).
+        let playlists_before = self.playlist_infos().await?;
         let mut result = proto::SongDeleteResult {
             deleted: Vec::new(),
             failed: Vec::new(),
@@ -1038,6 +1044,9 @@ impl Dispatcher {
             self.emit(proto::Event::LibraryChanged {});
             // Song profiles go with their songs.
             self.0.eq.changed();
+            if let Err(e) = self.playlists_after_delete(playlists_before).await {
+                tracing::warn!("refreshing playlists after a song delete: {e}");
+            }
         }
         Ok(result)
     }
@@ -1189,11 +1198,14 @@ async fn bridge(
                 }
             }
             P::QueueChanged { songs, current } => {
+                let playlist = d
+                    .upgrade()
+                    .and_then(|inner| Dispatcher(inner).queue_link(&songs));
                 match library.call(move |lib| songs_dto(lib, &songs)).await {
                     Ok(songs) => proto::Event::QueueChanged(proto::Queue {
                         current,
                         songs,
-                        playlist: None,
+                        playlist,
                     }),
                     Err(_) => return,
                 }
