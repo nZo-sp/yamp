@@ -1,6 +1,6 @@
 ## 140x50
 ╭ yamp ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Now playing │ Library │ Download │ Recorder │ EQ │ Logs │ Settings                                                                       │
+│ Now playing │ Library │ Playlists │ Download │ Recorder │ EQ │ Logs │ Settings                                                           │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭╭ Keys (any key closes) ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 ││Global                                                                Song                                                               │
@@ -12,7 +12,7 @@
 ││  s               stop                                                  S               mark lyrics as synced                            │
 ││  E  O            EQ / loudness on/off                                  X               reset play stats (asks first)                    │
 ││  Tab  S-Tab      next / previous pane                                  D               move song to trash (asks first)                  │
-╰│  A-1…7  A-← A-→  open a section / previous / next (nav pane)           E               edit title / artist / album / year / genre       │
+╰│  A-1…8  A-← A-→  open a section / previous / next (nav pane)           E               edit title / artist / album / year / genre       │
 ╭│  ?               this help                                             J K  PgUp PgDn  scroll lyrics                                    │
 ││  q  C-c          quit (stops a daemon this yamp started, else asks)    Esc             close                                            │
 ││                                                                                                                                         │
@@ -31,12 +31,12 @@
 ││  Ins  *          mark + down / all shown (again: none)                                                                                  │
 ││  /               filter the queue                                    Prompts                                                            │
 ││  i               its song details                                      ⏎  Esc          submit / cancel                                  │
-││                                                                        ← → Home End    move the text cursor                             │
-││Output                                                                  C-u  C-w        clear before the cursor / delete word            │
-││  ↑↓              select an output                                                                                                       │
-││  ⏎               apply the selection                                 Mouse                                                              │
-││  Esc             cancel                                                click a key     ⏮ ⏹ ▶ ⏸ ⏭ ↻ in Now playing, the Recorder deck's  │
-││                                                                        click  wheel    on VOL: set the volume / ±5                      │
+││  w  W            save to its playlist / as a new playlist              ← → Home End    move the text cursor                             │
+││                                                                        C-u  C-w        clear before the cursor / delete word            │
+││Output                                                                                                                                   │
+││  ↑↓              select an output                                    Mouse                                                              │
+││  ⏎               apply the selection                                   click a key     ⏮ ⏹ ▶ ⏸ ⏭ ↻ in Now playing, the Recorder deck's  │
+││  Esc             cancel                                                click  wheel    on VOL: set the volume / ±5                      │
 ││                                                                        click − +       volume ±5                                        │
 ││                                                                        click the bar   seek there                                       │
 ││                                                                        click a section open it (nav pane at the top)                    │
@@ -48,11 +48,11 @@
 ││                                                                        double-click    what ⏎ does there                                │
 ││                                                                        wheel           move / scroll 3 rows                             │
 ╰╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  w W save  ? help
 
 ## 70x100
 ╭ yamp ──────────────────────────────────────────────────────────────╮
-│ Now playing │ Library │ Download │ Recorder │ EQ │ Logs │ Settings │
+│Now playing│Library│Playlists│Download│Recorder│EQ│Logs│Settings    │
 ╰────────────────────────────────────────────────────────────────────╯
 ╭ Now playing ───────────────────────────────────────────────────────╮
 │╭────────────────────────────────────────╮                          │
@@ -61,7 +61,6 @@
 ││   EQ ON · default   LOUD off   ↻ REPEAT│                          │
 ││ ●───────────────────────── 0:00 / 0:10 │ VOL ■■■■■■■■■■■■■□□□□□□□ │
 │╰────────────────────────────────────────╯     −       65%        + │
-│       ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁      │
 ╭ Keys (any key closes) ─────────────────────────────────────────────╮
 │Global                                                              │
 │  space           play / pause                                      │
@@ -72,7 +71,7 @@
 │  s               stop                                              │
 │  E  O            EQ / loudness on/off                              │
 │  Tab  S-Tab      next / previous pane                              │
-│  A-1…7  A-← A-→  open a section / previous / next (nav pane)       │
+│  A-1…8  A-← A-→  open a section / previous / next (nav pane)       │
 │  ?               this help                                         │
 │  q  C-c          quit (stops a daemon this yamp started, else asks)│
 │                                                                    │
@@ -91,6 +90,7 @@
 │  Ins  *          mark + down / all shown (again: none)             │
 │  /               filter the queue                                  │
 │  i               its song details                                  │
+│  w  W            save to its playlist / as a new playlist          │
 │                                                                    │
 │Output                                                              │
 │  ↑↓              select an output                                  │

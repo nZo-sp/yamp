@@ -47,6 +47,8 @@ pub enum Hit {
 pub enum ListId {
     Queue,
     Library,
+    /// The Playlists view's list.
+    Playlists,
     Downloads,
     Logs,
     /// The Download section's search hits.

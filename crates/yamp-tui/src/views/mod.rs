@@ -13,6 +13,7 @@ pub mod logs;
 pub mod meta_form;
 pub mod now_playing;
 pub mod one_time;
+pub mod playlists;
 pub mod queue;
 pub mod quit;
 pub mod rec_editor;
@@ -120,6 +121,16 @@ pub enum Action {
         id: String,
         name: String,
     },
+    /// Send this `playlists.*` request (the reply goes to a toast) and close the name
+    /// modal.
+    Playlist(Method),
+    /// Open the name modal for this.
+    PlaylistName(playlists::NameTarget),
+    /// Ask before deleting a playlist.
+    DeletePlaylist {
+        id: yamp_proto::PlaylistId,
+        name: String,
+    },
     /// Ask before deleting a recording session and its files.
     RecDelete {
         id: String,
@@ -185,6 +196,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         match app.view {
             View::NowPlaying => now_playing::draw(f, area, app),
             View::Library => library::draw_view(f, area, app),
+            View::Playlists => playlists::draw_view(f, area, app),
             View::Download => download::draw_view(f, area, app),
             View::Recorder => recorder::draw_view(f, area, app),
             View::Eq => eq::draw_view(f, area, app),
@@ -214,6 +226,7 @@ pub fn draw(f: &mut Frame, app: &App) {
                     now_playing::draw_output_popup(f, main, app);
                 }
                 Modal::Source => recorder::draw_source_popup(f, main, app),
+                Modal::Name => playlists::draw_name_popup(f, main, app),
             }
         }
     }
@@ -286,6 +299,20 @@ fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
         .status
         .as_ref()
         .is_some_and(|s| s.state == yamp_proto::PlaybackState::Playing);
+    let label = |v: &View, pad: &str| match v {
+        View::NowPlaying if playing => format!("{pad}{} ♪{pad}", v.title()),
+        _ => format!("{pad}{}{pad}", v.title()),
+    };
+    // The labels lose their padding when they don't fit with it.
+    let full: usize = View::ALL
+        .iter()
+        .map(|v| Span::raw(label(v, " ")).width() + 1)
+        .sum();
+    let pad = if full.saturating_sub(1) <= usize::from(inner.width) {
+        " "
+    } else {
+        ""
+    };
     let mut spans = Vec::new();
     let mut x = inner.x;
     for (i, v) in View::ALL.iter().enumerate() {
@@ -293,10 +320,7 @@ fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
             spans.push(app.theme.nav_sep());
             x = x.saturating_add(1);
         }
-        let label = match v {
-            View::NowPlaying if playing => format!(" {} ♪ ", v.title()),
-            _ => format!(" {} ", v.title()),
-        };
+        let label = label(v, pad);
         let w = Span::raw(label.as_str()).width() as u16;
         app.hits.push(
             Rect::new(x, inner.y, w, 1).intersection(inner),
@@ -410,6 +434,7 @@ fn draw_delete(
     let question = match prompt {
         DeletePrompt::Songs(ids) => format!("Move {} song(s) to trash? [y/N]", ids.len()),
         DeletePrompt::EqProfile(_, name) => format!("Delete the EQ profile {name}? [y/N]"),
+        DeletePrompt::Playlist(_, name) => format!("Delete playlist \"{name}\"? [y/N]"),
         DeletePrompt::RecSession(_, name) => {
             format!("Delete the recording \"{name}\" and its files? [y/N]")
         }

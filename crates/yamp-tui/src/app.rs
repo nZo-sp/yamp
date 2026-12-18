@@ -34,6 +34,7 @@ use crate::views::now_playing::{
     requested_choice,
 };
 use crate::views::one_time::{self, NoticeKey, OneTimeNotice, OneTimeNotices};
+use crate::views::playlists::{NameModal, NamePrompt, PlaylistsView};
 use crate::views::queue::QueuePane;
 use crate::views::quit::{self, QuitPrompt};
 use crate::views::rec_editor::{SegmentsPane, WavePane};
@@ -94,6 +95,8 @@ pub enum DeletePrompt {
     Songs(Vec<SongId>),
     /// An EQ profile, with its name for the question.
     EqProfile(yamp_proto::EqTarget, String),
+    /// A playlist (id, name); its songs stay.
+    Playlist(yamp_proto::PlaylistId, String),
     /// A recording session (id, name) and its files.
     RecSession(String, String),
     /// Not a delete: save a recording session (id, name, segments) to the library.
@@ -107,6 +110,9 @@ pub enum DeletePrompt {
 pub enum Tag {
     /// A command whose result isn't needed; only an error is shown.
     Command(&'static str),
+    /// A `playlists.*` request: the info toast on success (`name taken` or the error
+    /// otherwise).
+    Playlist(String),
     /// A page of the library pane's songs: (load generation, offset).
     LibraryPage(u64, usize),
     /// The song view's detail for this request generation.
@@ -311,10 +317,11 @@ pub const MAIN_KEYS: &[Binding<MainKey>] = &[
             (KeyPat::alt(KeyCode::Char('5')).capture(), MainKey::Nav(4)),
             (KeyPat::alt(KeyCode::Char('6')).capture(), MainKey::Nav(5)),
             (KeyPat::alt(KeyCode::Char('7')).capture(), MainKey::Nav(6)),
+            (KeyPat::alt(KeyCode::Char('8')).capture(), MainKey::Nav(7)),
             (KeyPat::alt(KeyCode::Left).capture(), MainKey::NavPrev),
             (KeyPat::alt(KeyCode::Right).capture(), MainKey::NavNext),
         ],
-        keys: "A-1…7  A-← A-→",
+        keys: "A-1…8  A-← A-→",
         help: "open a section / previous / next (nav pane)",
         bar: None,
     },
@@ -435,6 +442,7 @@ pub const DELETE_KEYS: &[Binding<DeleteKey>] = &[
 pub enum View {
     NowPlaying,
     Library,
+    Playlists,
     Download,
     Recorder,
     Eq,
@@ -450,6 +458,8 @@ pub enum Modal {
     Output,
     /// The Recorder's source picker.
     Source,
+    /// The playlist name modal (rename, save as); state in `App.name_prompt`.
+    Name,
 }
 
 /// The open modals, topmost last; each [`Modal`] is in it at most once.
@@ -501,6 +511,8 @@ pub enum Pane {
     Queue,
     Lyrics,
     Library,
+    /// The Playlists view's list.
+    Playlists,
     /// The Download section's provider search.
     Search,
     /// The download jobs.
@@ -529,6 +541,7 @@ impl Pane {
             Pane::Queue => "Queue",
             Pane::Lyrics => "Now playing",
             Pane::Library => "Library",
+            Pane::Playlists => "Playlists",
             Pane::Search => "Search",
             Pane::Jobs => "Download",
             Pane::EqProfiles => "EQ profiles",
@@ -547,6 +560,7 @@ impl View {
     pub const ALL: &[View] = &[
         View::NowPlaying,
         View::Library,
+        View::Playlists,
         View::Download,
         View::Recorder,
         View::Eq,
@@ -558,6 +572,7 @@ impl View {
         match self {
             View::NowPlaying => "Now playing",
             View::Library => "Library",
+            View::Playlists => "Playlists",
             View::Download => "Download",
             View::Recorder => "Recorder",
             View::Eq => "EQ",
@@ -571,6 +586,7 @@ impl View {
         match self {
             View::NowPlaying => Pane::Queue,
             View::Library => Pane::Library,
+            View::Playlists => Pane::Playlists,
             View::Download => Pane::Search,
             View::Recorder => Pane::RecSessions,
             View::Eq => Pane::EqProfiles,
@@ -601,6 +617,10 @@ pub struct App {
     /// The pane focused last in each view (by [`View::index`]); see [`App::pane`].
     focus: [Pane; View::ALL.len()],
     pub library: Library,
+    /// The Playlists view (spec 050).
+    pub playlists: PlaylistsView,
+    /// The name modal's field (rename, save as).
+    pub name_prompt: Option<NamePrompt>,
     pub song: SongView,
     pub search: RemoteSearch,
     pub downloads: Downloads,
@@ -674,6 +694,8 @@ impl App {
             view: View::NowPlaying,
             focus: std::array::from_fn(|i| View::ALL[i].default_pane()),
             library: Library::default(),
+            playlists: PlaylistsView::default(),
+            name_prompt: None,
             song: SongView::default(),
             search: RemoteSearch::default(),
             downloads: Downloads::default(),
@@ -1061,6 +1083,7 @@ impl App {
         match list {
             ListId::Queue => Some(&mut self.queue_view.pane),
             ListId::Library => Some(&mut self.library.pane),
+            ListId::Playlists => Some(&mut self.playlists.pane),
             ListId::Downloads => Some(&mut self.downloads.pane),
             ListId::Search => Some(&mut self.search.pane),
             ListId::Logs => Some(&mut self.logs.pane),
@@ -1135,6 +1158,7 @@ impl App {
             LayerId::Pane(Pane::Queue) => &self.queue_view,
             LayerId::Pane(Pane::Lyrics) => &self.lyrics_pane,
             LayerId::Pane(Pane::Library) => &self.library,
+            LayerId::Pane(Pane::Playlists) => &self.playlists,
             LayerId::Pane(Pane::Search) => &self.search,
             LayerId::Pane(Pane::Jobs) => &self.downloads,
             LayerId::Pane(Pane::Logs) => &self.logs,
@@ -1323,6 +1347,9 @@ impl App {
                             self.client.request(m, Tag::RecSaveUpdate(id));
                         }
                     }
+                    Some(DeletePrompt::Playlist(id, _)) if yes => {
+                        self.playlist_request(Method::PlaylistsDelete { id });
+                    }
                     Some(DeletePrompt::RecSession(id, _) | DeletePrompt::RecRaw(id, _)) if yes => {
                         self.clear_info();
                         self.client.request(
@@ -1389,6 +1416,21 @@ impl App {
                     shared: None,
                 };
                 self.client.request(m, Tag::RecUpdate);
+                true
+            }
+            Action::Playlist(m) => {
+                self.modals.remove(Modal::Name);
+                self.name_prompt = None;
+                self.playlist_request(m);
+                true
+            }
+            Action::PlaylistName(target) => {
+                self.name_prompt = Some(NamePrompt::new(target));
+                self.modals.push_unique(Modal::Name);
+                true
+            }
+            Action::DeletePlaylist { id, name } => {
+                self.delete_prompt = Some(DeletePrompt::Playlist(id, name));
                 true
             }
             Action::RecDelete { id, name } => {
@@ -1481,6 +1523,7 @@ impl App {
                 (false, false) => &[],
             },
             View::Library => &[Pane::Library, Pane::Queue],
+            View::Playlists => &[Pane::Playlists, Pane::Queue],
             View::Download => &[Pane::Search, Pane::Jobs],
             View::Recorder if self.recorder.editing(&self.store.recorder).is_some() => {
                 &[Pane::RecWave, Pane::RecSegments, Pane::RecMeta]
@@ -1565,7 +1608,7 @@ impl App {
             | LayerId::SettingsEdit
             | LayerId::EqPrompt
             | LayerId::RecRename
-            | LayerId::Modal(Modal::Output | Modal::Source) => "Prompts",
+            | LayerId::Modal(Modal::Output | Modal::Source | Modal::Name) => "Prompts",
             LayerId::Filter(Pane::Search) => "Search field",
             LayerId::Filter(_) => "Filter",
             LayerId::Modal(Modal::Song) => "Song",
@@ -2062,6 +2105,33 @@ impl App {
             .map_or_else(|| format!("song #{id}"), |s| format!("\"{}\"", s.title))
     }
 
+    /// Sends a `playlists.*` request; its reply goes to a toast ([`Tag::Playlist`]).
+    fn playlist_request(&mut self, method: Method) {
+        self.clear_info();
+        let name = |id| {
+            self.store
+                .playlists
+                .iter()
+                .find(|p| p.id == id)
+                .map_or_else(|| format!("playlist #{id}"), |p| format!("\"{}\"", p.name))
+        };
+        let done = match &method {
+            Method::PlaylistsOpen { id } => format!("opened {}", name(*id)),
+            Method::PlaylistsAppend { id } => format!("added {} to the queue", name(*id)),
+            Method::PlaylistsRename { id, name: new } => {
+                format!("renamed {} to \"{new}\"", name(*id))
+            }
+            Method::PlaylistsDelete { id } => format!("deleted {}", name(*id)),
+            Method::PlaylistsSave { name: Some(new) } => format!("saved \"{new}\""),
+            Method::PlaylistsSave { name: None } => match &self.store.queue.playlist {
+                Some(l) => format!("saved \"{}\"", l.name),
+                None => "saved".into(),
+            },
+            m => m.name().to_string(),
+        };
+        self.client.request(method, Tag::Playlist(done));
+    }
+
     /// Sends a command whose result is only used to report errors.
     fn command(&mut self, method: Method) {
         self.clear_info();
@@ -2166,6 +2236,7 @@ impl App {
                 } else {
                     self.queue_view.sync(&self.store.queue);
                 }
+                self.playlists.sync(&self.store.playlists);
                 self.downloads.sync(&self.store);
             }
             ClientMsg::Reply { tag, reply } => self.on_reply(tag, reply),
@@ -2254,6 +2325,11 @@ impl App {
                     self.error(format!("{name}: {}", e.message));
                 }
             }
+            Tag::Playlist(done) => match reply {
+                Ok(_) => self.info(done),
+                Err(e) if e.code == ErrorCode::NameTaken => self.error("name taken".into()),
+                Err(e) => self.error(format!("playlists: {}", e.message)),
+            },
             Tag::LibraryPage(generation, offset) if generation == self.library.generation => {
                 match reply.and_then(parse) {
                     Ok(page) => {
@@ -2557,15 +2633,18 @@ impl App {
             LayerId::Song(_) => &mut SongSub(&mut self.song),
             LayerId::Modal(Modal::Output) => &mut self.output,
             LayerId::Modal(Modal::Source) => &mut SourcePicker(&mut self.recorder),
+            LayerId::Modal(Modal::Name) => &mut NameModal(&mut self.name_prompt),
             LayerId::Pane(Pane::Queue) => &mut self.queue_view,
             LayerId::Pane(Pane::Lyrics) => &mut self.lyrics_pane,
             LayerId::Pane(Pane::Library) => &mut self.library,
+            LayerId::Pane(Pane::Playlists) => &mut self.playlists,
             LayerId::Pane(Pane::Search) => &mut self.search,
             LayerId::Pane(Pane::Jobs) => &mut self.downloads,
             LayerId::Pane(Pane::Logs) => &mut self.logs,
             LayerId::Pane(Pane::Settings) => &mut self.settings_view,
             LayerId::Filter(Pane::Queue) => &mut self.queue_view.pane,
             LayerId::Filter(Pane::Library) => &mut self.library.pane,
+            LayerId::Filter(Pane::Playlists) => &mut self.playlists.pane,
             LayerId::Filter(Pane::Jobs) => &mut self.downloads.pane,
             LayerId::Filter(Pane::Logs) => &mut self.logs.pane,
             LayerId::Filter(Pane::Search) => &mut SearchField(&mut self.search),
@@ -2635,6 +2714,8 @@ mod notice_tests;
 mod now_playing_tests;
 #[cfg(test)]
 mod one_time_tests;
+#[cfg(test)]
+mod playlists_tests;
 #[cfg(test)]
 mod quit_tests;
 #[cfg(test)]

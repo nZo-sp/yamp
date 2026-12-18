@@ -32,7 +32,7 @@ async fn song_modal_opens_from_each_view_and_esc_closes() {
     assert_eq!((app.modals.len(), app.view), (0, View::Library));
 
     // Download: a job finished while connected.
-    app.on_key(alt(KeyCode::Right));
+    app.on_key(alt(KeyCode::Char('4')));
     assert_eq!(app.view, View::Download);
     let job = yamp_proto::DownloadJob {
         id: 1,

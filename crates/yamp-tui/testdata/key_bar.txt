@@ -1,6 +1,6 @@
 ## Queue (Queue)
- ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
- ^       ^^^         ^^^^^^^       ^          ^^^^^       ^       ^
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  w W save  ? help
+ ^       ^^^         ^^^^^^^       ^          ^^^^^       ^       ^^^       ^
  ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
  ^       ^^^         ^^^^^^^       ^          ^^^^^
 
@@ -27,6 +27,18 @@
  ^^^        ^^^        ^
  ↓ ⏎ items  Esc clear  ? help
  ^^^        ^^^        ^
+
+## Playlists (Playlists)
+ ⏎ open  a append  r rename  ? help
+ ^       ^         ^         ^
+ ⏎ open  a append  r rename  ? help
+ ^       ^         ^         ^
+
+## Playlists/Name (Prompts)
+ ⏎ Esc submit/cancel  ? help
+
+ ⏎ Esc submit/cancel  ? help
+
 
 ## Search field (Search field)
  ⏎ search  ↓ results  Esc clear  ? help
@@ -137,25 +149,25 @@
 
 
 ## Help (Queue)
- ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  w W save  ? help
 
  ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
 
 
 ## Quit/Asking (Queue)
- ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  w W save  ? help
 
  ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
 
 
 ## Quit/Stopping (Queue)
- ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  w W save  ? help
 
  ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
 
 
 ## Delete (Queue)
- ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  ? help
+ ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark  i info  w W save  ? help
 
  ⏎ play  Del remove  A-↑ A-↓ move  S shuffle  Ins * mark
 

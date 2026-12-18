@@ -120,7 +120,7 @@ pub fn blocks(id: LayerId) -> bool {
     matches!(
         id,
         LayerId::Overlay(_)
-            | LayerId::Modal(Modal::Output)
+            | LayerId::Modal(Modal::Output | Modal::Name)
             | LayerId::Song(_)
             | LayerId::SettingsEdit
             | LayerId::SettingsDoc
@@ -532,6 +532,10 @@ mod tests {
             ("prompt", pats(&[input::PROMPT_KEYS])),
             ("queue", pats(&[queue::QUEUE_KEYS])),
             ("library", pats(&[library::LIBRARY_KEYS])),
+            (
+                "playlists",
+                pats(&[crate::views::playlists::PLAYLISTS_KEYS]),
+            ),
             ("logs", pats(&[logs::LOGS_KEYS])),
             ("jobs", pats(&[download::JOBS_KEYS])),
             ("search", pats(&[download::SEARCH_KEYS])),
