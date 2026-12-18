@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::theme::{Palette, Theme, UiStyle};
 use crate::views::now_playing::NowPane;
 
 /// Spectrum rates the Settings view offers.
@@ -38,6 +39,10 @@ pub struct TuiSettings {
     pub show_queue: bool,
     /// Ids of the one-time notices already closed (spec 048 D5); unknown ids are kept.
     pub seen_notices: Vec<String>,
+    /// How the TUI is drawn (spec 049 D1): one of [`UiStyle::NAMES`].
+    pub style: String,
+    /// The colour palette (spec 049 D5): one of [`Palette::NAMES`].
+    pub palette: String,
 }
 
 impl Default for TuiSettings {
@@ -51,6 +56,8 @@ impl Default for TuiSettings {
             show_lyrics: true,
             show_queue: true,
             seen_notices: Vec::new(),
+            style: UiStyle::default().name().to_string(),
+            palette: Theme::default().palette.name.to_string(),
         }
     }
 }
@@ -115,6 +122,23 @@ impl TuiSettings {
                 *value = fallback;
             }
         }
+        for (name, value, choices, fallback) in [
+            ("style", &mut self.style, &UiStyle::NAMES[..], default.style),
+            (
+                "palette",
+                &mut self.palette,
+                &Palette::NAMES[..],
+                default.palette,
+            ),
+        ] {
+            if !choices.contains(&value.as_str()) {
+                bad.push(format!(
+                    "{name} {value:?} is not one of {}; using {fallback}",
+                    choices.join("/")
+                ));
+                *value = fallback;
+            }
+        }
         if bad.is_empty() {
             return (self, None);
         }
@@ -139,6 +163,16 @@ impl TuiSettings {
             NowPane::Queue => &mut self.show_queue,
         };
         *flag = !*flag;
+    }
+
+    /// The theme the `style` and `palette` names select (unknown names: the default's
+    /// part; `load` already replaced them).
+    pub fn theme(&self) -> Theme {
+        let default = Theme::default();
+        Theme {
+            style: UiStyle::named(&self.style).unwrap_or(default.style),
+            palette: Palette::named(&self.palette).unwrap_or(default.palette),
+        }
     }
 
     /// The spectrum peak hold and fall times.
@@ -258,6 +292,8 @@ mod tests {
             show_lyrics: false,
             show_queue: true,
             seen_notices: vec!["a".into(), "future-id".into()],
+            style: "filled".into(),
+            palette: "amber".into(),
         };
         s.save(&path).unwrap();
         assert_eq!(TuiSettings::load(&path), (s, None));
@@ -273,6 +309,8 @@ mod tests {
             "spectrum_fps = 25",
             "peak_hold_ms = 450",
             "peak_fall_ms = 0",
+            "style = \"fancy\"",
+            "palette = \"Amber\"",
             "[[x",
         ] {
             std::fs::write(&path, text).unwrap();

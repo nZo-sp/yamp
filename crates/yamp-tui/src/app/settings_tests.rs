@@ -33,6 +33,31 @@ async fn settings_load_and_save() {
 }
 
 #[tokio::test]
+async fn theme_follows_the_settings() {
+    use crate::theme::{AMBER, UiStyle};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("yamp/tui.toml");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "style = \"filled\"\npalette = \"amber\"").unwrap();
+    let (mut app, _rx) = owning_app();
+    assert_eq!(app.theme, Theme::default());
+    app.load_settings(Some(path.clone()));
+    assert_eq!(app.theme.style, UiStyle::Filled);
+    assert_eq!(app.theme.palette, &AMBER);
+    // A changed setting is applied with the next `SettingsChanged`, and saved.
+    app.settings.style = "classic".into();
+    app.run_action(Action::SettingsChanged);
+    assert_eq!(app.theme.style, UiStyle::Classic);
+    assert_eq!(TuiSettings::load(&path).0.style, "classic");
+    // An unknown name falls back to the default with a warning.
+    std::fs::write(&path, "palette = \"neon\"").unwrap();
+    let (mut app, _rx) = owning_app();
+    app.load_settings(Some(path));
+    assert_eq!(app.theme, Theme::default());
+    assert_eq!(app.notice.as_ref().map(|n| n.level), Some(Level::Error));
+}
+
+#[tokio::test]
 async fn pane_toggles_flip_by_key_and_click_and_save() {
     use yamp_proto::PlaybackState as S;
     let dir = tempfile::tempdir().unwrap();

@@ -23,6 +23,7 @@ use crate::route::{
 use crate::settings::TuiSettings;
 use crate::spectrum_sync::{self, SpectrumSync};
 use crate::state::{Conn, CurrentLyrics, LyricsBody, Store};
+use crate::theme::Theme;
 use crate::views::download::{Downloads, RemoteSearch, SearchField};
 use crate::views::eq::{EqAction, EqProfilesPane, EqPrompt};
 use crate::views::library::Library;
@@ -654,6 +655,8 @@ pub struct App {
     /// TUI preferences (`tui.toml`, spec 011 S6); `spectrum_fps` is the rate to subscribe
     /// to while the equalizer is shown.
     pub settings: TuiSettings,
+    /// The style and palette `settings` select; rebuilt whenever they change.
+    pub theme: Theme,
     /// Where `settings` are saved; `None` (tests, no `HOME`) = not saved.
     settings_path: Option<std::path::PathBuf>,
     /// The `spectrum.subscribe` state.
@@ -698,6 +701,7 @@ impl App {
             clicks: Clicks::default(),
             main_area: std::cell::Cell::default(),
             settings: TuiSettings::default(),
+            theme: Theme::default(),
             settings_path: None,
             spectrum: SpectrumSync::default(),
             lyrics_pane: LyricsPane::default(),
@@ -1268,7 +1272,7 @@ impl App {
                 true
             }
             Action::SettingsChanged => {
-                self.apply_peak_times();
+                self.apply_settings();
                 self.save_settings();
                 true
             }
@@ -1890,11 +1894,13 @@ impl App {
             }
         }
         self.settings_path = path;
-        self.apply_peak_times();
+        self.apply_settings();
     }
 
-    /// Hands the peak settings to the spectrum bars.
-    fn apply_peak_times(&mut self) {
+    /// Applies the settings that need more than a read at draw time: the peak times to
+    /// the spectrum bars, and the theme.
+    fn apply_settings(&mut self) {
+        self.theme = self.settings.theme();
         let (hold, fall) = self.settings.peak_times();
         self.store.spectrum.peak_hold = hold;
         self.store.spectrum.peak_fall = fall;

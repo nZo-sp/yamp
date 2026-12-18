@@ -35,7 +35,7 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
   (D6) as `Theme::surface(role)` returning an empty style in classic. Unit tests: each
   `terminal` role equals today's style (accent = `Cyan`+bold title, cursor = `REVERSED`,
   dim = `DIM`, …); names round-trip.
-- [ ] 2. [S] `TuiSettings.style` / `.palette` (strings, defaults `classic`/`terminal`,
+- [x] 2. [S] `TuiSettings.style` / `.palette` (strings, defaults `classic`/`terminal`,
   out-of-range → default + warning via `checked`); `App.theme` rebuilt by
   `App::load_settings` and on every settings change. Tests in `settings_tests.rs`.
 - [ ] 3. [S] Settings view rows `Style` and `Palette` in the TUI group (after `Editor`):
