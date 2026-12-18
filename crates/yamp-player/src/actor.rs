@@ -53,6 +53,9 @@ pub type EqResolver =
 pub enum Command {
     Play,
     PlayTags(TagExpr),
+    /// Replace the queue with these songs, in order, and play the first playable one
+    /// (spec 050, opening a playlist). Empty → `NoMatch`.
+    Replace(Vec<SongId>),
     Pause,
     Toggle,
     Stop,
@@ -453,6 +456,7 @@ impl Actor {
                     .await?;
                 self.queue.play_tags(ids, &mut *self.rng)?
             }
+            Command::Replace(ids) => self.queue.replace(ids)?,
             Command::Pause => self.queue.pause(),
             Command::Stop => self.queue.stop(),
             Command::Next => self.queue.next(),
@@ -1091,6 +1095,50 @@ mod tests {
             .await;
         assert_eq!(errors(&events), 1, "{events:?}");
         assert_eq!(loaded_songs(&events), vec![ok]);
+    }
+
+    #[tokio::test]
+    async fn replace_skips_unplayable_songs_with_one_queue_change() {
+        let mut f = fixture(&[("a.wav", 2_000), ("b.wav", 2_000)], &["bad.mp3"]).await;
+        let (a, b, bad) = (
+            f.id("a.wav").await,
+            f.id("b.wav").await,
+            f.id("bad.mp3").await,
+        );
+        f.player
+            .send(Command::Enqueue {
+                source: Source::Songs(vec![a]),
+                position: EnqueuePosition::End,
+            })
+            .await
+            .unwrap();
+        f.drain();
+        f.player
+            .send(Command::Replace(vec![bad, b, a]))
+            .await
+            .unwrap();
+        let state = f.player.state().await.unwrap();
+        assert_eq!(state.songs, vec![bad, b, a]);
+        assert_eq!((state.current, state.song), (Some(1), Some(b)));
+        assert_eq!(state.status, Status::Playing);
+        let events = f.drain();
+        let changes: Vec<_> = events
+            .iter()
+            .filter(|e| matches!(e, Event::QueueChanged { .. }))
+            .collect();
+        assert_eq!(
+            changes,
+            [&Event::QueueChanged {
+                songs: vec![bad, b, a],
+                current: Some(1),
+            }],
+            "{events:?}"
+        );
+        assert_eq!(errors(&events), 1, "{events:?}");
+
+        let err = f.player.send(Command::Replace(vec![])).await.unwrap_err();
+        assert!(matches!(err, PlayerError::Queue(QueueError::NoMatch)));
+        assert_eq!(f.player.state().await.unwrap().songs, vec![bad, b, a]);
     }
 
     #[tokio::test]

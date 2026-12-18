@@ -36,7 +36,7 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
 - [x] 2. [S] Proto: the DTOs, methods, event and error code from the spec. `Queue.playlist`
   and `Snapshot.playlists` use `#[serde(default)]` and are skipped when empty or `None`.
   Serde tests cover the new shapes, and old JSON without the new fields still parses.
-- [ ] 3. [S] Player: `Command::Replace(ids)`. Empty ids give `NoMatch`. It sets the queue
+- [x] 3. [S] Player: `Command::Replace(ids)`. Empty ids give `NoMatch`. It sets the queue
   and starts at index 0, skipping unplayable songs the same way `next` does, and emits one
   `QueueChanged`. Queue and actor tests.
 - [ ] 4. [L] Daemon: `playlists.rs` with `list`, `get`, `open` (Replace + set the link),
@@ -63,5 +63,8 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
   dispatch answers the `playlists.*` methods with `internal` (TODO in `dispatch.rs`),
   `Queue.playlist` is `None` and `Snapshot.playlists` is empty. The TUI ignores
   `playlists_changed` until part 2.
+- Task 3: `Replace` with the same ids as the queue emits no `QueueChanged` (the actor
+  only emits on a change), so task 4 must broadcast the new link itself in that case.
+  Unplayable songs are skipped by `load_current` (an `error` event each), as for `next`.
 - The `mix` branch also adds migrations after 5. Merging it later means renumbering its
   migrations after master's 8.

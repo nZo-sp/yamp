@@ -129,7 +129,7 @@ impl Queue {
             if ids.is_empty() {
                 return Err(QueueError::EmptyLibrary);
             }
-            return Ok(self.replace(ids, rng));
+            return Ok(self.replace_shuffled(ids, rng));
         }
         Ok(match self.status {
             Status::Playing => Effect::None,
@@ -150,7 +150,17 @@ impl Queue {
         if matches.is_empty() {
             return Err(QueueError::NoMatch);
         }
-        Ok(self.replace(matches, rng))
+        Ok(self.replace_shuffled(matches, rng))
+    }
+
+    /// Replaces the queue with `ids` in this order and plays from index 0 (opening a
+    /// playlist, spec 050). The actor skips unplayable songs as it does for `next`.
+    pub fn replace(&mut self, ids: Vec<SongId>) -> Result<Effect, QueueError> {
+        if ids.is_empty() {
+            return Err(QueueError::NoMatch);
+        }
+        self.songs = ids;
+        Ok(self.start_at(0))
     }
 
     pub fn pause(&mut self) -> Effect {
@@ -426,7 +436,7 @@ impl Queue {
         self.enqueue(ids, position)
     }
 
-    fn replace(&mut self, mut ids: Vec<SongId>, rng: &mut dyn Rng) -> Effect {
+    fn replace_shuffled(&mut self, mut ids: Vec<SongId>, rng: &mut dyn Rng) -> Effect {
         shuffle(&mut ids, rng);
         self.songs = ids;
         self.start_at(0)
@@ -559,6 +569,26 @@ mod tests {
         let mut q = Queue::new();
         assert_eq!(q.play_tags(ids(&[5]), &mut ZeroRng), Ok(Effect::Load));
         assert_eq!(raw(&q), [5]);
+    }
+
+    // --- replace ---
+
+    #[test]
+    fn replace_keeps_the_order_and_starts_at_0() {
+        let mut q = playing(3, 2);
+        q.pause();
+        assert_eq!(q.replace(ids(&[9, 7, 9])), Ok(Effect::Load));
+        assert_eq!(raw(&q), [9, 7, 9]);
+        assert_eq!(q.current(), Some(0));
+        assert_eq!(q.status(), Status::Playing);
+    }
+
+    #[test]
+    fn replace_with_nothing_leaves_state_unchanged() {
+        let mut q = playing(3, 1);
+        assert_eq!(q.replace(Vec::new()), Err(QueueError::NoMatch));
+        assert_eq!(raw(&q), [1, 2, 3]);
+        assert_eq!(q.current(), Some(1));
     }
 
     #[test]

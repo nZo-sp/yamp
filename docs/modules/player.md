@@ -18,7 +18,8 @@ position live in the actor and engine, not here.
 Every command mutates the queue and returns an `Effect` for the engine:
 `None | Load` (play `current_song()` from 0) `| Restart` (seek 0 and play) `| Resume | Pause | Stop`.
 
-Commands: `play(all_playable, rng)`, `play_tags(matches, rng)`, `pause`, `toggle`, `stop`,
+Commands: `play(all_playable, rng)`, `play_tags(matches, rng)`, `replace(ids)` (spec 050:
+the queue becomes `ids` in order, `start_at(0)`), `pause`, `toggle`, `stop`,
 `next`, `prev(position_ms)`, `set_loop(Option<bool>)`, `clear`,
 `enqueue(ids, position)` / `enqueue_shuffled(ids, position, rng)`, `remove(index)`,
   `remove_many(indices)`, `remove_songs(ids)`, `move_entry(from, to)`, `shuffle(rng)`, `jump(index)`. `shuffle` keeps
@@ -47,7 +48,7 @@ Choices where the spec is silent:
 - `shuffle`: current song and index stay fixed; queue order changes through `QueueChanged`,
   while playback status, position, and loop mode are unchanged.
 - `jump`: `start_at(index)` (Playing, `Load`), even for the current entry.
-- Empty input: `play_tags` / `enqueue` give `QueueError::NoMatch`, and `play` on an empty
+- Empty input: `play_tags` / `replace` / `enqueue` give `QueueError::NoMatch`, and `play` on an empty
   queue with an empty library gives `EmptyLibrary`. State is unchanged in both cases.
 
 ## Player actor
@@ -62,7 +63,7 @@ starts the engine and a tokio task (must run inside a runtime). It owns the `Que
   direct); `active_output()` → the
   engine's `ActiveOutput` (read directly, already updated when `SetOutput` returns). The
   handles share the `Arc<Engine>`; the actor ends when all handles drop.
-- `Command`: `Play | PlayTags(TagExpr) | Pause | Toggle | Stop | Next | Prev | Seek(ms) |
+- `Command`: `Play | PlayTags(TagExpr) | Replace(ids) | Pause | Toggle | Stop | Next | Prev | Seek(ms) |
    SetVolume(u8) | SetLoop(Option<bool>) | Clear | Remove(index) | RemoveMany(indices) | RemoveSongs(ids) | Move { from, to } | Shuffle | Jump(index) | Enqueue { source: Songs(ids) | Tags(expr), position }
   | SetLibraryRoot(path)` (new folder for resolving `rel_path`; the loaded song keeps playing)
   | SetOutput(Option<id>)` (`engine.set_device` on the blocking pool; queue untouched)
