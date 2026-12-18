@@ -49,7 +49,7 @@ the REST routes and the events (spec D1–D10, *Data*, *Wire*). The TUI is
   - Map `NameTaken` to `name_taken`.
   - Dispatch tests cover each method, the D4 link lifetime, dirty → clean after undoing an
     edit, and save as re-linking the queue.
-- [ ] 5. [S] HTTP: route tests (the `ROUTES` entries and `name_taken` → 409 came with
+- [x] 5. [S] HTTP: route tests (the `ROUTES` entries and `name_taken` → 409 came with
   task 2, since the index test needs a route for every method).
 - [ ] 6. [S] One e2e WS test (save as → `playlists_changed`, open → `queue_changed` with
   the link, edit → dirty). Update the module docs, `docs/reference.md` and the

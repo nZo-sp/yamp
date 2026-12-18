@@ -224,6 +224,74 @@ async fn queue_routes() {
 }
 
 #[tokio::test]
+async fn playlist_routes() {
+    let a = app(&["a.wav", "b.wav"]).await;
+    let (sa, sb) = (a.id("a.wav").await, a.id("b.wav").await);
+    assert_eq!(
+        a.err("POST", "/playlists/save", json!({})).await,
+        e(400, "invalid_params")
+    );
+    a.ok("POST", "/queue", json!({"songs": [sa, sb]})).await;
+    let v = a
+        .ok("POST", "/playlists/save", json!({"name": "Road trip"}))
+        .await;
+    let id = v["id"].as_i64().unwrap();
+    assert_eq!((&v["name"], &v["songs"]), (&json!("Road trip"), &json!(2)));
+    assert_eq!(
+        a.err("POST", "/playlists/save", json!({"name": "ROAD TRIP"}))
+            .await,
+        e(409, "name_taken")
+    );
+    let v = a.ok("GET", "/queue", Value::Null).await;
+    assert_eq!(
+        v["playlist"],
+        json!({"id": id, "name": "Road trip", "dirty": false})
+    );
+
+    let v = a.ok("GET", "/playlists", Value::Null).await;
+    assert_eq!(v.as_array().unwrap().len(), 1);
+    let v = a.ok("GET", &format!("/playlists/{id}"), Value::Null).await;
+    assert_eq!(v["info"]["id"], id);
+    assert_eq!(v["songs"][1]["id"], sb);
+
+    let v = a
+        .ok("POST", &format!("/playlists/{id}/append"), json!({}))
+        .await;
+    assert_eq!(v["songs"].as_array().unwrap().len(), 4);
+    assert_eq!(v["playlist"]["dirty"], true);
+    let v = a.ok("POST", "/playlists/save", json!({})).await;
+    assert_eq!(v["songs"], 4);
+    let v = a
+        .ok("POST", &format!("/playlists/{id}/open"), json!({}))
+        .await;
+    assert_eq!(
+        (&v["current"], &v["playlist"]["dirty"]),
+        (&json!(0), &json!(false))
+    );
+
+    let v = a
+        .ok(
+            "POST",
+            &format!("/playlists/{id}/rename"),
+            json!({"name": "Summer"}),
+        )
+        .await;
+    assert_eq!(v["name"], "Summer");
+    a.ok("DELETE", &format!("/playlists/{id}"), Value::Null)
+        .await;
+    let v = a.ok("GET", "/queue", Value::Null).await;
+    assert!(v.get("playlist").is_none(), "{v}");
+    assert_eq!(
+        a.err("GET", &format!("/playlists/{id}"), Value::Null).await,
+        e(404, "not_found")
+    );
+    assert_eq!(
+        a.err("DELETE", "/playlists/x", Value::Null).await,
+        e(400, "invalid_params")
+    );
+}
+
+#[tokio::test]
 async fn library_routes() {
     let a = app(&["x/a.wav", "x/b.wav", "y/c.wav"]).await;
     let v = a
