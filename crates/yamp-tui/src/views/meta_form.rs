@@ -12,6 +12,7 @@ use yamp_proto::{Method, Song, SongId};
 
 use super::input::{FORM_TEXT_KEYS, Prompt, PromptKey};
 use crate::route::{Binding, KeyPat, Phase, lookup};
+use crate::theme::Theme;
 
 const LABELS: [&str; 5] = ["title", "artist", "album", "year", "genre"];
 
@@ -100,9 +101,8 @@ impl Fields {
 
     /// The fields in a bordered block titled `title`, the terminal cursor in the focused
     /// one.
-    pub fn draw(&self, f: &mut Frame, area: Rect, title: &str) {
-        let block = super::block().title(format!(" {title} "));
-        let inner = block.inner(area);
+    pub fn draw(&self, f: &mut Frame, area: Rect, title: &str, theme: &Theme) {
+        let inner = theme.boxed(f, area, format!(" {title} "));
         let label_w = self
             .fields
             .iter()
@@ -122,7 +122,7 @@ impl Fields {
             };
             Line::from(vec![label, Span::raw(p.text.as_str())])
         });
-        f.render_widget(Paragraph::new(lines.collect::<Vec<_>>()).block(block), area);
+        f.render_widget(Paragraph::new(lines.collect::<Vec<_>>()), inner);
         if let Some(p) = self.fields.get(self.focus) {
             let x = inner.x + (1 + label_w + p.cursor()) as u16;
             let y = inner.y + (self.focus - top) as u16;
@@ -209,8 +209,8 @@ impl MetaForm {
         }))
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect) {
-        self.fields.draw(f, area, "Edit metadata");
+    pub fn draw(&self, f: &mut Frame, area: Rect, theme: &Theme) {
+        self.fields.draw(f, area, "Edit metadata", theme);
     }
 }
 

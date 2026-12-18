@@ -15,6 +15,7 @@ use super::{Action, fmt_ago, fmt_ms, now_secs};
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, SongLayer, lookup};
+use crate::theme::Theme;
 
 #[derive(Debug, Default)]
 pub struct SongView {
@@ -237,7 +238,7 @@ impl SongView {
         self.scroll = self.scroll.saturating_add_signed(rows);
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, theme: &Theme) {
         let Some(d) = &self.detail else {
             let msg = if self.loading {
                 " loading…"
@@ -281,9 +282,10 @@ impl SongView {
         f.render_widget(Paragraph::new(head_lines), head);
 
         if let Some(form) = &self.form {
-            form.draw(f, body);
+            form.draw(f, body, theme);
             f.render_widget(
-                super::hints(&[("Tab ↑↓", "field"), ("⏎", "save"), ("Esc", "cancel")])
+                theme
+                    .hints(&[("Tab ↑↓", "field"), ("⏎", "save"), ("Esc", "cancel")])
                     .spans
                     .into_iter()
                     .chain([Span::raw("  empty clears").dim()])
@@ -294,23 +296,19 @@ impl SongView {
         }
         let [tags_area, lyrics_area] =
             Layout::horizontal([Constraint::Length(28), Constraint::Min(0)]).areas(body);
-        let tag_block = super::block().title(format!(" Tags ({}) ", s.tags.len()));
+        let tags_inner = theme.boxed(f, tags_area, format!(" Tags ({}) ", s.tags.len()));
         if s.tags.is_empty() {
-            f.render_widget(
-                Paragraph::new(" none: t adds one").dim().block(tag_block),
-                tags_area,
-            );
+            f.render_widget(Paragraph::new(" none: t adds one").dim(), tags_inner);
         } else {
             let items = s.tags.iter().map(|t| ListItem::new(format!(" {t}")));
             let list = List::new(items)
-                .block(tag_block)
                 .style(Style::new().fg(Color::Cyan))
                 .highlight_style(Style::new().reversed());
             let mut state = ListState::default().with_selected(Some(self.selected_tag));
-            f.render_stateful_widget(list, tags_area, &mut state);
+            f.render_stateful_widget(list, tags_inner, &mut state);
             let first = state.offset();
             let list = ListId::SongTags;
-            hits.push(super::block().inner(tags_area), Hit::List { list, first });
+            hits.push(tags_inner, Hit::List { list, first });
         }
 
         let (lyrics_title, text) = match &d.lyrics {
@@ -338,19 +336,14 @@ impl SongView {
                 .wrap(Wrap { trim: false })
                 .scroll((self.scroll, 0))
         };
-        f.render_widget(
-            lyrics.block(super::block().title(lyrics_title)),
-            lyrics_area,
-        );
+        let lyrics_inner = theme.boxed(f, lyrics_area, lyrics_title);
+        f.render_widget(lyrics, lyrics_inner);
         let list = ListId::SongLyrics;
-        hits.push(
-            super::block().inner(lyrics_area),
-            Hit::List { list, first: 0 },
-        );
+        hits.push(lyrics_inner, Hit::List { list, first: 0 });
 
         if self.confirm_reset {
             let mut line = Line::from(" Reset play stats?  ").bold();
-            line.extend(super::hints(&[("y", "reset"), ("n/Esc", "keep")]).spans);
+            line.extend(theme.hints(&[("y", "reset"), ("n/Esc", "keep")]).spans);
             f.render_widget(line, footer);
         } else if let Some(p) = &self.prompt {
             p.draw(f, footer);
@@ -372,7 +365,7 @@ impl SongView {
                 ("J/K", "scroll lyrics"),
                 ("Esc", "close"),
             ]);
-            f.render_widget(super::hints(&entries), footer);
+            f.render_widget(theme.hints(&entries), footer);
         }
     }
 }

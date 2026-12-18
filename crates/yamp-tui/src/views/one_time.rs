@@ -13,6 +13,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
 use crate::route::{Binding, KeyPat, Phase, lookup};
+use crate::theme::Theme;
 
 /// A notice's fixed content.
 #[derive(Debug, PartialEq, Eq)]
@@ -113,7 +114,7 @@ impl OneTimeNotices {
 }
 
 /// Draws `n` centred in `area`, over the backdrop.
-pub fn draw(f: &mut Frame, area: Rect, n: &OneTimeNotice) {
+pub fn draw(f: &mut Frame, area: Rect, n: &OneTimeNotice, theme: &Theme) {
     let width = 64.min(area.width);
     // Inside the border and a 1-cell margin each side.
     let inner_w = usize::from(width.saturating_sub(4).max(1));
@@ -125,7 +126,7 @@ pub fn draw(f: &mut Frame, area: Rect, n: &OneTimeNotice) {
         text.extend(super::wrap(p, inner_w).into_iter().map(Line::raw));
     }
     text.push(Line::raw(""));
-    text.push(super::hints(&[("⏎/Esc", "close")]).centered());
+    text.push(theme.hints(&[("⏎/Esc", "close")]).centered());
     let height = (text.len() as u16 + 2).min(area.height);
     let [r] = Layout::horizontal([Constraint::Length(width)])
         .flex(Flex::Center)
@@ -133,7 +134,7 @@ pub fn draw(f: &mut Frame, area: Rect, n: &OneTimeNotice) {
     let [r] = Layout::vertical([Constraint::Length(height)])
         .flex(Flex::Center)
         .areas(r);
-    let inner = super::floating(f, area, r, &format!(" {} ", n.title));
+    let inner = theme.floating(f, area, r, &format!(" {} ", n.title));
     let inner = inner.inner(Margin::new(1, 0));
     f.render_widget(Paragraph::new(text), inner);
 }

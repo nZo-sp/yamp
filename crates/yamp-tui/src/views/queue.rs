@@ -138,9 +138,7 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     app.hits.push(area, Hit::Pane(Pane::Queue));
     let focused = app.focused(Pane::Queue);
     let title = format!(" Queue ({}) ", queue.songs.len());
-    let block = super::pane_block(title, focused);
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let inner = app.theme.pane(f, area, title, focused);
     let width = queue.songs.len().to_string().len();
     let accent = Style::new().fg(Color::Green).bold();
     app.queue_view.pane.draw(

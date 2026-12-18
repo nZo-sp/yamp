@@ -794,9 +794,7 @@ fn draw_profiles(f: &mut Frame, area: Rect, app: &App) {
     let view = &app.eq.view;
     let focused = app.focused(Pane::EqProfiles);
     app.hits.push(area, Hit::Pane(Pane::EqProfiles));
-    let block = super::pane_block(" Profiles ", focused);
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let inner = app.theme.pane(f, area, " Profiles ", focused);
     let edited = view.edited.clone().unwrap_or_default();
     view.profiles.draw(
         f,
@@ -857,9 +855,9 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &App) {
     let view = &app.eq.view;
     let focused = app.focused(Pane::EqEditor);
     app.hits.push(area, Hit::Pane(Pane::EqEditor));
-    let block = super::pane_block(editor_title(view, &app.store.eq), focused);
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let inner = app
+        .theme
+        .pane(f, area, editor_title(view, &app.store.eq), focused);
     if inner.height < EDITOR_MIN_HEIGHT - 2 || inner.width < 20 {
         return;
     }
@@ -1027,9 +1025,7 @@ fn draw_spectrum(f: &mut Frame, area: Rect, app: &App) {
         || " Spectrum (after EQ) ".to_owned(),
         |n| format!(" Spectrum (after EQ) · {n} "),
     );
-    let block = super::block().title(title).border_style(Style::new().dim());
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let inner = app.theme.pane(f, area, title, false);
     if inner.height < 2 {
         return;
     }

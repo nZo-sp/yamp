@@ -31,7 +31,7 @@ use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
 use crate::settings::{FPS_CHOICES, PEAK_FALL_CHOICES, PEAK_HOLD_CHOICES, TuiSettings};
-use crate::theme::{Palette, UiStyle};
+use crate::theme::{Palette, Theme, UiStyle};
 
 /// What the daemon rows show (D4).
 #[derive(Debug, Clone, Copy)]
@@ -1106,12 +1106,10 @@ impl Settings {
         (tui, daemon): (&TuiSettings, Daemon),
         (audio, jobs): (&AudioStatus, &BTreeMap<u64, DownloadJob>),
         hits: &Hits,
-        focused: bool,
+        (focused, theme): (bool, &Theme),
     ) {
         hits.push(area, Hit::Pane(Pane::Settings));
-        let block = super::pane_block(" Settings ", focused);
-        let inner = block.inner(area);
-        f.render_widget(block, area);
+        let inner = theme.pane(f, area, " Settings ", focused);
         let [_, value_cell] = ratatui::layout::Layout::horizontal(COLUMNS)
             .spacing(1)
             .areas(inner);
@@ -1315,10 +1313,10 @@ impl Settings {
         if let Some(Edit::Pick(cursor)) = &self.edit
             && let Some((choices, current)) = item.choices(tui, daemon, audio)
         {
-            draw_pick(f, area, item, &choices, current, *cursor);
+            draw_pick(f, area, item, &choices, current, *cursor, theme);
         }
         if self.doc_open {
-            draw_doc(f, area, item);
+            draw_doc(f, area, item, theme);
         }
     }
 }
@@ -1354,6 +1352,7 @@ fn draw_pick(
     choices: &[String],
     current: usize,
     cursor: usize,
+    theme: &Theme,
 ) {
     use ratatui::layout::{Flex, Layout};
     let title = format!(" {} (Esc cancels) ", item.label());
@@ -1370,7 +1369,7 @@ fn draw_pick(
     let [r] = Layout::vertical([Constraint::Length(height)])
         .flex(Flex::Center)
         .areas(r);
-    let inner = super::floating(f, area, r, &title);
+    let inner = theme.floating(f, area, r, &title);
     let lines: Vec<Line> = choices
         .iter()
         .enumerate()
@@ -1385,7 +1384,7 @@ fn draw_pick(
 
 /// The `?` modal (spec 035 D3): a centered popup over `area` with `item`'s doc, values,
 /// file and keys, clamped to `area` (cut at the bottom when it doesn't fit).
-fn draw_doc(f: &mut Frame, area: Rect, item: Item) {
+fn draw_doc(f: &mut Frame, area: Rect, item: Item, theme: &Theme) {
     use ratatui::layout::{Flex, Layout};
     let width = 74.min(area.width);
     // Border plus one cell of padding each side.
@@ -1414,7 +1413,11 @@ fn draw_doc(f: &mut Frame, area: Rect, item: Item) {
         }
     }
     lines.push(Line::raw(""));
-    lines.push(super::hints(&[("?", "all key help"), ("any key", "closes")]).centered());
+    lines.push(
+        theme
+            .hints(&[("?", "all key help"), ("any key", "closes")])
+            .centered(),
+    );
     let height = (lines.len() as u16 + 2).min(area.height);
     let [r] = Layout::horizontal([Constraint::Length(width)])
         .flex(Flex::Center)
@@ -1422,7 +1425,7 @@ fn draw_doc(f: &mut Frame, area: Rect, item: Item) {
     let [r] = Layout::vertical([Constraint::Length(height)])
         .flex(Flex::Center)
         .areas(r);
-    let inner = super::floating(f, area, r, &format!(" {} ", item.label()));
+    let inner = theme.floating(f, area, r, &format!(" {} ", item.label()));
     let inner = inner.inner(ratatui::layout::Margin::new(1, 0));
     f.render_widget(Paragraph::new(lines), inner);
 }

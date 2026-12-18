@@ -19,6 +19,7 @@ use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
 use crate::state::Store;
+use crate::theme::Theme;
 
 #[derive(Debug, Default)]
 pub struct Downloads {
@@ -106,15 +107,29 @@ impl Downloads {
         store.downloaded_songs.get(id).copied()
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect, store: &Store, hits: &Hits, focused: bool) {
+    pub fn draw(
+        &self,
+        f: &mut Frame,
+        area: Rect,
+        store: &Store,
+        hits: &Hits,
+        focused: bool,
+        theme: &Theme,
+    ) {
         hits.push(area, Hit::Pane(Pane::Jobs));
-        self.draw_jobs(f, area, store, hits, focused);
+        self.draw_jobs(f, area, store, hits, focused, theme);
     }
 
-    fn draw_jobs(&self, f: &mut Frame, area: Rect, store: &Store, hits: &Hits, focused: bool) {
-        let block = super::pane_block(" Downloads ", focused);
-        let inner = block.inner(area);
-        f.render_widget(block, area);
+    fn draw_jobs(
+        &self,
+        f: &mut Frame,
+        area: Rect,
+        store: &Store,
+        hits: &Hits,
+        focused: bool,
+        theme: &Theme,
+    ) {
+        let inner = theme.pane(f, area, " Downloads ", focused);
         let [provider_w, state_w, title_w, detail_w] = columns(inner.width);
         let cell = |text: &str, w: u16, marks: &[usize], base: Style| {
             let cut = fit(text, usize::from(w));
@@ -465,15 +480,13 @@ impl RemoteSearch {
         text
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool, theme: &Theme) {
         hits.push(area, Hit::Pane(Pane::Search));
         let title = match self.remote_provider.as_str() {
             "" => " Search ".to_string(),
             p => format!(" Search ({p}) "),
         };
-        let block = super::pane_block(title, focused);
-        let inner = block.inner(area);
-        f.render_widget(block, area);
+        let inner = theme.pane(f, area, title, focused);
         let empty = if let Some(e) = &self.error {
             format!("⚠ {e}")
         } else if self.providers.is_empty() && self.providers_for.is_some() {
@@ -570,9 +583,15 @@ pub fn draw_view(f: &mut Frame, area: Rect, app: &crate::app::App) {
     let [top, bottom] =
         Layout::vertical([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
     app.search
-        .draw(f, top, &app.hits, app.focused(Pane::Search));
-    app.downloads
-        .draw(f, bottom, &app.store, &app.hits, app.focused(Pane::Jobs));
+        .draw(f, top, &app.hits, app.focused(Pane::Search), &app.theme);
+    app.downloads.draw(
+        f,
+        bottom,
+        &app.store,
+        &app.hits,
+        app.focused(Pane::Jobs),
+        &app.theme,
+    );
 }
 
 /// Column widths for `width` cells (one-cell gaps): provider, state, title, detail.
@@ -1078,7 +1097,7 @@ mod tests {
         s.set_remote(vec![track("r1"), track("r2")]);
         s.mark("r2".into(), Some(3));
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(50, 8)).unwrap();
-        t.draw(|f| s.draw(f, f.area(), &Hits::default(), true))
+        t.draw(|f| s.draw(f, f.area(), &Hits::default(), true, &Theme::default()))
             .unwrap();
         let buf = t.backend().buffer();
         let rows: Vec<String> = (0..8)

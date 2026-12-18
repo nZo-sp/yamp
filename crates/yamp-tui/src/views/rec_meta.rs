@@ -16,7 +16,6 @@ use yamp_proto::{Method, SegmentMeta};
 use super::Action;
 use super::input::{FORM_TEXT_KEYS, Prompt, PromptKey};
 use super::meta_form::{FIELD_KEYS, FieldKey, Fields, FieldsKey};
-use super::pane_block;
 use super::rec_editor::{EditState, GapParams};
 use super::recorder::RecorderView;
 use crate::app::{App, Pane};
@@ -438,13 +437,11 @@ pub fn draw_meta(f: &mut Frame, area: Rect, app: &App, e: &EditState, name: &str
     app.hits.push(area, Hit::Pane(Pane::RecMeta));
     let v = &app.recorder;
     if let Some(form) = &v.form {
-        form.draw(f, area, "Detect gaps");
+        form.draw(f, area, "Detect gaps", &app.theme);
         return;
     }
     let focused = app.focused(Pane::RecMeta);
-    let block = pane_block(" Metadata ", focused);
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let inner = app.theme.pane(f, area, " Metadata ", focused);
     // The lines, and the metadata row each one shows (headers show none).
     let mut lines = vec![row(
         "name",

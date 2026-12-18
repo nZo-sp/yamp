@@ -18,7 +18,7 @@ use super::input::{Prompt, PromptKey};
 use super::list_pane::{ListAction, ListPane, highlighted, list_moves};
 use super::now_playing::{KEY_HEIGHT, SEGMENTS, draw_keycap, level_meters};
 use super::rec_editor::{self, EditState};
-use super::{Action, block, fit, fmt_ago, fmt_ms, now_secs, pane_block};
+use super::{Action, fit, fmt_ago, fmt_ms, now_secs};
 use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
 use crate::notice::Level;
@@ -427,9 +427,7 @@ fn draw_sessions(f: &mut Frame, area: Rect, app: &App) {
     app.hits.push(area, Hit::Pane(Pane::RecSessions));
     let focused = app.focused(Pane::RecSessions);
     let v = &app.recorder;
-    let block = pane_block(" Sessions ", focused);
-    let mut inner = block.inner(area);
-    f.render_widget(block, area);
+    let mut inner = app.theme.pane(f, area, " Sessions ", focused);
     if let Some((_, prompt)) = &v.rename {
         let row = Rect { height: 1, ..inner };
         prompt.draw(f, row);
@@ -464,9 +462,7 @@ fn draw_deck(f: &mut Frame, area: Rect, app: &App) {
     // The title (the source line) opens the picker too.
     let title_area = Rect::new(area.x + 1, area.y, title.width() as u16, 1).intersection(area);
     app.hits.push(title_area, Hit::Rec(RecKey::Source));
-    let block = block().title(title);
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let inner = app.theme.boxed(f, area, title);
     let keys_h = if inner.height > KEY_HEIGHT {
         KEY_HEIGHT
     } else {
@@ -738,7 +734,9 @@ pub fn draw_source_popup(f: &mut Frame, area: Rect, app: &App) {
     let [popup] = Layout::vertical([Constraint::Length(height)])
         .flex(Flex::Center)
         .areas(popup);
-    let inner = super::floating(f, area, popup, " Record from (Esc cancels) ");
+    let inner = app
+        .theme
+        .floating(f, area, popup, " Record from (Esc cancels) ");
     let Some(cursor) = v.picker else {
         f.render_widget(Paragraph::new("loading…").dim(), inner);
         return;

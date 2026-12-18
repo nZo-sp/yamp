@@ -28,7 +28,7 @@ use yamp_proto::{Method, RecordingSession, Segment, SegmentMeta, Waveform};
 
 use super::recorder::RecorderView;
 use super::waveform::{self, Wave};
-use super::{Action, fit, fmt_ms, pane_block};
+use super::{Action, fit, fmt_ms};
 use crate::app::{App, Pane};
 use crate::mouse::{Hit, ListId};
 use crate::notice::Level;
@@ -726,7 +726,9 @@ fn zoom_label(ed: &Editor, width: u16) -> String {
 pub fn draw_wave(f: &mut Frame, area: Rect, app: &App, e: &EditState, name: &str) {
     app.hits.push(area, Hit::Pane(Pane::RecWave));
     let focused = app.focused(Pane::RecWave);
-    let block = pane_block(
+    let inner = app.theme.pane(
+        f,
+        area,
         Line::from(vec![
             Span::raw(" Editor · ").bold(),
             Span::raw(name.to_string()),
@@ -734,8 +736,6 @@ pub fn draw_wave(f: &mut Frame, area: Rect, app: &App, e: &EditState, name: &str
         ]),
         focused,
     );
-    let inner = block.inner(area);
-    f.render_widget(block, area);
     if inner.is_empty() {
         return;
     }
@@ -822,9 +822,9 @@ pub fn draw_segments(f: &mut Frame, area: Rect, app: &App, e: &EditState) {
     app.hits.push(area, Hit::Pane(Pane::RecSegments));
     let focused = app.focused(Pane::RecSegments);
     let n = e.ed.segments.len();
-    let block = pane_block(format!(" Segments ({n}) "), focused);
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let inner = app
+        .theme
+        .pane(f, area, format!(" Segments ({n}) "), focused);
     if inner.is_empty() {
         return;
     }

@@ -41,7 +41,7 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
 - [x] 3. [S] Settings view rows `Style` and `Palette` in the TUI group (after `Editor`):
   label, help text, `tui.toml style` / `palette` source, picker choices; choosing applies
   and saves (`Action::SettingsChanged`). Tests: pick → `App.theme` changes, file saved.
-- [ ] 4. [M] Chrome API, classic only: `theme` gains `pane(f, area, title, focused) →
+- [x] 4. [M] Chrome API, classic only: `theme` gains `pane(f, area, title, focused) →
   inner`, `floating`, `backdrop`, `fill`; `views::block`/`pane_block`/`floating`/`popup`
   become thin calls into it and every caller passes the theme. Nav (conn colours →
   `success`/`warning`/`error`, current item → `cursor`), key bar (`accent`/`on_accent`),
@@ -62,3 +62,6 @@ Invariant for every task: with classic + `terminal` the rendered buffers are unc
   `done`.
 
 ## Review notes
+- Task 4 added `Theme::boxed` (plain border, never focused: player box, deck, song
+  modal parts, meta form). `views::block` (re-export of `theme::block`) is still used by
+  the nav pane and toast (task 5) and the display window (part 2).

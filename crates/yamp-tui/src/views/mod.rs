@@ -24,11 +24,10 @@ mod spectrum;
 pub mod waveform;
 
 use ratatui::Frame;
-use ratatui::buffer::Buffer;
-use ratatui::layout::{Constraint, Layout, Margin, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Clear, Paragraph};
 
 use yamp_proto::{Method, SongId};
 
@@ -37,6 +36,7 @@ use crate::mouse::Hit;
 use crate::notice::Level;
 use crate::route::Flow;
 use crate::state::Conn;
+use crate::theme::Theme;
 use crate::views::now_playing::Button;
 use crate::views::quit::{Answer, QuitPrompt};
 
@@ -164,7 +164,10 @@ pub fn draw(f: &mut Frame, app: &App) {
     draw_nav(f, nav, app);
     app.main_area.set(main);
     if app.store.status.is_none() {
-        f.render_widget(Paragraph::new("waiting for the daemon…").dim(), main);
+        f.render_widget(
+            Paragraph::new("waiting for the daemon…").style(app.theme.palette.dim),
+            main,
+        );
     } else {
         // Every view but Now playing (which has the box) and the Recorder (its deck) starts
         // with the mini player (D6).
@@ -182,7 +185,9 @@ pub fn draw(f: &mut Frame, app: &App) {
             View::Download => download::draw_view(f, area, app),
             View::Recorder => recorder::draw_view(f, area, app),
             View::Eq => eq::draw_view(f, area, app),
-            View::Logs => app.logs.draw(f, area, &app.hits, app.focused(Pane::Logs)),
+            View::Logs => app
+                .logs
+                .draw(f, area, &app.hits, app.focused(Pane::Logs), &app.theme),
             View::Settings => app.settings_view.draw(
                 f,
                 area,
@@ -192,15 +197,15 @@ pub fn draw(f: &mut Frame, app: &App) {
                 ),
                 (&app.store.audio, &app.store.downloads),
                 &app.hits,
-                app.focused(Pane::Settings),
+                (app.focused(Pane::Settings), &app.theme),
             ),
         }
         for (i, modal) in app.modals.as_slice().iter().enumerate() {
             app.hits.set_layer(i + 1);
             match modal {
                 Modal::Song => {
-                    let inner = popup(f, main, " Song (Esc closes) ");
-                    app.song.draw(f, inner, &app.hits);
+                    let inner = app.theme.popup(f, main, " Song (Esc closes) ");
+                    app.song.draw(f, inner, &app.hits, &app.theme);
                 }
                 Modal::Output => {
                     now_playing::draw_output_popup(f, main, app);
@@ -212,19 +217,19 @@ pub fn draw(f: &mut Frame, app: &App) {
     draw_key_bar(f, bar, app);
     // A popup owns the keys: its own hints say them, so the global bar steps back.
     if app.popup_open() || app.one_time.open().is_some() {
-        backdrop(f.buffer_mut(), bar);
+        app.theme.backdrop(f.buffer_mut(), bar);
     }
     if app.help {
-        help::draw(f, main, app.view);
+        help::draw(f, main, app.view, &app.theme);
     }
     if let Some(n) = app.one_time.open() {
-        one_time::draw(f, main, n);
+        one_time::draw(f, main, n, &app.theme);
     }
-    draw_quit(f, main, app.quit.prompt());
-    draw_delete(f, main, app.delete_prompt.as_ref());
+    draw_quit(f, main, app.quit.prompt(), &app.theme);
+    draw_delete(f, main, app.delete_prompt.as_ref(), &app.theme);
     // Last, so no backdrop dims it.
     if let Some(n) = &app.notice {
-        draw_toast(f, main, n);
+        draw_toast(f, main, n, &app.theme);
     }
 }
 
@@ -243,104 +248,31 @@ pub fn fit(text: &str, width: usize) -> String {
     out
 }
 
-/// The TUI accent: focused panes, popup titles and key hints, things switched on.
-pub const ACCENT: Color = Color::Cyan;
-
-/// A bordered block with rounded corners: the one border style of the TUI.
-pub fn block() -> Block<'static> {
-    Block::bordered().border_type(BorderType::Rounded)
-}
-
-/// A pane's bordered block (F1): bold accent border and title when `focused`, dim when
-/// not (popups take the focus, so no pane is focused under one).
-pub fn pane_block<'a>(title: impl Into<Line<'a>>, focused: bool) -> Block<'a> {
-    let b = block().title(title);
-    if focused {
-        let accent = Style::new().fg(ACCENT).bold();
-        b.border_style(accent).title_style(accent)
-    } else {
-        b.border_style(Style::new().dim())
-    }
-}
-
-/// A popup's key hints: each entry's keys black on cyan (like the key bar), then its
-/// label in plain text, entries two cells apart. Bright, so they stand out from the
-/// dimmed key bar while a popup is open.
-pub fn hints(entries: &[(&str, &str)]) -> Line<'static> {
-    let key_style = Style::new().fg(Color::Black).bg(ACCENT).bold();
-    let mut spans = Vec::new();
-    for (i, (keys, label)) in entries.iter().enumerate() {
-        spans.push(Span::raw(if i == 0 { " " } else { "  " }));
-        spans.push(Span::styled(keys.to_string(), key_style));
-        spans.push(Span::raw(format!(" {label}")));
-    }
-    Line::from(spans)
-}
-
-/// Clears a box over `area` (2-cell margin left/right, 1 top/bottom), draws it as a
-/// floating box (see [`floating`]) and returns the inside.
-fn popup(f: &mut Frame, area: Rect, title: &str) -> Rect {
-    floating(f, area, area.inner(Margin::new(2, 1)), title)
-}
-
-/// Draws a box over `r` that floats above the view (P1): the backdrop (see [`backdrop`])
-/// from the top of the screen to the bottom of `main`, so the key bar below stays
-/// readable, then the cleared box with an accent title. Returns the inside.
-pub(crate) fn floating(f: &mut Frame, main: Rect, r: Rect, title: &str) -> Rect {
-    let buf = f.buffer_mut();
-    let under = Rect::new(buf.area.x, buf.area.y, buf.area.width, main.bottom());
-    backdrop(buf, under);
-    let block = block()
-        .title(title.to_string())
-        .title_style(Style::new().fg(ACCENT).bold());
-    let inner = block.inner(r);
-    f.render_widget(Clear, r);
-    f.render_widget(block, r);
-    inner
-}
-
-/// Dims every cell of `area` (clipped to the buffer) with fixed grey colours: the text
-/// behind stays readable, and dimming twice (stacked popups) looks the same as once.
-fn backdrop(buf: &mut Buffer, area: Rect) {
-    let style = Style::new()
-        .fg(Color::Indexed(242))
-        .bg(Color::Indexed(234))
-        .not_bold();
-    buf.set_style(area.intersection(buf.area), style);
-}
+pub use crate::theme::block;
 
 /// The nav pane (N1, N2): a box titled `yamp` (green connected, yellow connecting, red
 /// disconnected, with the retry text on the right) holding the section buttons.
 fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
-    let (color, state) = match &app.store.conn {
-        Conn::Connected => (Color::Green, None),
-        Conn::Connecting => (Color::Yellow, Some("connecting…".to_string())),
+    let p = app.theme.palette;
+    let (style, state) = match &app.store.conn {
+        Conn::Connected => (p.success, None),
+        Conn::Connecting => (p.warning, Some("connecting…".to_string())),
         Conn::Disconnected { retry_in, .. } => (
-            Color::Red,
+            p.error,
             Some(format!(
                 "disconnected · retry in {}s",
                 retry_in.as_secs_f32().ceil() as u64
             )),
         ),
     };
-    let mut block = block().title(Line::from(Span::styled(
-        " yamp ",
-        Style::new().fg(color).bold(),
-    )));
+    let mut block = block().title(Line::from(Span::styled(" yamp ", style.bold())));
     // A recorder save runs in the background: say so on every view.
     if let Some(note) = app.recorder.save_note() {
-        block = block.title(
-            Line::from(Span::styled(
-                format!(" {note} "),
-                Style::new().fg(Color::Yellow).bold(),
-            ))
-            .right_aligned(),
-        );
+        block = block
+            .title(Line::from(Span::styled(format!(" {note} "), p.warning.bold())).right_aligned());
     }
     if let Some(state) = state {
-        block = block.title(
-            Line::from(Span::styled(format!(" {state} "), Style::new().fg(color))).right_aligned(),
-        );
+        block = block.title(Line::from(Span::styled(format!(" {state} "), style)).right_aligned());
     }
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -353,7 +285,7 @@ fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
     let mut x = inner.x;
     for (i, v) in View::ALL.iter().enumerate() {
         if i > 0 {
-            spans.push(Span::raw("│").dim());
+            spans.push(Span::styled("│", p.dim));
             x = x.saturating_add(1);
         }
         let label = match v {
@@ -367,7 +299,7 @@ fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
         );
         x = x.saturating_add(w);
         let style = if *v == app.view {
-            Style::new().bold().reversed()
+            p.cursor.bold()
         } else {
             Style::new()
         };
@@ -378,7 +310,7 @@ fn draw_nav(f: &mut Frame, area: Rect, app: &App) {
 
 /// A toast (T1): a box in the bottom-right corner of `area` (just above the key bar),
 /// at most 60 cells or the area's width, the text word-wrapped; red for errors.
-fn draw_toast(f: &mut Frame, area: Rect, notice: &crate::notice::Notice) {
+fn draw_toast(f: &mut Frame, area: Rect, notice: &crate::notice::Notice, theme: &Theme) {
     let max_inner = area.width.min(60).saturating_sub(4) as usize;
     if max_inner == 0 || area.height < 3 {
         return;
@@ -394,7 +326,7 @@ fn draw_toast(f: &mut Frame, area: Rect, notice: &crate::notice::Notice) {
     let r = Rect::new(area.right() - width, area.bottom() - height, width, height);
     let style = match notice.level {
         Level::Info => Style::new(),
-        Level::Error => Style::new().fg(Color::Red).bold(),
+        Level::Error => theme.palette.error.bold(),
     };
     let block = block()
         .border_style(style)
@@ -441,12 +373,12 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
 }
 
 /// The quit dialog (T3), centred in `area`.
-fn draw_quit(f: &mut Frame, area: Rect, prompt: QuitPrompt) {
+fn draw_quit(f: &mut Frame, area: Rect, prompt: QuitPrompt, theme: &Theme) {
     let (question, hint) = match prompt {
         QuitPrompt::Hidden => return,
         QuitPrompt::Asking => (
             "Stop the daemon too? [y/N]",
-            hints(&[("y", "stop"), ("n", "keep"), ("Esc", "don't quit")]),
+            theme.hints(&[("y", "stop"), ("n", "keep"), ("Esc", "don't quit")]),
         ),
         QuitPrompt::Stopping => ("stopping the daemon…", Line::raw("")),
     };
@@ -457,15 +389,20 @@ fn draw_quit(f: &mut Frame, area: Rect, prompt: QuitPrompt) {
     let [r] = Layout::vertical([Constraint::Length(4)])
         .flex(ratatui::layout::Flex::Center)
         .areas(r);
-    let inner = floating(f, area, r, " Quit ");
+    let inner = theme.floating(f, area, r, " Quit ");
     let text = vec![
-        Line::styled(question, Style::new().fg(Color::Yellow).bold()).centered(),
+        Line::styled(question, theme.palette.highlight.bold()).centered(),
         hint.centered(),
     ];
     f.render_widget(Paragraph::new(text), inner);
 }
 
-fn draw_delete(f: &mut Frame, area: Rect, prompt: Option<&crate::app::DeletePrompt>) {
+fn draw_delete(
+    f: &mut Frame,
+    area: Rect,
+    prompt: Option<&crate::app::DeletePrompt>,
+    theme: &Theme,
+) {
     use crate::app::DeletePrompt;
     let Some(prompt) = prompt else {
         return;
@@ -487,7 +424,7 @@ fn draw_delete(f: &mut Frame, area: Rect, prompt: Option<&crate::app::DeleteProm
         DeletePrompt::RecSave(..) => (" Save ", "save"),
         _ => (" Delete ", "delete"),
     };
-    let hint = hints(&[("⏎/y", verb), ("Esc/n", "cancel")]);
+    let hint = theme.hints(&[("⏎/y", verb), ("Esc/n", "cancel")]);
     let width = (Span::raw(&question).width().max(hint.width()) as u16 + 6).min(area.width);
     let [r] = Layout::horizontal([Constraint::Length(width)])
         .flex(ratatui::layout::Flex::Center)
@@ -495,9 +432,9 @@ fn draw_delete(f: &mut Frame, area: Rect, prompt: Option<&crate::app::DeleteProm
     let [r] = Layout::vertical([Constraint::Length(4)])
         .flex(ratatui::layout::Flex::Center)
         .areas(r);
-    let inner = floating(f, area, r, title);
+    let inner = theme.floating(f, area, r, title);
     let text = vec![
-        Line::styled(question, Style::new().fg(Color::Yellow).bold()).centered(),
+        Line::styled(question, theme.palette.highlight.bold()).centered(),
         hint.centered(),
     ];
     f.render_widget(Paragraph::new(text), inner);
@@ -507,7 +444,7 @@ fn draw_delete(f: &mut Frame, area: Rect, prompt: Option<&crate::app::DeleteProm
 /// `? help`, as many as fit. Keys are highlighted; a click on a key
 /// presses it, on a label the entry's first key (`Hit::Key`).
 fn draw_key_bar(f: &mut Frame, area: Rect, app: &App) {
-    let key_style = Style::new().fg(Color::Black).bg(ACCENT);
+    let key_style = app.theme.accent_fill();
     let room = (area.width as usize).saturating_sub(2);
     let entries = help::fit(help::bar_entries(app.hint_context()), room);
     let mut spans = vec![Span::raw(" ")];
@@ -603,12 +540,12 @@ mod tests {
         let mut term = ratatui::Terminal::new(backend).unwrap();
         term.draw(|f| {
             let main = Rect::new(0, 3, 20, 4);
-            let inner = floating(f, main, Rect::new(4, 4, 8, 3), " x ");
+            let inner = Theme::default().floating(f, main, Rect::new(4, 4, 8, 3), " x ");
             assert_eq!(inner, Rect::new(5, 5, 6, 1));
         })
         .unwrap();
         let buf = term.backend().buffer();
-        let dimmed = |x, y| buf[(x, y)].bg == Color::Indexed(234);
+        let dimmed = |x, y| buf[(x, y)].bg == ratatui::style::Color::Indexed(234);
         // Nav rows and main rows around the box are dimmed, the box isn't.
         assert!(dimmed(0, 0) && dimmed(19, 2) && dimmed(0, 6) && dimmed(19, 4));
         assert!(!dimmed(4, 4) && !dimmed(6, 5));

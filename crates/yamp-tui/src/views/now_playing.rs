@@ -407,9 +407,7 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     let [top, queue] =
         Layout::vertical([Constraint::Length(height), Constraint::Min(0)]).areas(area);
     if let Some(status) = &app.store.status {
-        let block = super::block().title(" Now playing ");
-        let inner = block.inner(top);
-        f.render_widget(block, top);
+        let inner = app.theme.boxed(f, top, " Now playing ");
         if compact(area) {
             draw_compact(f, inner, app, status);
         } else {
@@ -482,9 +480,7 @@ fn draw_spectrum(f: &mut Frame, area: Rect, app: &App) {
     let note = super::eq::spectrum_note(app.store.spectrum.unsupported, state);
     let title = note.map_or_else(|| " Spectrum ".to_owned(), |n| format!(" Spectrum · {n} "));
     // Not focusable: always the unfocused border.
-    let block = super::block().title(title).border_style(Style::new().dim());
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let inner = app.theme.pane(f, area, title, false);
     if inner.height < 2 {
         return;
     }
@@ -514,7 +510,9 @@ pub fn draw_output_popup(f: &mut Frame, area: Rect, app: &App) {
     let [popup] = Layout::vertical([Constraint::Length(height)])
         .flex(Flex::Center)
         .areas(popup);
-    let inner = super::floating(f, area, popup, " Output device (Esc cancels) ");
+    let inner = app
+        .theme
+        .floating(f, area, popup, " Output device (Esc cancels) ");
     let requested = requested_choice(&app.store.audio);
     let lines = std::iter::once("default".to_string())
         .chain(app.store.audio.devices.iter().map(|d| d.name.clone()))
@@ -555,9 +553,7 @@ fn draw_lyrics(f: &mut Frame, area: Rect, app: &App) {
     } else {
         " Lyrics "
     };
-    let block = super::pane_block(title, app.focused(Pane::Lyrics));
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let inner = app.theme.pane(f, area, title, app.focused(Pane::Lyrics));
     app.lyrics_pane.rows.set(usize::from(inner.height));
     let lines: Vec<Line> = match lyrics.map(|l| (&l.body, l.needs_sync)) {
         None => {

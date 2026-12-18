@@ -16,6 +16,7 @@ use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::notice::Level;
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
+use crate::theme::Theme;
 
 /// Entries kept; older ones are dropped.
 pub const CAP: usize = 500;
@@ -91,16 +92,14 @@ impl Logs {
         }
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool, theme: &Theme) {
         hits.push(area, Hit::Pane(Pane::Logs));
         let title = if self.pane.at_end() {
             " Log (UTC) "
         } else {
             " Log (UTC) · scrolled, G follows "
         };
-        let block = super::pane_block(title, focused);
-        let inner = block.inner(area);
-        f.render_widget(block, area);
+        let inner = theme.pane(f, area, title, focused);
         self.pane.draw(
             f,
             inner,

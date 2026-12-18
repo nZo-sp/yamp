@@ -9,6 +9,7 @@ use ratatui::widgets::Paragraph;
 
 use crate::app::{MAIN_KEYS, NOW_PLAYING_KEYS, RECORDER_KEYS, ROOT_KEYS, View};
 use crate::route::{Row, rows};
+use crate::theme::Theme;
 
 /// (section, help rows). View sections are named after `View::title`.
 type Section = (&'static str, Vec<Row>);
@@ -235,7 +236,7 @@ fn width(lines: &[Line]) -> u16 {
 }
 
 /// Draws the `?` overlay with the keys of `view` only (plus Global, popups and Mouse).
-pub fn draw(f: &mut Frame, area: Rect, view: View) {
+pub fn draw(f: &mut Frame, area: Rect, view: View, theme: &Theme) {
     let all = sections();
     let shown: Vec<&Section> = view_sections(view)
         .iter()
@@ -265,7 +266,7 @@ pub fn draw(f: &mut Frame, area: Rect, view: View) {
     let [popup] = Layout::vertical([Constraint::Length(height)])
         .flex(Flex::Center)
         .areas(popup);
-    let inner = super::floating(f, area, popup, " Keys (any key closes) ");
+    let inner = theme.floating(f, area, popup, " Keys (any key closes) ");
     let areas = Layout::horizontal(columns.iter().map(|c| Constraint::Length(c.1))).split(inner);
     for ((lines, _), a) in columns.into_iter().zip(areas.iter()) {
         f.render_widget(Paragraph::new(lines), *a);
@@ -280,7 +281,8 @@ mod tests {
 
     fn render(w: u16, h: u16, view: View) -> String {
         let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
-        t.draw(|f| draw(f, f.area(), view)).unwrap();
+        t.draw(|f| draw(f, f.area(), view, &Theme::default()))
+            .unwrap();
         let buf = t.backend().buffer();
         (0..h)
             .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n")

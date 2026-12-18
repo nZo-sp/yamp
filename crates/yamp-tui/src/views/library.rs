@@ -21,6 +21,7 @@ use crate::app::{App, Pane};
 use crate::fuzzy::song_line;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
+use crate::theme::Theme;
 
 /// Songs per `library.songs` request while loading (the daemon's maximum page).
 pub const PAGE: u32 = 1000;
@@ -302,13 +303,11 @@ impl Library {
         parts.join(" · ")
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool) {
+    pub fn draw(&self, f: &mut Frame, area: Rect, hits: &Hits, focused: bool, theme: &Theme) {
         hits.push(area, Hit::Pane(Pane::Library));
         let list = area;
         let title = format!(" Library ({}) ", self.total);
-        let block = super::pane_block(title, focused);
-        let inner = block.inner(list);
-        f.render_widget(block, list);
+        let inner = theme.pane(f, list, title, focused);
         let widths = columns(inner.width);
         let header = row(
             &widths,
@@ -419,8 +418,13 @@ pub fn draw_view(f: &mut Frame, area: Rect, app: &App) {
     } else {
         Layout::vertical(split).areas(area)
     };
-    app.library
-        .draw(f, library, &app.hits, app.focused(Pane::Library));
+    app.library.draw(
+        f,
+        library,
+        &app.hits,
+        app.focused(Pane::Library),
+        &app.theme,
+    );
     super::queue::draw(f, queue, app);
 }
 
@@ -891,7 +895,8 @@ mod tests {
         lib.on_key(key(KeyCode::Char('*')));
         let mut t = Terminal::new(TestBackend::new(60, 4)).unwrap();
         let hits = Hits::default();
-        t.draw(|f| lib.draw(f, f.area(), &hits, true)).unwrap();
+        t.draw(|f| lib.draw(f, f.area(), &hits, true, &Theme::default()))
+            .unwrap();
         let buf = t.backend().buffer();
         let r: String = (0..60).map(|x| buf[(x, 1)].symbol()).collect();
         assert!(r.contains("2 selected"), "{r}");
@@ -951,7 +956,8 @@ mod tests {
         lib.sort = SongSort::Recent;
         let mut t = Terminal::new(TestBackend::new(80, 6)).unwrap();
         let hits = Hits::default();
-        t.draw(|f| lib.draw(f, f.area(), &hits, true)).unwrap();
+        t.draw(|f| lib.draw(f, f.area(), &hits, true, &Theme::default()))
+            .unwrap();
         let buf = t.backend().buffer();
         let r: Vec<String> = (0..6)
             .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect())

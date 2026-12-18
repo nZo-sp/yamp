@@ -2,7 +2,12 @@
 //! a [`Palette`] mapping every semantic colour role to a [`Style`]. Views ask the
 //! [`Theme`] for a role instead of naming a colour.
 
+use ratatui::Frame;
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Clear};
 
 /// How panes and chrome are drawn (spec 049 D1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -340,6 +345,98 @@ impl Theme {
     }
 }
 
+/// A bordered block with rounded corners: the one border of the classic style.
+pub fn block<'a>() -> Block<'a> {
+    Block::bordered().border_type(BorderType::Rounded)
+}
+
+/// Chrome (spec 049 D8): the one place that draws panes, boxes, popups and the backdrop.
+impl Theme {
+    /// A pane (F1) over `area`; returns the inside (1 cell in on every side). Focused: bold
+    /// accent border and title; else a dim border (popups take the focus, so no pane is
+    /// focused under one).
+    pub fn pane<'a>(
+        &self,
+        f: &mut Frame,
+        area: Rect,
+        title: impl Into<Line<'a>>,
+        focused: bool,
+    ) -> Rect {
+        let p = self.palette;
+        let b = block().title(title);
+        let b = if focused {
+            let accent = p.accent.bold();
+            b.border_style(accent).title_style(accent)
+        } else {
+            b.border_style(p.dim)
+        };
+        let inner = b.inner(area);
+        f.render_widget(b, area);
+        inner
+    }
+
+    /// A box that is never focused, with a plain border (the player box, the deck, the
+    /// song modal's parts); returns the inside.
+    pub fn boxed<'a>(&self, f: &mut Frame, area: Rect, title: impl Into<Line<'a>>) -> Rect {
+        let b = block().title(title);
+        let inner = b.inner(area);
+        f.render_widget(b, area);
+        inner
+    }
+
+    /// A box over `r` that floats above the view (P1): the backdrop from the top of the
+    /// screen to the bottom of `main` (so the key bar below stays readable), then the
+    /// cleared box with an accent title. Returns the inside.
+    pub fn floating(&self, f: &mut Frame, main: Rect, r: Rect, title: &str) -> Rect {
+        let buf = f.buffer_mut();
+        let under = Rect::new(buf.area.x, buf.area.y, buf.area.width, main.bottom());
+        self.backdrop(buf, under);
+        let b = block()
+            .title(title.to_string())
+            .title_style(self.palette.accent.bold());
+        let inner = b.inner(r);
+        f.render_widget(Clear, r);
+        f.render_widget(b, r);
+        inner
+    }
+
+    /// A floating box over `area` with a 2-cell margin left/right, 1 top/bottom; returns
+    /// the inside.
+    pub fn popup(&self, f: &mut Frame, area: Rect, title: &str) -> Rect {
+        self.floating(f, area, area.inner(Margin::new(2, 1)), title)
+    }
+
+    /// Dims every cell of `area` (clipped to the buffer) with the fixed `backdrop` style:
+    /// the text behind stays readable, and dimming twice (stacked popups) looks the same as
+    /// once.
+    pub fn backdrop(&self, buf: &mut Buffer, area: Rect) {
+        let style = self.palette.backdrop.not_bold();
+        buf.set_style(area.intersection(buf.area), style);
+    }
+
+    /// Paints `area` with a surface (nothing in the classic style).
+    pub fn fill(&self, buf: &mut Buffer, area: Rect, s: Surface) {
+        let style = self.surface(s);
+        if style != Style::new() {
+            buf.set_style(area.intersection(buf.area), style);
+        }
+    }
+
+    /// Key hints: each entry's keys bold on an accent fill (like the key bar), then its
+    /// label in plain text, entries two cells apart. Bright, so they stand out from the
+    /// dimmed key bar while a popup is open.
+    pub fn hints(&self, entries: &[(&str, &str)]) -> Line<'static> {
+        let key_style = self.accent_fill().bold();
+        let mut spans = Vec::new();
+        for (i, (keys, label)) in entries.iter().enumerate() {
+            spans.push(Span::raw(if i == 0 { " " } else { "  " }));
+            spans.push(Span::styled(keys.to_string(), key_style));
+            spans.push(Span::raw(format!(" {label}")));
+        }
+        Line::from(spans)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -420,6 +517,27 @@ mod tests {
         assert_eq!(UiStyle::named("Filled"), None);
         assert_eq!(Theme::default().style, UiStyle::Classic);
         assert_eq!(Theme::default().palette.name, "terminal");
+    }
+
+    #[test]
+    fn classic_terminal_pane_is_the_original_block() {
+        let backend = ratatui::backend::TestBackend::new(20, 6);
+        let mut term = ratatui::Terminal::new(backend).unwrap();
+        let theme = Theme::default();
+        term.draw(|f| {
+            let a = theme.pane(f, Rect::new(0, 0, 10, 3), " A ", true);
+            let b = theme.pane(f, Rect::new(10, 0, 10, 3), " B ", false);
+            assert_eq!((a, b), (Rect::new(1, 1, 8, 1), Rect::new(11, 1, 8, 1)));
+        })
+        .unwrap();
+        let buf = term.backend().buffer();
+        let look = |x: u16| (buf[(x, 0)].fg, buf[(x, 0)].modifier);
+        assert_eq!(buf[(0, 0)].symbol(), "╭");
+        assert_eq!(buf[(2, 0)].symbol(), "A");
+        assert_eq!(look(0), (Color::Cyan, Modifier::BOLD), "focused border");
+        assert_eq!(look(2), (Color::Cyan, Modifier::BOLD), "focused title");
+        assert_eq!(look(10), (Color::Reset, Modifier::DIM), "unfocused border");
+        assert_eq!(look(12), (Color::Reset, Modifier::DIM), "unfocused title");
     }
 
     #[test]
