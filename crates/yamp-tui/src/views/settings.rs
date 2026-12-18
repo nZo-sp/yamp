@@ -31,6 +31,7 @@ use crate::app::Pane;
 use crate::mouse::{Hit, Hits, ListId};
 use crate::route::{Binding, Ctx, Flow, KeyLayer, KeyPat, LayerId, Phase, lookup};
 use crate::settings::{FPS_CHOICES, PEAK_FALL_CHOICES, PEAK_HOLD_CHOICES, TuiSettings};
+use crate::theme::{Palette, UiStyle};
 
 /// What the daemon rows show (D4).
 #[derive(Debug, Clone, Copy)]
@@ -68,6 +69,9 @@ enum Item {
     Output,
     EqReserve,
     Editor,
+    /// Spec 049: how the TUI is drawn and its colours.
+    Style,
+    Palette,
     /// The Providers heading; its second cell says whether edits are possible or pending.
     ProvidersHeading,
     /// A provider row: an index into [`provider_rows`].
@@ -98,6 +102,8 @@ const TUI_ITEMS: &[Item] = &[
     Item::PeakHold,
     Item::PeakFall,
     Item::Editor,
+    Item::Style,
+    Item::Palette,
 ];
 
 /// Every row in display order, for `rows` provider rows.
@@ -379,6 +385,14 @@ fn ms_choices(choices: &[u32], current: u32) -> (Vec<String>, usize) {
     )
 }
 
+/// Named choices and the index of `current` (0 when unknown).
+fn name_choices(names: &[&str], current: &str) -> (Vec<String>, usize) {
+    (
+        names.iter().map(|n| n.to_string()).collect(),
+        names.iter().position(|n| *n == current).unwrap_or(0),
+    )
+}
+
 /// `EQ reserve` choices in dB (the daemon allows `0..=12`).
 const RESERVE_CHOICES: std::ops::RangeInclusive<u8> = 0..=12;
 
@@ -402,6 +416,8 @@ impl Item {
             Item::PeakHold => "Peak hold",
             Item::PeakFall => "Peak fall",
             Item::Editor => "Editor",
+            Item::Style => "Style",
+            Item::Palette => "Palette",
             Item::OutputDevice => "Output device",
             Item::Output => "Output",
             Item::EqReserve => "EQ reserve",
@@ -478,6 +494,16 @@ impl Item {
                  its hold is over. Lower is faster."
             }
             Item::Editor => "The command used to edit lyrics and the agent instruction.",
+            Item::Style => {
+                "How the TUI is drawn: classic uses line borders on the terminal's \
+                 background; filled draws solid panels without line borders. A change \
+                 applies at once."
+            }
+            Item::Palette => {
+                "The colours, in either style. terminal uses the terminal's own colours; \
+                 graphite, amber and light use the 256-colour palette. A change applies at \
+                 once."
+            }
         }
     }
 
@@ -505,6 +531,8 @@ impl Item {
             Item::EqReserve => "0..12 dB in 1 dB steps; default 6",
             Item::Editor if cfg!(windows) => "a command; blank uses VISUAL, EDITOR, then notepad",
             Item::Editor => "a command; blank uses VISUAL, EDITOR, then vi",
+            Item::Style => "classic / filled; default classic",
+            Item::Palette => "terminal / graphite / amber / light; default terminal",
         }
     }
 
@@ -516,7 +544,9 @@ impl Item {
             | Item::EqReserve
             | Item::SpectrumFps
             | Item::PeakHold
-            | Item::PeakFall => {
+            | Item::PeakFall
+            | Item::Style
+            | Item::Palette => {
                 "←/→ previous / next value · ⏎ pick from a list (↑↓, ⏎ confirm, Esc cancel)"
             }
             Item::LibraryPath | Item::DownloadsSubdir | Item::Editor => {
@@ -553,6 +583,8 @@ impl Item {
             Item::PeakHold => "tui.toml peak_hold_ms",
             Item::PeakFall => "tui.toml peak_fall_ms",
             Item::Editor => "tui.toml editor",
+            Item::Style => "tui.toml style",
+            Item::Palette => "tui.toml palette",
         }
     }
 
@@ -574,6 +606,8 @@ impl Item {
             )),
             Item::PeakHold => Some(ms_choices(&PEAK_HOLD_CHOICES, tui.peak_hold_ms)),
             Item::PeakFall => Some(ms_choices(&PEAK_FALL_CHOICES, tui.peak_fall_ms)),
+            Item::Style => Some(name_choices(&UiStyle::NAMES, &tui.style)),
+            Item::Palette => Some(name_choices(&Palette::NAMES, &tui.palette)),
             Item::AutoLyrics => daemon.settings().map(|d| {
                 (
                     ON_OFF.iter().map(|s| s.to_string()).collect(),
@@ -676,6 +710,14 @@ impl Item {
             }
             Item::PeakFall => {
                 tui.peak_fall_ms = PEAK_FALL_CHOICES[j];
+                Action::SettingsChanged
+            }
+            Item::Style => {
+                tui.style = UiStyle::NAMES[j].to_string();
+                Action::SettingsChanged
+            }
+            Item::Palette => {
+                tui.palette = Palette::NAMES[j].to_string();
                 Action::SettingsChanged
             }
             Item::AutoLyrics => Action::DaemonSetting(Method::SettingsSet {
@@ -1790,7 +1832,7 @@ mod tests {
         v.on_key(key(KeyCode::Char('g')), &mut s, d);
         assert_eq!(v.item(d), Item::LibraryPath);
         v.on_key(key(KeyCode::Char('G')), &mut s, d);
-        assert_eq!(v.item(d), Item::Editor);
+        assert_eq!(v.item(d), Item::Palette);
 
         assert!(!v.select(0, d), "heading");
         assert!(!v.select(9, d), "heading");

@@ -58,6 +58,35 @@ async fn theme_follows_the_settings() {
 }
 
 #[tokio::test]
+async fn style_and_palette_rows_pick_apply_and_save() {
+    use crate::theme::{GRAPHITE, UiStyle};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tui.toml");
+    let (mut app, _rx) = owning_app();
+    app.load_settings(Some(path.clone()));
+    app.store.status = Some(playing_status(yamp_proto::PlaybackState::Playing, false));
+    app.on_key(alt(KeyCode::Char('7')));
+    let r = rows(&render(&app, 100, 40));
+    assert!(row_with(&r, "Style").is_some_and(|(_, l)| l.contains("[classic]")));
+    assert!(row_with(&r, "Palette").is_some_and(|(_, l)| l.contains("[terminal]")));
+
+    // `G` = the last row (Palette); the picker: ↓ ⏎ picks graphite.
+    app.on_key(key(KeyCode::Char('G')));
+    app.on_key(key(KeyCode::Enter));
+    assert!(app.settings_view.picking());
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.theme.palette, &GRAPHITE);
+    assert_eq!(TuiSettings::load(&path).0.palette, "graphite");
+
+    // ↑ to Style, → = filled.
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(app.theme.style, UiStyle::Filled);
+    assert_eq!(TuiSettings::load(&path).0.style, "filled");
+}
+
+#[tokio::test]
 async fn pane_toggles_flip_by_key_and_click_and_save() {
     use yamp_proto::PlaybackState as S;
     let dir = tempfile::tempdir().unwrap();
@@ -186,7 +215,7 @@ async fn settings_doc_modal() {
     let (mut app, _rx) = owning_app();
     app.store.status = Some(playing_status(yamp_proto::PlaybackState::Playing, false));
     app.on_key(alt(KeyCode::Char('7')));
-    let r = rows(&render(&app, 100, 26));
+    let r = rows(&render(&app, 100, 28));
     assert!(
         row_with(&r, "rescans the library").is_none(),
         "no doc column"
@@ -196,7 +225,7 @@ async fn settings_doc_modal() {
     // `?` opens the selected row's doc; any key closes it and does nothing else.
     app.on_key(key(KeyCode::Char('?')));
     assert!(!app.help);
-    let r = rows(&render(&app, 100, 26));
+    let r = rows(&render(&app, 100, 28));
     assert!(
         r.iter().any(|l| l.contains("╭ Library folder ")),
         "{}",
@@ -218,7 +247,7 @@ async fn settings_doc_modal() {
 
     // A click anywhere closes it and does nothing else.
     app.on_key(key(KeyCode::Char('?')));
-    render(&app, 100, 26);
+    render(&app, 100, 28);
     assert!(app.on_term(click(1, 1)));
     assert!(!app.settings_view.doc_open());
     assert_eq!(
