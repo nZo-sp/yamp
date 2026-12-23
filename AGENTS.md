@@ -118,8 +118,6 @@ doc is deleted.
 |---|---|
 | `CHANGELOG.md` | Human-readable list of changes per release; add an entry for user-visible changes |
 | `docs/reference.md` | Human-facing daemon, TUI, HTTP API, lyrics, and download reference |
-| `docs/specs/046-local-mcp.md` | Local MCP tools, daemon lifecycle and provider discovery |
-| `docs/plans/046-local-mcp.md` | Local MCP implementation checklist |
 | `docs/intent/macos-media-keys.md` | Parked: macOS Now Playing / media keys; spike findings and proposed design (spec 048 D6) |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |
@@ -132,4 +130,4 @@ doc is deleted.
 | `docs/modules/recorder.md` | Recorder crate: session files (24-bit WAV, peaks, session.json), store, recovery |
 | `docs/modules/media.md` | OS media session crate: snapshot model, `Backend` trait, fake, MPRIS/SMTC backends |
 | `docs/modules/yampd.md` | Daemon library: config file, startup, shutdown, systemd unit, release builds (CI, Linux script) |
-| `docs/modules/yamp.md` | The `yamp` binary: arg modes, auto start/attach |
+| `docs/modules/yamp.md` | The `yamp` binary, auto start and local MCP |
