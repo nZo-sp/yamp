@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 spec: docs/specs/046-local-mcp.md
 depends_on: []
 ---
