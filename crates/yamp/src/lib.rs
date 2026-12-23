@@ -7,6 +7,7 @@
 //! `<current exe> --daemon`, so it gets the same extras.
 
 mod auto;
+mod mcp;
 
 pub use yampd::{EmbeddedProvider, Extras, ProviderEnv};
 
@@ -16,6 +17,7 @@ const USAGE: &str = "\
 usage: yamp                      start the TUI (and, if none is running, a daemon that
                                   stops with it)
        yamp --daemon [--dev-play] run only the daemon, in the foreground
+       yamp --mcp                 serve local MCP tools over stdin/stdout
        yamp --addr HOST:PORT      run only the TUI, connected to HOST:PORT
        yamp --stop [--addr HOST:PORT]
                                   stop the running daemon (default address: the config's)";
@@ -39,12 +41,13 @@ enum Mode {
     Stop {
         addr: Option<String>,
     },
+    Mcp,
     Help,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Mode> {
-    let (mut daemon, mut dev_play, mut child, mut stop, mut addr) =
-        (false, false, false, false, None);
+    let (mut daemon, mut dev_play, mut child, mut stop, mut mcp, mut addr) =
+        (false, false, false, false, false, None);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -53,6 +56,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Mode> {
             // Internal (spec 025 C2): set by auto mode on the daemon it starts.
             "--child" => child = true,
             "--stop" => stop = true,
+            "--mcp" => mcp = true,
             "--addr" => match args.next() {
                 Some(a) => addr = Some(a),
                 None => bail!("--addr needs a value\n{USAGE}"),
@@ -60,6 +64,12 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Mode> {
             "-h" | "--help" => return Ok(Mode::Help),
             other => bail!("unknown argument {other:?}\n{USAGE}"),
         }
+    }
+    if mcp {
+        if daemon || dev_play || child || stop || addr.is_some() {
+            bail!("--mcp must be used on its own\n{USAGE}");
+        }
+        return Ok(Mode::Mcp);
     }
     if child && !daemon {
         bail!("--child needs --daemon\n{USAGE}");
@@ -87,6 +97,7 @@ pub fn run(extras: Extras) -> Result<()> {
             Ok(())
         }
         Mode::Daemon { dev_play, child } => yampd::run_daemon_with(dev_play, child, extras),
+        Mode::Mcp => mcp::run(),
         Mode::Tui { addr } => yamp_tui::run(&addr, None),
         Mode::Stop { addr } => {
             let addr = match addr {
@@ -145,6 +156,9 @@ mod tests {
     #[test]
     fn modes() {
         assert_eq!(p(&[]).unwrap(), Mode::Auto);
+        assert_eq!(p(&["--mcp"]).unwrap(), Mode::Mcp);
+        assert!(p(&["--mcp", "--daemon"]).is_err());
+        assert!(p(&["--mcp", "--addr", "127.0.0.1:7373"]).is_err());
         let daemon = |dev_play, child| Mode::Daemon { dev_play, child };
         assert_eq!(p(&["--daemon"]).unwrap(), daemon(false, false));
         assert_eq!(p(&["--dev-play", "--daemon"]).unwrap(), daemon(true, false));

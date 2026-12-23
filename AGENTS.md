@@ -100,7 +100,7 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: none. Plan 050 (playlists, parts 1–2) is done; its manual TUI check is left to
+Active: `docs/plans/046-local-mcp.md`. Plan 050 (playlists, parts 1-2) is done; its manual TUI check is left to
 the user. Plan 049 (themes, parts 1–2) is done; its manual check of every view in
 each style × palette is left to the user. Plan 048 (macOS support) is done. Plan 047 (recorder, parts 1–4) is done;
 its manual TUI test (part 4 task 8) is left to the user. Plan 044 (external providers)
@@ -117,6 +117,8 @@ doc is deleted.
 |---|---|
 | `CHANGELOG.md` | Human-readable list of changes per release; add an entry for user-visible changes |
 | `docs/reference.md` | Human-facing daemon, TUI, HTTP API, lyrics, and download reference |
+| `docs/specs/046-local-mcp.md` | Local MCP tools, daemon lifecycle and provider discovery |
+| `docs/plans/046-local-mcp.md` | Local MCP implementation checklist |
 | `docs/intent/macos-media-keys.md` | Parked: macOS Now Playing / media keys; spike findings and proposed design (spec 048 D6) |
 | `docs/modules/proto.md` | Wire types: methods, DTOs, events, WS envelopes, error codes |
 | `docs/modules/api.md` | HTTP server: route table, generic handler, Host/Origin guard, error responses |

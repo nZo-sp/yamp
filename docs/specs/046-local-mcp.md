@@ -1,0 +1,9 @@
+# Spec 046 — Local MCP control
+
+Register `yamp --mcp` once at user scope for local ChatGPT desktop (Codex and Work), VS Code and Codex CLI. All clients control the same daemon and audio output. Ordinary desktop Chat is a compatibility check. Hosted sessions, browser access and background queue continuation are follow-up work.
+
+The shared `yamp::run` entry point serves MCP over stdio. Initialization and discovery work with the daemon stopped. The first call that needs the daemon reuses a local instance or launches the same executable with `--daemon`. A daemon launched this way survives the MCP process and can be stopped with `yamp --stop`. The TUI retains its ownership rules. Concurrent launches converge on one listener. Transport errors must preserve uncertainty about a write that may already have run.
+
+Expose tools for playback, the queue, library search and tags, saved playlists, provider discovery, search and download tracking. Derive their schemas from an explicit selection of existing route definitions. Use the existing playlist operations for named lists and the existing player replacement command for a new selection of ordered song IDs. Validate the ordered selection before changing the queue.
+
+Publish the live `/llms.txt` as `yamp://llms.txt` and provide concise default MCP instructions. Prefer playable local results for ordinary requests. For explicit discovery of new music, online search can start immediately. Check each candidate against the library and download jobs before downloading. Keep the tag and lyrics workflow. When online search is unavailable, report the limitation and keep local controls usable. The provider comes from the running daemon, including embedded providers in custom builds and external providers from configuration. Remove the default one-hour rule and preserve the existing agent instruction override.

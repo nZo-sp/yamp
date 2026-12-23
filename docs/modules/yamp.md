@@ -25,6 +25,7 @@ the TUI (`yamp-tui` crate), or both.
 | none | `Auto`: `attach_or_start`, then the TUI at `yampd::client_addr()` with `owned_pid` |
 | `--daemon [--dev-play]` | `yampd::run_daemon_with(dev_play, false, extras)` (foreground, logs to stdout) |
 | `--daemon --child` | internal: as above, plus stop on stdin EOF (spec 025) |
+| `--mcp` | Local MCP over stdio. Starts an independent daemon on the first tool call if needed. |
 | `--addr HOST:PORT` | `yamp_tui::run(addr, None)` |
 | `--stop [--addr HOST:PORT]` | `auto::stop` at `--addr` or `yampd::client_addr()` |
 
