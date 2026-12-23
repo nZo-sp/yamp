@@ -6,6 +6,7 @@ mod dispatch;
 mod e2e_tests;
 mod eq;
 mod http;
+pub use http::routes as api_routes;
 mod media;
 mod recorder;
 mod settings;

@@ -137,6 +137,29 @@ async fn player_routes() {
     let v = a.ok("POST", "/player/stop", Value::Null).await;
     assert_eq!(v["state"], "stopped");
 
+    let first = a.id("a.wav").await;
+    let second = a.id("b.wav").await;
+    let playing = a
+        .ok(
+            "POST",
+            "/player/play-songs",
+            json!({"songs": [second, first]}),
+        )
+        .await;
+    assert_eq!(playing["song"]["id"], second);
+    assert_eq!(
+        a.err(
+            "POST",
+            "/player/play-songs",
+            json!({"songs": [first, 99999]})
+        )
+        .await,
+        e(404, "not_found")
+    );
+    let queue = a.ok("GET", "/queue", Value::Null).await;
+    assert_eq!(queue["songs"][0]["id"], second);
+    assert_eq!(queue["songs"][1]["id"], first);
+
     assert_eq!(
         a.err("POST", "/player/seek", Value::Null).await,
         e(400, "invalid_params")

@@ -1,6 +1,8 @@
 //! The REST route table: one entry per endpoint, mapped onto a [`yamp_proto::Method`] name.
 //! The router, the Markdown index and the OpenAPI document are all built from [`ROUTES`].
 
+use serde_json::{Value, json};
+
 /// HTTP verb of a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -46,6 +48,21 @@ pub enum Ty {
     Object,
     /// A JSON array of objects (body fields only).
     ObjList,
+}
+
+impl Ty {
+    pub fn schema(self) -> Value {
+        match self {
+            Self::Int => json!({"type": "integer"}),
+            Self::Num => json!({"type": "number"}),
+            Self::Bool => json!({"type": "boolean"}),
+            Self::Str => json!({"type": "string"}),
+            Self::IntList => json!({"type": "array", "items": {"type": "integer"}}),
+            Self::StrList => json!({"type": "array", "items": {"type": "string"}}),
+            Self::Object => json!({"type": "object"}),
+            Self::ObjList => json!({"type": "array", "items": {"type": "object"}}),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -107,6 +124,20 @@ pub static ROUTES: &[Route] = &[
             "Tag expression: `,` = AND, `|` = OR (binds tighter), e.g. `rock|metal,live`.",
         )],
         example: Some(r#"{"tags": "rock,chill"}"#),
+    },
+    Route {
+        verb: Verb::Post,
+        path: "/player/play-songs",
+        method: "player.play_songs",
+        summary: "Replace the queue with the ordered songs and start playback. All song IDs must be playable.",
+        params: &[p(
+            "songs",
+            In::Body,
+            Ty::IntList,
+            true,
+            "Nonempty list of library song IDs, in playback order.",
+        )],
+        example: Some(r#"{"songs":[1,2]}"#),
     },
     Route {
         verb: Verb::Post,

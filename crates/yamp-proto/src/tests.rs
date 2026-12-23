@@ -59,6 +59,7 @@ fn all_methods() -> Vec<Method> {
         Method::Play {
             tags: Some("rock,live".into()),
         },
+        Method::PlaySongs { songs: vec![2, 1] },
         Method::Pause {},
         Method::Toggle {},
         Method::Stop {},

@@ -29,6 +29,16 @@ the TUI (`yamp-tui` crate), or both.
 | `--addr HOST:PORT` | `yamp_tui::run(addr, None)` |
 | `--stop [--addr HOST:PORT]` | `auto::stop` at `--addr` or `yampd::client_addr()` |
 
+## Local MCP
+
+`mcp.rs` serves stdio with the Rust MCP SDK. `mcp/routes.rs` maps an allowlist
+of daemon routes to tool schemas and loopback HTTP calls. Initialization and
+listing work before `auto::ensure_daemon` runs. The first call that needs the
+daemon uses the configured local address and starts the current executable in
+standalone daemon mode if needed. This retains `Extras` in a custom build.
+Provider discovery reports online availability. The resource `yamp://llms.txt`
+reads the daemon's current agent guide.
+
 ## Auto mode
 1. `probe`: blocking `TcpStream`, `GET /daemon HTTP/1.0` with `Host: localhost` (the guard
    only accepts loopback names, whatever the bind address), 500 ms connect/read/write

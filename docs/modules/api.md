@@ -39,8 +39,8 @@ OpenAPI 3.0.3 document. Route documentation is generated from `ROUTES` (no `utoi
 the Markdown index reads the live `agent_instruction` setting on each request,
 with the base URL from the settings' `bind:port`. The Markdown has an intro (errors, tag
 syntax, mandatory agent download rules: tag every download with bare tags such as `alt-rock`
-or `italian` (no `facet:` prefix), fetch its lyrics, and the one-hour minimum only for a
-requested genre or mood), one `###` per route (summary, params, a curl example with path/query sample values
+or `italian` (no `facet:` prefix), fetch its lyrics, prefer the library for ordinary playback,
+and check recordings for duplicates before downloading), one `###` per route (summary, params, a curl example with path/query sample values
 and the route's `example` body), and a WebSocket section listing every method with all its
 routes (`queue.remove` has two: `DELETE /queue/{index}` and `POST /queue/remove`);
   `queue.shuffle` is `POST /queue/shuffle` and keeps the current song at its index;

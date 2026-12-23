@@ -1,5 +1,8 @@
 # Module: yamp-proto
 
+`player.play_songs {songs}` validates library IDs and replaces the queue with
+those songs in order before starting playback.
+
 ## Purpose
 Wire types shared by the daemon and its clients (D2): methods, result DTOs, events,
 WebSocket envelopes and errors. Serde + serde_json only, no I/O, no dependency on other

@@ -24,6 +24,9 @@ pub enum Method {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tags: Option<String>,
     },
+    /// `POST /player/play-songs`: replace the queue with these IDs in order and play.
+    #[serde(rename = "player.play_songs")]
+    PlaySongs { songs: Vec<SongId> },
     #[serde(rename = "player.pause")]
     Pause {},
     #[serde(rename = "player.toggle")]
@@ -410,6 +413,7 @@ fn plain() -> LyricsFormat {
 pub const METHOD_NAMES: &[&str] = &[
     "status",
     "player.play",
+    "player.play_songs",
     "player.pause",
     "player.toggle",
     "player.stop",

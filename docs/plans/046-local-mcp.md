@@ -18,10 +18,15 @@ Implement local MCP in the public executable and verify compatibility with the s
 ## Tasks
 
 - [x] 1. [L] Implement the stdio server, discovery and lazy daemon startup. Verify MCP initialization without a daemon, status on first use, shared daemon identity and ownership.
-- [ ] 2. [L] Expose route-backed playback, library, playlist and download tools. Verify ordered playback, live guide, job handling and provider availability. Document registration and check both builds.
+- [x] 2. [L] Expose route-backed playback, library, playlist and download tools. Verify ordered playback, live guide, job handling and provider availability. Document registration and check both builds.
 
 ## Review notes
 
 Task 1 passed the Windows `yamp` tests and a stdio smoke test with two MCP processes, an independent daemon and a foreign local listener.
 
-Run focused tests and check the documented local client flow. Record any client surfaces that require manual verification.
+Task 2 passed 127 focused Rust tests and Windows stdio smoke tests for both builds.
+The public build exercised a configured offline provider. The custom build found
+its embedded provider using test executables for dependency probing. The existing
+Windows test `unwritable_download_still_lands_in_the_library` failed the same way
+before task 2 and was skipped in the follow-up run. Desktop and IDE registration
+remain manual checks.
