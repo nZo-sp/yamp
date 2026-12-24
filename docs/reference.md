@@ -4,6 +4,34 @@ This page contains the details that do not belong in the short project
 introduction. The running daemon is the authoritative source for the complete
 API: `GET /`, `GET /llms.txt`, and `GET /openapi.json`.
 
+## Local MCP
+
+Register `yamp` once in the desktop app under Settings → MCP servers. Choose
+**STDIO**, enter the full path to your `yamp` executable as the command and use
+`--mcp` as its sole argument. Restart the client after saving. For user-level
+registration in `~/.codex/config.toml` on Windows, use the same path and argument:
+
+```toml
+[mcp_servers.yamp]
+command = 'C:\path\to\yamp.exe'
+args = ['--mcp']
+tool_timeout_sec = 90
+```
+
+Local desktop, VS Code and CLI sessions share user-level registration on the
+same host. Try “what is playing in Yamp?”, “skip this song”, or “play my Evening
+playlist”. The `yamp://llms.txt` resource serves the live agent guide. The
+`providers_list` tool reports whether online search is available, and local
+playback works without providers.
+
+The first tool or resource read starts the daemon if needed. The daemon must
+be reachable on loopback. A daemon launched by MCP survives the session and
+can be stopped with `yamp --stop`. The TUI attaches to it when opened. If the
+TUI started the daemon first, exiting the TUI ends that daemon. Custom builds
+should register their own executable path to keep their embedded providers.
+After upgrading Yamp, stop any older daemon with `yamp --stop` so the next
+operation starts the new build.
+
 ## Daemon
 
 Run the daemon in the foreground:

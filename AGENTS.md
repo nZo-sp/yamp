@@ -100,7 +100,8 @@ Keep docs short and factual. Describe what the code *is*, not its history; git k
 history.
 
 ## Current state
-Active: none. Plan 050 (playlists, parts 1–2) is done; its manual TUI check is left to
+Active: none. Plan 046 (local MCP) is done. Desktop and IDE registration are manual checks.
+Plan 050 (playlists, parts 1-2) is done; its manual TUI check is left to
 the user. Plan 049 (themes, parts 1–2) is done; its manual check of every view in
 each style × palette is left to the user. Plan 048 (macOS support) is done. Plan 047 (recorder, parts 1–4) is done;
 its manual TUI test (part 4 task 8) is left to the user. Plan 044 (external providers)
@@ -129,4 +130,4 @@ doc is deleted.
 | `docs/modules/recorder.md` | Recorder crate: session files (24-bit WAV, peaks, session.json), store, recovery |
 | `docs/modules/media.md` | OS media session crate: snapshot model, `Backend` trait, fake, MPRIS/SMTC backends |
 | `docs/modules/yampd.md` | Daemon library: config file, startup, shutdown, systemd unit, release builds (CI, Linux script) |
-| `docs/modules/yamp.md` | The `yamp` binary: arg modes, auto start/attach |
+| `docs/modules/yamp.md` | The `yamp` binary, auto start and local MCP |

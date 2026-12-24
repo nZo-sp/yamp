@@ -46,14 +46,13 @@ pub fn markdown(base: &str, agent_instruction: &str) -> String {
          `POST /library/songs/{{id}}/lyrics/fetch` once the song is in the library. It stores \
          timed (LRC) lyrics when they exist and plain lyrics otherwise. A `not_found` or \
          `instrumental` result is fine; do not write lyrics yourself.\n\
-         4. **The one-hour minimum applies only to a requested genre or mood.** It applies \
-         when the user asks for music of a specific genre or mood (for example \"play some \
-         italian alt-rock\") without naming exact songs. Then first list the matching songs \
-         with `GET /library/songs?tags=...` (use `limit` and `offset` to get every page) and add up \
-         their `duration_ms`; a missing duration counts as zero. If the total is less than \
-         3,600,000 ms (one hour), search a provider and download enough new songs to reach one \
-         hour, following rules 1 to 3 for each one. If the user asks for specific songs, \
-         artists or albums, download only those."
+         4. **Use the library first.** For ordinary playback, search the library and use \
+         playable matches. Search online for missing tracks when needed. For explicit \
+         discovery of new music, provider search can start immediately. Before downloading, \
+         compare each recording against the library and download jobs. If there is no \
+         available provider, report that online search is unavailable and offer the library. \
+         For a completed job, use its path to find the matching library song when the \
+         `download_finished` event is unavailable."
     } else {
         agent_instruction
     };
@@ -170,7 +169,7 @@ fn operation(r: &Route) -> Value {
                 "in": loc_name(p.loc),
                 "required": p.required,
                 "description": p.doc,
-                "schema": schema(p.ty),
+                "schema": p.ty.schema(),
             })
         })
         .collect();
@@ -195,7 +194,7 @@ fn operation(r: &Route) -> Value {
         let properties: Map<String, Value> = body
             .iter()
             .map(|p| {
-                let mut s = schema(p.ty);
+                let mut s = p.ty.schema();
                 s["description"] = p.doc.into();
                 (p.name.to_owned(), s)
             })
@@ -218,19 +217,6 @@ fn operation(r: &Route) -> Value {
         });
     }
     op
-}
-
-fn schema(ty: Ty) -> Value {
-    match ty {
-        Ty::Int => json!({"type": "integer"}),
-        Ty::Num => json!({"type": "number"}),
-        Ty::Bool => json!({"type": "boolean"}),
-        Ty::Str => json!({"type": "string"}),
-        Ty::IntList => json!({"type": "array", "items": {"type": "integer"}}),
-        Ty::StrList => json!({"type": "array", "items": {"type": "string"}}),
-        Ty::Object => json!({"type": "object"}),
-        Ty::ObjList => json!({"type": "array", "items": {"type": "object"}}),
-    }
 }
 
 fn curl(base: &str, r: &Route) -> String {
@@ -331,7 +317,7 @@ mod tests {
             assert_eq!(md.matches(&format!("\n## {t}\n")).count(), 1, "## {t}");
         }
         assert!(md.contains("## Agent download rules (MANDATORY)"));
-        assert!(md.contains("3,600,000 ms"));
+        assert!(md.contains("Use the library first"));
         assert!(md.contains("`alt-rock`, `italian`"));
         assert!(md.contains("POST /library/songs/{id}/lyrics/fetch"));
         for r in ROUTES {

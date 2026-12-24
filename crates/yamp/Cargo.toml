@@ -13,7 +13,10 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+reqwest = { workspace = true, features = ["json"] }
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"] }
 serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "time"] }
 yamp-proto = { path = "../yamp-proto" }
 yamp-tui = { path = "../yamp-tui" }
 yampd = { path = "../yampd" }

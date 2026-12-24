@@ -128,7 +128,7 @@ pub fn attach_or_start(addr: SocketAddr, exe: &Path, log: &Path) -> Result<Daemo
     if let Some(info) = probe(addr, PROBE_TIMEOUT) {
         return Ok(Daemon { info, child: None });
     }
-    let mut child = spawn_child(exe, log)?;
+    let mut child = spawn_daemon(exe, log, true)?;
     let pid = child.id();
     let deadline = Instant::now() + START_TIMEOUT;
     loop {
@@ -158,11 +158,53 @@ pub fn attach_or_start(addr: SocketAddr, exe: &Path, log: &Path) -> Result<Daemo
     }
 }
 
-/// Starts `exe --daemon --child` with stdin piped from this process and stdout/stderr
-/// appended to `log`. Its own process group (Unix) / new process group with no console
-/// window (Windows): terminal Ctrl-C and console events don't reach it; the pipe is its
-/// only lifetime link (spec 025 C5).
-fn spawn_child(exe: &Path, log: &Path) -> Result<Child> {
+/// Find the daemon or start one that survives this MCP session.
+pub fn ensure_daemon(addr: SocketAddr, exe: &Path, log: &Path) -> Result<()> {
+    if probe(addr, PROBE_TIMEOUT).is_some() {
+        return Ok(());
+    }
+    if TcpStream::connect_timeout(&addr, PROBE_TIMEOUT).is_ok() {
+        if probe(addr, PROBE_TIMEOUT).is_some() {
+            return Ok(());
+        }
+        bail!("{addr} is in use but is not answering as a Yamp daemon");
+    }
+
+    let mut child = spawn_daemon(exe, log, false)?;
+    let pid = child.id();
+    let deadline = Instant::now() + START_TIMEOUT;
+    loop {
+        if probe(addr, PROBE_TIMEOUT).is_some() {
+            // Reap the child if it exits while the adapter still runs, including a
+            // losing process in a concurrent launch.
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return Ok(());
+        }
+        let exited = child.try_wait()?;
+        if Instant::now() >= deadline {
+            if let Some(status) = exited {
+                bail!(
+                    "the daemon exited during startup ({status})\n{}",
+                    log_tail(log)
+                );
+            }
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            bail!(
+                "the daemon (pid {pid}) did not answer at {addr}\n{}",
+                log_tail(log)
+            );
+        }
+        std::thread::sleep(POLL_EVERY);
+    }
+}
+
+/// Starts a daemon in its own process group, logging to `log`. TUI auto mode
+/// owns the stdin pipe. The MCP daemon has no stdin and runs independently.
+fn spawn_daemon(exe: &Path, log: &Path, watch_parent: bool) -> Result<Child> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt;
     #[cfg(windows)]
@@ -176,11 +218,13 @@ fn spawn_child(exe: &Path, log: &Path) -> Result<Child> {
         .open(log)
         .with_context(|| format!("opening {}", log.display()))?;
     let mut command = Command::new(exe);
-    command
-        .args(["--daemon", "--child"])
-        .stdin(Stdio::piped())
-        .stdout(out.try_clone()?)
-        .stderr(out);
+    command.arg("--daemon");
+    if watch_parent {
+        command.arg("--child").stdin(Stdio::piped());
+    } else {
+        command.stdin(Stdio::null());
+    }
+    command.stdout(out.try_clone()?).stderr(out);
     #[cfg(unix)]
     command.process_group(0);
     #[cfg(windows)]
@@ -190,7 +234,7 @@ fn spawn_child(exe: &Path, log: &Path) -> Result<Child> {
     );
     command
         .spawn()
-        .with_context(|| format!("starting {} --daemon --child", exe.display()))
+        .with_context(|| format!("starting the daemon with {}", exe.display()))
 }
 
 /// The last lines of the log, for error messages.
@@ -312,8 +356,9 @@ mod tests {
             .unwrap()
             .local_addr()
             .unwrap();
-        // `false --daemon` exits at once with status 1.
-        let err = attach_or_start(free, Path::new("false"), &log)
+        // Both commands exit immediately without binding a socket.
+        let failing_exe = if cfg!(windows) { "where.exe" } else { "false" };
+        let err = attach_or_start(free, Path::new(failing_exe), &log)
             .err()
             .unwrap()
             .to_string();

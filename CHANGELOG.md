@@ -2,6 +2,11 @@
 
 What's new in each version of yamp, newest first.
 
+## Unreleased
+
+- **Local MCP.** Run `yamp --mcp` to control playback, library search, playlists
+  and downloads from a local MCP client. The first operation can start the daemon.
+
 ## 0.1.11 (2026-12-18)
 
 ### New

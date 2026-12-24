@@ -193,6 +193,10 @@ impl Dispatcher {
             Method::Play { tags: Some(t) } => {
                 self.player_cmd(Command::PlayTags(parse_tags(&t)?)).await
             }
+            Method::PlaySongs { songs } => {
+                let songs = self.playable(songs).await?;
+                self.player_cmd(Command::Replace(songs)).await
+            }
             Method::Pause {} => self.player_cmd(Command::Pause).await,
             Method::Toggle {} => self.player_cmd(Command::Toggle).await,
             Method::Stop {} => self.player_cmd(Command::Stop).await,
